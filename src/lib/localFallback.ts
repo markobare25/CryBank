@@ -34,6 +34,10 @@ import {
   evaluateLoanEligibility,
   type UserFintechState,
 } from './fintechData.ts';
+import {
+  getDefaultConfirmationsForChannel,
+  validateCryptoAddress,
+} from './cryptoChannels.ts';
 
 const LOCAL_DB_KEY = 'aethelgard_local_db_v2';
 
@@ -397,7 +401,7 @@ export const localFallback = {
       proofNote: payload.proofNote,
       status: cleanTxHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT',
       confirmations: cleanTxHash ? 2 : 0,
-      requiredConfirmations: payload.currency === 'BTC' ? 3 : payload.network.includes('TRC-20') ? 19 : 12,
+      requiredConfirmations: getDefaultConfirmationsForChannel(payload.currency, payload.network),
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -539,6 +543,10 @@ export const localFallback = {
     token: string | null,
     payload: { label: string; type: 'CRYPTO'; currency: WithdrawalMethod['currency']; network: string; destinationAddress: string; isDefault?: boolean }
   ) => {
+    const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
+    }
     const db = await loadDb();
     const record = await requireUser(db, token);
     if (payload.isDefault) {
@@ -583,6 +591,10 @@ export const localFallback = {
     payload: { currency: WithdrawalRequest['currency']; network: string; destinationAddress: string; beneficiaryLabel?: string; amountUSD: number },
     settings: PlatformSettings
   ) => {
+    const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
+    }
     const db = await loadDb();
     const record = await requireUser(db, token);
     const amountUSD = round2(payload.amountUSD);

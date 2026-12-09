@@ -44,6 +44,12 @@ import {
   calculateRequiredCollateral,
   evaluateLoanEligibility,
 } from '../lib/fintechData.ts';
+import {
+  CRYPTO_NETWORK_CHANNELS,
+  resolveWalletForChannel,
+  getDefaultConfirmationsForChannel,
+  validateCryptoAddress,
+} from '../lib/cryptoChannels.ts';
 
 interface FintechSnapshot {
   sampleBalanceUSDT: number;
@@ -1015,7 +1021,9 @@ class StorageEngine {
       qrCodeNote: walletData.qrCodeNote || `Official institutional ${walletData.currency} deposit channel.`,
       isActive: walletData.isActive !== false,
       minDepositUSD: walletData.minDepositUSD || 100,
-      requiredConfirmations: walletData.requiredConfirmations || (walletData.currency === 'BTC' ? 3 : 12),
+      requiredConfirmations:
+        walletData.requiredConfirmations ||
+        getDefaultConfirmationsForChannel(walletData.currency, walletData.network),
       updatedAt: new Date().toISOString(),
     };
 
@@ -1053,11 +1061,19 @@ class StorageEngine {
       throw new Error(`Minimum deposit is $${this.data.settings.minDepositUSD.toLocaleString()} USD.`);
     }
 
-    const wallet = this.data.wallets.find(
-      (w) => w.currency === params.currency && w.network === params.network && w.isActive
+    const matchedChannel = CRYPTO_NETWORK_CHANNELS.find(
+      (ch) =>
+        ch.currency === params.currency &&
+        (ch.canonicalNetwork.toLowerCase() === (params.network || '').toLowerCase() ||
+          ch.networkLabel.toLowerCase() === (params.network || '').toLowerCase() ||
+          ch.networkAliases.includes((params.network || '').toLowerCase()))
     );
+    const wallet =
+      this.data.wallets.find(
+        (w) => w.currency === params.currency && w.network === params.network && w.isActive
+      ) || (matchedChannel ? resolveWalletForChannel(matchedChannel, this.data.wallets) : undefined);
     if (!wallet) {
-      throw new Error(`Deposit channel for ${params.currency} on ${params.network} is currently unavailable.`);
+      throw new Error(`Deposit channel for ${params.currency} on ${params.network} is not configured or inactive.`);
     }
     const resolvedAddress = wallet.address;
     const requiredConfirmations = wallet.requiredConfirmations;
@@ -1141,10 +1157,13 @@ class StorageEngine {
   }
 
   public verifyBlockchainTx(txHash: string, currency: string) {
-    const cleanHash = txHash.trim().toLowerCase();
+    const rawHash = txHash.trim();
+    const cleanHash = rawHash.toLowerCase();
     const isValidFormat =
       (currency === 'BTC' && cleanHash.length >= 60) ||
-      ((currency === 'ETH' || currency === 'USDT') && cleanHash.startsWith('0x') && cleanHash.length === 66) ||
+      ((currency === 'ETH' || currency === 'USDT' || currency === 'BNB') &&
+        ((cleanHash.startsWith('0x') && cleanHash.length === 66) || cleanHash.length === 64)) ||
+      (currency === 'SOL' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(rawHash)) ||
       cleanHash.length >= 12;
 
     if (!isValidFormat) {
@@ -2641,8 +2660,12 @@ class StorageEngine {
       isDefault?: boolean;
     }
   ): WithdrawalMethod {
-    if (!payload.label?.trim() || !payload.destinationAddress?.trim() || payload.destinationAddress.trim().length < 6) {
+    if (!payload.label?.trim() || !payload.destinationAddress?.trim()) {
       throw new Error('Provide a valid wallet label and destination wallet address.');
+    }
+    const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
     }
 
     if (payload.isDefault) {
@@ -2689,8 +2712,9 @@ class StorageEngine {
       throw new Error(`Minimum withdrawal amount is $${this.data.settings.minWithdrawalUSD.toLocaleString()} USD.`);
     }
 
-    if (!params.destinationAddress || params.destinationAddress.trim().length < 10) {
-      throw new Error('Please provide a valid destination wallet address or beneficiary identifier.');
+    const addrCheck = validateCryptoAddress(params.currency, params.network, params.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Please provide a valid destination wallet address for the selected network.');
     }
 
     const overview = this.getClientFinancialOverview(params.customerId);

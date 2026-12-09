@@ -764,6 +764,14 @@ async function startServer() {
         },
       ],
     });
+    app.use((req: Request, res: Response, next: NextFunction) => {
+      if (req.url.startsWith('/src/') || req.url === '/' || req.url.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
+      }
+      next();
+    });
     app.use(vite.middlewares);
     app.use('*', async (req: Request, res: Response, next: NextFunction) => {
       const url = req.originalUrl;
@@ -771,7 +779,13 @@ async function startServer() {
         const indexHtmlPath = path.resolve(__dirname, 'index.html');
         let template = fs.readFileSync(indexHtmlPath, 'utf-8');
         template = await vite.transformIndexHtml(url, template);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+        res
+          .status(200)
+          .set({
+            'Content-Type': 'text/html',
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          })
+          .end(template);
       } catch (e) {
         vite.ssrFixStacktrace(e as Error);
         next(e);

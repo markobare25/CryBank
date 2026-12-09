@@ -2340,19 +2340,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-xl font-bold text-[#1A1D26]">Custody Wallet Addresses</h2>
-                <p className="text-xs text-slate-600">Manage official BTC, ETH, and USDT client deposit channels.</p>
+                <p className="text-xs text-slate-600">
+                  Manage verified platform deposit addresses for BTC, USDT (TRC-20), ETH, SOL, and BNB Smart Chain.
+                </p>
               </div>
               <button
                 type="button"
                 onClick={() =>
                   setEditingWallet({
                     currency: 'USDT',
-                    network: 'Ethereum (ERC-20)',
+                    network: 'Tron (USDT TRC-20)',
                     address: '',
                     qrCodeNote: 'Official custody channel.',
                     isActive: true,
                     minDepositUSD: 100,
-                    requiredConfirmations: 12,
+                    requiredConfirmations: 19,
                   })
                 }
                 className="px-4 py-2 rounded-lg bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
@@ -2368,12 +2370,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
                     value={editingWallet.currency}
-                    onChange={(e) => setEditingWallet({ ...editingWallet, currency: e.target.value as any })}
+                    onChange={(e) => {
+                      const nextCur = e.target.value as any;
+                      const defaultNet =
+                        nextCur === 'BTC'
+                          ? 'Bitcoin Mainnet (SegWit)'
+                          : nextCur === 'USDT'
+                          ? 'Tron (USDT TRC-20)'
+                          : nextCur === 'ETH'
+                          ? 'Ethereum (ERC-20)'
+                          : nextCur === 'SOL'
+                          ? 'Solana Network'
+                          : 'BNB Smart Chain (BEP-20)';
+                      const defaultConfs =
+                        nextCur === 'BTC'
+                          ? 3
+                          : nextCur === 'USDT'
+                          ? 19
+                          : nextCur === 'SOL'
+                          ? 32
+                          : nextCur === 'BNB'
+                          ? 15
+                          : 12;
+                      setEditingWallet({
+                        ...editingWallet,
+                        currency: nextCur,
+                        network: editingWallet.id ? editingWallet.network : defaultNet,
+                        requiredConfirmations: editingWallet.id ? editingWallet.requiredConfirmations : defaultConfs,
+                      });
+                    }}
                     className={inputClass}
                   >
-                    <option value="USDT">USDT</option>
-                    <option value="BTC">BTC</option>
-                    <option value="ETH">ETH</option>
+                    <option value="BTC">Bitcoin (BTC)</option>
+                    <option value="USDT">USDT (TRC-20)</option>
+                    <option value="ETH">Ethereum (ERC-20)</option>
+                    <option value="SOL">Solana (SOL)</option>
+                    <option value="BNB">BNB Smart Chain (BEP-20)</option>
                   </select>
                   <input
                     type="text"
@@ -2389,9 +2421,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   required
                   value={editingWallet.address || ''}
                   onChange={(e) => setEditingWallet({ ...editingWallet, address: e.target.value })}
-                  placeholder="Wallet Address"
+                  placeholder="Verified Platform Custody Address"
                   className={`w-full ${inputClass} font-mono`}
                 />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Min Deposit (USD)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingWallet.minDepositUSD ?? 100}
+                      onChange={(e) =>
+                        setEditingWallet({ ...editingWallet, minDepositUSD: parseFloat(e.target.value) || 100 })
+                      }
+                      className={`w-full ${inputClass} font-mono`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-700 mb-1">Required Confirmations</label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={editingWallet.requiredConfirmations ?? 12}
+                      onChange={(e) =>
+                        setEditingWallet({
+                          ...editingWallet,
+                          requiredConfirmations: parseInt(e.target.value, 10) || 12,
+                        })
+                      }
+                      className={`w-full ${inputClass} font-mono`}
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={editingWallet.isActive !== false}
+                    onChange={(e) => setEditingWallet({ ...editingWallet, isActive: e.target.checked })}
+                    className="w-4 h-4 accent-[#FA6800]"
+                  />
+                  <span>Active for Client Deposits</span>
+                </label>
                 <div className="flex gap-2">
                   <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold cursor-pointer">
                     Save Wallet

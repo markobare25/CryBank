@@ -18,11 +18,11 @@ export interface User {
   createdAt: string;
 }
 
-export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT';
+export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT' | 'SOL' | 'BNB';
 
 export interface CryptoWallet {
   id: string;
-  currency: 'BTC' | 'ETH' | 'USDT';
+  currency: CryptoCurrency;
   network: string;
   address: string;
   qrCodeNote?: string;
@@ -163,7 +163,7 @@ export type CollateralStatus =
   | 'REJECTED';
 
 export type CollateralMethod = 'BALANCE_PLEDGE' | 'CRYPTO_ESCROW';
-export type CollateralAsset = 'USD_BALANCE' | 'BTC' | 'ETH' | 'USDT';
+export type CollateralAsset = 'USD_BALANCE' | CryptoCurrency;
 
 export interface LoanOffer {
   id: string;

@@ -95,7 +95,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'currency', 'network', 'address', 'qrCodeNote', 'isActive', 'minDepositUSD', 'requiredConfirmations', 'updatedAt'
       ])
-      && data.currency in ['BTC', 'ETH', 'USDT']
+      && data.currency in ['BTC', 'ETH', 'USDT', 'SOL', 'BNB']
       && data.network is string && data.network.size() >= 1 && data.network.size() <= 100
       && data.address is string && data.address.size() >= 10 && data.address.size() <= 200
       && (!('qrCodeNote' in data) || (data.qrCodeNote is string && data.qrCodeNote.size() <= 500))
@@ -122,7 +122,7 @@ service cloud.firestore {
       && (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 64))
       && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
       && (!('method' in data) || data.method in ['CRYPTO', 'BANK_WIRE'])
-      && data.currency in ['BTC', 'ETH', 'USDT', 'USD_WIRE']
+      && data.currency in ['BTC', 'ETH', 'USDT', 'SOL', 'BNB', 'USD_WIRE']
       && data.network is string && data.network.size() >= 1 && data.network.size() <= 100
       && data.walletAddress is string && data.walletAddress.size() >= 6 && data.walletAddress.size() <= 200
       && data.intendedAmountUSD is number && data.intendedAmountUSD > 0
@@ -211,7 +211,7 @@ service cloud.firestore {
       && isValidId(data.customerId)
       && data.label is string && data.label.size() >= 1 && data.label.size() <= 100
       && data.type in ['CRYPTO', 'BANK']
-      && data.currency in ['BTC', 'ETH', 'USDT', 'USD_WIRE']
+      && data.currency in ['BTC', 'ETH', 'USDT', 'SOL', 'BNB', 'USD_WIRE']
       && data.network is string && data.network.size() >= 1 && data.network.size() <= 100
       && data.destinationAddress is string && data.destinationAddress.size() >= 6 && data.destinationAddress.size() <= 200
       && data.isDefault is bool
@@ -232,7 +232,7 @@ service cloud.firestore {
       && isValidId(data.customerId)
       && (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 64))
       && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
-      && data.currency in ['BTC', 'ETH', 'USDT', 'USD_WIRE']
+      && data.currency in ['BTC', 'ETH', 'USDT', 'SOL', 'BNB', 'USD_WIRE']
       && data.network is string && data.network.size() >= 1 && data.network.size() <= 100
       && data.destinationAddress is string && data.destinationAddress.size() >= 6 && data.destinationAddress.size() <= 200
       && (!('beneficiaryLabel' in data) || (data.beneficiaryLabel is string && data.beneficiaryLabel.size() <= 100))
@@ -321,7 +321,7 @@ service cloud.firestore {
       && (!('collateralPercent' in data) || (data.collateralPercent is number && data.collateralPercent >= 0 && data.collateralPercent <= 100))
       && (!('collateralRequiredUSD' in data) || (data.collateralRequiredUSD is number && data.collateralRequiredUSD >= 0))
       && (!('collateralMethod' in data) || data.collateralMethod in ['BALANCE_PLEDGE', 'CRYPTO_ESCROW'])
-      && (!('collateralAsset' in data) || data.collateralAsset in ['USD_BALANCE', 'BTC', 'ETH', 'USDT'])
+      && (!('collateralAsset' in data) || data.collateralAsset in ['USD_BALANCE', 'BTC', 'ETH', 'USDT', 'SOL', 'BNB'])
       && (!('collateralNetwork' in data) || (data.collateralNetwork is string && data.collateralNetwork.size() <= 100))
       && (!('collateralWalletAddress' in data) || (data.collateralWalletAddress is string && data.collateralWalletAddress.size() <= 200))
       && (!('collateralTxHash' in data) || (data.collateralTxHash is string && data.collateralTxHash.size() <= 160))

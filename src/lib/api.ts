@@ -64,6 +64,10 @@ import {
   evaluateLoanEligibility,
   type UserFintechState,
 } from './fintechData.ts';
+import {
+  getDefaultConfirmationsForChannel,
+  validateCryptoAddress,
+} from './cryptoChannels.ts';
 import { localFallback } from './localFallback.ts';
 
 const TOKEN_KEY = 'aethelgard_auth_token';
@@ -1182,7 +1186,7 @@ export const api = {
     const refNo = generateRef('DEP');
     const cleanTxHash = payload.txHash?.trim() || undefined;
     const status: DepositRequest['status'] = cleanTxHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
-    const requiredConfirmations = payload.currency === 'BTC' ? 3 : payload.network.includes('TRC-20') ? 19 : 12;
+    const requiredConfirmations = getDefaultConfirmationsForChannel(payload.currency, payload.network);
 
     const record = stripUndefined({
       userId: fbUser.uid,
@@ -1519,6 +1523,10 @@ export const api = {
     if (isLocalSession()) {
       return await localFallback.saveWithdrawalMethod(authStorage.getToken(), payload);
     }
+    const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
+    }
     const { fbUser, user } = await getCurrentUserProfile();
     const id = generateId('wm');
     await setDoc(doc(db, 'withdrawalMethods', id), {
@@ -1585,6 +1593,10 @@ export const api = {
     }
     if (isLocalSession()) {
       return await localFallback.submitWithdrawal(authStorage.getToken(), payload, DEFAULT_PLATFORM_SETTINGS);
+    }
+    const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const settings = await fetchPlatformSettings();
@@ -2528,10 +2540,13 @@ export const api = {
   },
 
   verifyBlockchainTx: async (txHash: string, currency: string) => {
-    const cleanHash = txHash.trim().toLowerCase();
+    const rawHash = txHash.trim();
+    const cleanHash = rawHash.toLowerCase();
     const ok =
       (currency === 'BTC' && cleanHash.length >= 60) ||
-      ((currency === 'ETH' || currency === 'USDT') && cleanHash.startsWith('0x') && cleanHash.length === 66) ||
+      ((currency === 'ETH' || currency === 'USDT' || currency === 'BNB') &&
+        ((cleanHash.startsWith('0x') && cleanHash.length === 66) || cleanHash.length === 64)) ||
+      (currency === 'SOL' && /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(rawHash)) ||
       cleanHash.length >= 12;
     return ok ? { verified: true, blockNumber: 21948500 } : { verified: false, reason: 'Invalid hash format.' };
   },
@@ -3234,7 +3249,10 @@ export const api = {
       qrCodeNote: (wallet.qrCodeNote || 'Official institutional deposit channel.').slice(0, 500),
       isActive: wallet.isActive !== false,
       minDepositUSD: Number(wallet.minDepositUSD || 100),
-      requiredConfirmations: Number(wallet.requiredConfirmations || 12),
+      requiredConfirmations: Number(
+        wallet.requiredConfirmations ||
+          getDefaultConfirmationsForChannel((wallet.currency || 'USDT') as any, wallet.network || '')
+      ),
       updatedAt: serverTimestamp(),
     });
     await setDoc(doc(db, 'wallets', id), payload, { merge: true });
