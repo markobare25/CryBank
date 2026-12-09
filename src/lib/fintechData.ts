@@ -6,6 +6,9 @@ import type {
   LoanOffer,
   LoanScheduleItem,
   LoanFrequency,
+  LoanLimitAssessment,
+  LoanRepayment,
+  ClientFinancialOverview,
   MiningPackage,
   PlatformSettings,
   LedgerEntry,
@@ -408,24 +411,30 @@ export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
 ];
 
 export const LOAN_ELIGIBILITY_ERROR =
-  'You have not completed the required account transactions to qualify for a loan. Please review the loan eligibility requirements.';
+  'Your account has not yet met the required transaction activity for loan disbursement. You may continue using the platform or review the collateral requirements applicable to your loan.';
 
-export const DEFAULT_MIN_LOAN_USD = 500;
-export const DEFAULT_MAX_LOAN_USD = 5000000;
+export const DEFAULT_MIN_LOAN_USD = 5000;
+export const DEFAULT_MAX_LOAN_USD = 800000;
 export const DEFAULT_COLLATERAL_THRESHOLD_USD = 5000;
-export const DEFAULT_COLLATERAL_SMALL_PERCENT = 50; // $500–$5,000
+export const DEFAULT_COLLATERAL_SMALL_PERCENT = 50; // <= $5,000
 export const DEFAULT_COLLATERAL_LARGE_PERCENT = 25; // > $5,000
 export const DEFAULT_MIN_LOAN_TRANSACTIONS = 2;
+export const DEFAULT_LATE_REPAYMENT_GRACE_DAYS = 5;
+export const DEFAULT_LATE_REPAYMENT_FEE_PERCENT = 2.0;
+export const DEFAULT_LATE_REPAYMENT_TERMS =
+  '5-day grace period after each due date. Overdue installment balances accrue a 2.0% monthly late fee and may suspend new credit access until settled.';
+export const DEFAULT_LOAN_APPROVAL_CRITERIA =
+  'Active account standing, required completed transaction history, KYC verification when applicable, and administrator-verified custody collateral.';
 
 export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
   {
     id: 'loan-flex-credit',
     name: 'Secured Flex Credit',
     description: 'Secured liquidity facility disbursed directly into your available Aethelgard account balance.',
-    minLoanUSD: 500,
-    maxLoanUSD: 100000,
+    minLoanUSD: 5000,
+    maxLoanUSD: 250000,
     monthlyInterestRatePercent: 1.5,
-    durationOptionsMonths: [3, 6, 12],
+    durationOptionsMonths: [3, 6, 12, 18],
     repaymentFrequency: 'MONTHLY',
     eligibilityNote:
       'Requires at least 2 completed account transactions and verifiable refundable collateral held in custody until full repayment.',
@@ -436,15 +445,23 @@ export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
     collateralThresholdUSD: 5000,
     minRequiredTransactions: 2,
     minTransactionVolumeUSD: 0,
+    lateRepaymentGraceDays: 5,
+    lateRepaymentFeePercent: 2.0,
+    lateRepaymentTerms:
+      '5-day grace period after scheduled due date; 2.0% monthly late fee applies on overdue principal and interest.',
+    approvalCriteria:
+      'Completed transaction history (min 2 transactions), active account standing, and documented collateral verification.',
+    otherConditions:
+      'Early repayment permitted at any time with zero prepayment penalty. Funds disburse to available balance upon approval.',
     status: 'ACTIVE',
     updatedAt: '2026-09-15T00:00:00.000Z',
   },
   {
     id: 'loan-portfolio-bridge',
     name: 'Institutional Liquidity Credit',
-    description: 'High-limit collateralized credit facility ranging from $500 to $5,000,000 for verified accounts.',
-    minLoanUSD: 500,
-    maxLoanUSD: 5000000,
+    description: 'High-limit collateralized credit facility ranging from $5,000 to $800,000 for qualified accounts.',
+    minLoanUSD: 5000,
+    maxLoanUSD: 800000,
     monthlyInterestRatePercent: 1.15,
     durationOptionsMonths: [6, 12, 18, 24, 36],
     repaymentFrequency: 'MONTHLY',
@@ -457,6 +474,14 @@ export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
     collateralThresholdUSD: 5000,
     minRequiredTransactions: 2,
     minTransactionVolumeUSD: 0,
+    lateRepaymentGraceDays: 5,
+    lateRepaymentFeePercent: 1.5,
+    lateRepaymentTerms:
+      '5-day grace period after due date; 1.5% monthly late fee applies on overdue balances.',
+    approvalCriteria:
+      'Verified KYC status, completed account transaction history, and administrator-verified custody collateral.',
+    otherConditions:
+      'Flexible early settlement with zero penalty. Collateral is released in full upon repayment or if declined.',
     status: 'ACTIVE',
     updatedAt: '2026-09-15T00:00:00.000Z',
   },
@@ -537,11 +562,15 @@ export function evaluateLoanEligibility(params: {
     0,
     Number(params.offer?.minRequiredTransactions ?? params.settings?.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS)
   );
-  const requiredVolumeUSD = Math.max(0, Number(params.offer?.minTransactionVolumeUSD ?? 0));
+  const requiredVolumeUSD = Math.max(
+    0,
+    Number(params.offer?.minTransactionVolumeUSD ?? params.settings?.minLoanTransactionVolumeUSD ?? 0)
+  );
 
   const hasRequiredHistory =
     completedTransactions >= requiredTransactions && completedVolumeUSD >= requiredVolumeUSD;
-  const kycOk = !params.offer?.requiresKycVerified || params.user?.kycStatus === 'VERIFIED';
+  const requiresKyc = Boolean(params.offer?.requiresKycVerified || params.settings?.loanRequiresKycVerified);
+  const kycOk = !requiresKyc || params.user?.kycStatus === 'VERIFIED';
 
   let reason: string | null = null;
   if (!hasRequiredHistory) {
@@ -559,6 +588,164 @@ export function evaluateLoanEligibility(params: {
     completedVolumeUSD,
     requiredVolumeUSD,
     reason,
+  };
+}
+
+export function assessClientLoanLimit(params: {
+  user?: Pick<User, 'kycStatus' | 'status' | 'createdAt'> | null;
+  offer?: Partial<LoanOffer> | null;
+  settings?: Partial<PlatformSettings> | null;
+  ledger?: Pick<LedgerEntry, 'type' | 'amountUSD'>[];
+  overview?: Partial<
+    Pick<
+      ClientFinancialOverview,
+      | 'availableBalanceUSD'
+      | 'activeInvestmentsUSD'
+      | 'totalDepositsUSD'
+      | 'outstandingLoanBalanceUSD'
+      | 'miningBalanceUSD'
+    >
+  > | null;
+  repayments?: Pick<LoanRepayment, 'amountUSD'>[];
+}): LoanLimitAssessment {
+  const minLoanUSD = Math.max(
+    100,
+    Number(params.offer?.minLoanUSD ?? params.settings?.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD)
+  );
+  const effectiveMin = Math.max(minLoanUSD, Number(params.settings?.minLoanAmountUSD ?? minLoanUSD));
+  const rawOfferMax = Number(params.offer?.maxLoanUSD ?? params.settings?.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD);
+  const rawSettingsMax = Number(params.settings?.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD);
+  const maxLoanUSD = Math.max(effectiveMin, Math.min(rawOfferMax, rawSettingsMax));
+
+  const eligibility = evaluateLoanEligibility({
+    user: params.user,
+    offer: params.offer,
+    settings: params.settings,
+    ledger: params.ledger,
+  });
+
+  const createdMs = params.user?.createdAt ? new Date(params.user.createdAt).getTime() : Date.now();
+  const accountAgeDays = Number.isFinite(createdMs)
+    ? Math.max(0, Math.floor((Date.now() - createdMs) / (24 * 60 * 60 * 1000)))
+    : 0;
+
+  const availableBalanceUSD = Math.max(0, Number(params.overview?.availableBalanceUSD ?? 0));
+  const activeInvestmentsUSD = Math.max(0, Number(params.overview?.activeInvestmentsUSD ?? 0));
+  const totalDepositsUSD = Math.max(0, Number(params.overview?.totalDepositsUSD ?? 0));
+  const miningBalanceUSD = Math.max(0, Number(params.overview?.miningBalanceUSD ?? 0));
+  const outstandingLoanBalanceUSD = Math.max(0, Number(params.overview?.outstandingLoanBalanceUSD ?? 0));
+  const totalRepaidUSD = Math.round(
+    (params.repayments || []).reduce((sum, r) => sum + Math.max(0, Number(r.amountUSD) || 0), 0) * 100
+  ) / 100;
+
+  if (params.user?.status === 'SUSPENDED') {
+    return {
+      assessedLimitUSD: 0,
+      minLoanUSD: effectiveMin,
+      maxLoanUSD,
+      eligibleForDirectBorrow: false,
+      hasRequiredHistory: eligibility.hasRequiredHistory,
+      kycOk: eligibility.kycOk,
+      completedTransactions: eligibility.completedTransactions,
+      requiredTransactions: eligibility.requiredTransactions,
+      completedVolumeUSD: eligibility.completedVolumeUSD,
+      requiredVolumeUSD: eligibility.requiredVolumeUSD,
+      accountAgeDays,
+      availableBalanceUSD,
+      activeInvestmentsUSD,
+      totalDepositsUSD,
+      totalRepaidUSD,
+      outstandingLoanBalanceUSD,
+      breakdown: {
+        baseLimitUSD: 0,
+        activityBonusUSD: 0,
+        capitalStandingBonusUSD: 0,
+        repaymentBonusUSD: 0,
+        kycBonusUSD: 0,
+        existingDebtDeductionUSD: outstandingLoanBalanceUSD,
+      },
+      factors: ['Account is currently suspended and ineligible for credit.'],
+      assessedAt: new Date().toISOString(),
+    };
+  }
+
+  const baseLimitUSD = effectiveMin;
+  const txScore = Math.min(eligibility.completedTransactions, 25) * 3500;
+  const volumeScore = Math.min(250000, Math.round(eligibility.completedVolumeUSD * 0.45));
+  const tenureScore = Math.min(365, accountAgeDays) * 100;
+  const activityBonusUSD = Math.round(txScore + volumeScore + tenureScore);
+
+  const capitalStandingBonusUSD = Math.min(
+    350000,
+    Math.round(
+      availableBalanceUSD * 2.0 +
+        activeInvestmentsUSD * 3.0 +
+        totalDepositsUSD * 1.5 +
+        miningBalanceUSD * 1.0
+    )
+  );
+
+  const repaymentBonusUSD = Math.min(100000, Math.round(totalRepaidUSD * 1.5));
+  const kycBonusUSD =
+    params.user?.kycStatus === 'VERIFIED'
+      ? Math.round((maxLoanUSD - effectiveMin) * 0.05)
+      : 0;
+  const existingDebtDeductionUSD = Math.round(outstandingLoanBalanceUSD);
+
+  const rawLimit =
+    baseLimitUSD +
+    activityBonusUSD +
+    capitalStandingBonusUSD +
+    repaymentBonusUSD +
+    kycBonusUSD -
+    existingDebtDeductionUSD;
+
+  const step = rawLimit >= 20000 ? 1000 : 500;
+  const roundedLimit = Math.round(rawLimit / step) * step;
+  const assessedLimitUSD = Math.max(effectiveMin, Math.min(maxLoanUSD, roundedLimit));
+
+  const factors: string[] = [
+    `Baseline tier limit: $${baseLimitUSD.toLocaleString()}`,
+    `Transaction history (${eligibility.completedTransactions} qualifying txs, $${eligibility.completedVolumeUSD.toLocaleString()} volume, ${accountAgeDays}d tenure): +$${activityBonusUSD.toLocaleString()}`,
+    `Account capital standing (balance, deposits & active investments): +$${capitalStandingBonusUSD.toLocaleString()}`,
+  ];
+  if (repaymentBonusUSD > 0) {
+    factors.push(`Verified repayment track record: +$${repaymentBonusUSD.toLocaleString()}`);
+  }
+  if (kycBonusUSD > 0) {
+    factors.push(`KYC identity verification standing: +$${kycBonusUSD.toLocaleString()}`);
+  }
+  if (existingDebtDeductionUSD > 0) {
+    factors.push(`Active outstanding loan deduction: -$${existingDebtDeductionUSD.toLocaleString()}`);
+  }
+
+  return {
+    assessedLimitUSD,
+    minLoanUSD: effectiveMin,
+    maxLoanUSD,
+    eligibleForDirectBorrow: eligibility.eligible,
+    hasRequiredHistory: eligibility.hasRequiredHistory,
+    kycOk: eligibility.kycOk,
+    completedTransactions: eligibility.completedTransactions,
+    requiredTransactions: eligibility.requiredTransactions,
+    completedVolumeUSD: eligibility.completedVolumeUSD,
+    requiredVolumeUSD: eligibility.requiredVolumeUSD,
+    accountAgeDays,
+    availableBalanceUSD,
+    activeInvestmentsUSD,
+    totalDepositsUSD,
+    totalRepaidUSD,
+    outstandingLoanBalanceUSD,
+    breakdown: {
+      baseLimitUSD,
+      activityBonusUSD,
+      capitalStandingBonusUSD,
+      repaymentBonusUSD,
+      kycBonusUSD,
+      existingDebtDeductionUSD,
+    },
+    factors,
+    assessedAt: new Date().toISOString(),
   };
 }
 

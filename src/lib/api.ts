@@ -34,6 +34,7 @@ import type {
   LoanOffer,
   LoanApplication,
   LoanRepayment,
+  LoanLimitAssessment,
   InternalTransfer,
   TransferRecipientPreview,
   MiningPackage,
@@ -57,11 +58,16 @@ import {
   DEFAULT_COLLATERAL_SMALL_PERCENT,
   DEFAULT_COLLATERAL_LARGE_PERCENT,
   DEFAULT_MIN_LOAN_TRANSACTIONS,
+  DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_TERMS,
+  DEFAULT_LOAN_APPROVAL_CRITERIA,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
+  assessClientLoanLimit,
   type UserFintechState,
 } from './fintechData.ts';
 import {
@@ -138,6 +144,12 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   defaultCollateralLargePercent: DEFAULT_COLLATERAL_LARGE_PERCENT,
   collateralThresholdUSD: DEFAULT_COLLATERAL_THRESHOLD_USD,
   minLoanTransactionsRequired: DEFAULT_MIN_LOAN_TRANSACTIONS,
+  minLoanTransactionVolumeUSD: 0,
+  loanRequiresKycVerified: false,
+  lateRepaymentGraceDays: DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  lateRepaymentFeePercent: DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  lateRepaymentTerms: DEFAULT_LATE_REPAYMENT_TERMS,
+  loanApprovalCriteria: DEFAULT_LOAN_APPROVAL_CRITERIA,
   internalTransferFeePercent: 0,
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
@@ -663,6 +675,8 @@ function mapLoan(id: string, d: Record<string, any>): LoanApplication {
     collateralSubmittedAt: d.collateralSubmittedAt,
     collateralVerifiedAt: d.collateralVerifiedAt,
     collateralReleasedAt: d.collateralReleasedAt,
+    assessedLimitUSD: typeof d.assessedLimitUSD === 'number' ? d.assessedLimitUSD : undefined,
+    collateralArrangementAccepted: Boolean(d.collateralArrangementAccepted),
     status: d.status,
     schedule: Array.isArray(d.schedule) ? d.schedule : [],
     createdAt: toIso(d.createdAt),
@@ -674,16 +688,21 @@ function mapLoan(id: string, d: Record<string, any>): LoanApplication {
 
 function normalizeLoanOffer(id: string, d: Record<string, any>): LoanOffer {
   const matchedDefault = DEFAULT_LOAN_OFFERS.find((o) => o.id === id);
+  const rawMin = Number(d.minLoanUSD ?? matchedDefault?.minLoanUSD ?? DEFAULT_MIN_LOAN_USD);
+  const rawMax = Number(d.maxLoanUSD ?? matchedDefault?.maxLoanUSD ?? DEFAULT_MAX_LOAN_USD);
+  const isLegacyOfferRange =
+    (id === 'loan-flex-credit' && (rawMin === 500 || rawMax === 100000)) ||
+    (id === 'loan-portfolio-bridge' && (rawMin === 500 || rawMax === 5000000));
   return {
     id,
     name: d.name || matchedDefault?.name || 'Liquidity Credit Facility',
-    description: d.description || matchedDefault?.description || '',
-    minLoanUSD: Number(d.minLoanUSD ?? matchedDefault?.minLoanUSD ?? DEFAULT_MIN_LOAN_USD),
-    maxLoanUSD: Number(d.maxLoanUSD ?? matchedDefault?.maxLoanUSD ?? DEFAULT_MAX_LOAN_USD),
-    monthlyInterestRatePercent: Number(d.monthlyInterestRatePercent ?? 1.5),
-    durationOptionsMonths: Array.isArray(d.durationOptionsMonths) && d.durationOptionsMonths.length > 0 ? d.durationOptionsMonths : [3, 6, 12],
+    description: isLegacyOfferRange && matchedDefault ? matchedDefault.description : (d.description || matchedDefault?.description || ''),
+    minLoanUSD: isLegacyOfferRange && matchedDefault ? matchedDefault.minLoanUSD : rawMin,
+    maxLoanUSD: isLegacyOfferRange && matchedDefault ? matchedDefault.maxLoanUSD : rawMax,
+    monthlyInterestRatePercent: Number(d.monthlyInterestRatePercent ?? matchedDefault?.monthlyInterestRatePercent ?? 1.5),
+    durationOptionsMonths: Array.isArray(d.durationOptionsMonths) && d.durationOptionsMonths.length > 0 ? d.durationOptionsMonths : (matchedDefault?.durationOptionsMonths || [3, 6, 12]),
     repaymentFrequency: d.repaymentFrequency || 'MONTHLY',
-    eligibilityNote: d.eligibilityNote || 'Requires completed account transaction history and verified collateral.',
+    eligibilityNote: d.eligibilityNote || matchedDefault?.eligibilityNote || 'Requires completed account transaction history and verified collateral.',
     requiresKycVerified: Boolean(d.requiresKycVerified),
     requiresCollateral: d.requiresCollateral ?? true,
     collateralSmallPercent: Number(d.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT),
@@ -691,6 +710,11 @@ function normalizeLoanOffer(id: string, d: Record<string, any>): LoanOffer {
     collateralThresholdUSD: Number(d.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
     minRequiredTransactions: Number(d.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
     minTransactionVolumeUSD: Number(d.minTransactionVolumeUSD ?? 0),
+    lateRepaymentGraceDays: Number(d.lateRepaymentGraceDays ?? matchedDefault?.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS),
+    lateRepaymentFeePercent: Number(d.lateRepaymentFeePercent ?? matchedDefault?.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT),
+    lateRepaymentTerms: d.lateRepaymentTerms || matchedDefault?.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS,
+    approvalCriteria: d.approvalCriteria || matchedDefault?.approvalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA,
+    otherConditions: d.otherConditions || matchedDefault?.otherConditions || 'Early repayment permitted with zero penalty.',
     status: d.status || 'ACTIVE',
     updatedAt: toIso(d.updatedAt),
   };
@@ -1719,11 +1743,43 @@ export const api = {
     };
   },
 
+  assessLoanLimit: async (offerId?: string): Promise<{ assessment: LoanLimitAssessment }> => {
+    if (isServerSession()) {
+      return await serverFetch<{ assessment: LoanLimitAssessment }>('/api/client/loans/assess-limit', {
+        method: 'POST',
+        body: JSON.stringify({ offerId }),
+      });
+    }
+    if (isLocalSession()) {
+      return await localFallback.assessLoanLimit(authStorage.getToken(), offerId);
+    }
+    const { user } = await getCurrentUserProfile();
+    const [{ offers }, { ledger }, { overview }, { repayments }, settings] = await Promise.all([
+      api.getLoanOffers(),
+      api.getLedger(),
+      api.getOverview(),
+      api.getLoans(),
+      fetchPlatformSettings(),
+    ]);
+    const offer = (offerId ? offers.find((o) => o.id === offerId) : undefined) || offers[0];
+    return {
+      assessment: assessClientLoanLimit({
+        user,
+        offer,
+        settings,
+        ledger,
+        overview,
+        repayments,
+      }),
+    };
+  },
+
   applyForLoan: async (payload: {
     offerId: string;
     principalAmountUSD: number;
     durationMonths: number;
     purpose: string;
+    proceedWithCollateralArrangement?: boolean;
   }) => {
     if (isServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>('/api/client/loans', {
@@ -1735,25 +1791,43 @@ export const api = {
       return await localFallback.applyForLoan(authStorage.getToken(), payload);
     }
     const { fbUser, user } = await getCurrentUserProfile();
-    const [{ offers }, { ledger }, settings] = await Promise.all([
+    const [{ offers }, { ledger }, { overview }, { repayments }, settings] = await Promise.all([
       api.getLoanOffers(),
       api.getLedger(),
+      api.getOverview(),
+      api.getLoans(),
       fetchPlatformSettings(),
     ]);
     const offer = offers.find((o) => o.id === payload.offerId) || offers[0];
     const eligibility = evaluateLoanEligibility({ user, offer, settings, ledger });
-    if (!eligibility.hasRequiredHistory) {
-      throw new Error(LOAN_ELIGIBILITY_ERROR);
-    }
-    if (!eligibility.kycOk) {
-      throw new Error(eligibility.reason || 'This credit facility requires KYC verification.');
-    }
+    const assessment = assessClientLoanLimit({
+      user,
+      offer,
+      settings,
+      ledger,
+      overview,
+      repayments,
+    });
 
     const principal = round2(payload.principalAmountUSD);
     const minAllowed = Math.max(offer.minLoanUSD, settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD);
-    const maxAllowed = Math.min(offer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD);
+    const maxAllowed = Math.min(
+      offer.maxLoanUSD,
+      settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD,
+      assessment.assessedLimitUSD || DEFAULT_MAX_LOAN_USD
+    );
     if (!Number.isFinite(principal) || principal < minAllowed || principal > maxAllowed) {
-      throw new Error(`Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`);
+      throw new Error(`Loan amount must be between $${minAllowed.toLocaleString()} and your assessed limit of $${maxAllowed.toLocaleString()} USD.`);
+    }
+
+    const collateral = calculateRequiredCollateral(principal, offer, settings);
+    if (!eligibility.hasRequiredHistory) {
+      if (!(payload.proceedWithCollateralArrangement && collateral.collateralRequired)) {
+        throw new Error(LOAN_ELIGIBILITY_ERROR);
+      }
+    }
+    if (!eligibility.kycOk) {
+      throw new Error(eligibility.reason || 'This credit facility requires KYC verification.');
     }
 
     const quote = calculateLoanQuote(
@@ -1762,12 +1836,11 @@ export const api = {
       payload.durationMonths,
       offer.repaymentFrequency
     );
-    const collateral = calculateRequiredCollateral(principal, offer, settings);
     const collateralStatus = collateral.collateralRequired ? ('AWAITING_PAYMENT' as const) : ('NOT_REQUIRED' as const);
     const loanId = generateId('loan');
     const refNo = generateRef('LN');
 
-    await setDoc(doc(db, 'loans', loanId), {
+    const baseLoanDoc = {
       userId: fbUser.uid,
       referenceNumber: refNo,
       customerId: user.customerId,
@@ -1789,18 +1862,37 @@ export const api = {
       collateralRequiredUSD: collateral.collateralRequiredUSD,
       collateralStatus,
       collateralBalanceLocked: false,
-      status: 'PENDING',
+      status: 'PENDING' as const,
       schedule: quote.schedule,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    });
+    };
+
+    try {
+      await setDoc(doc(db, 'loans', loanId), {
+        ...baseLoanDoc,
+        assessedLimitUSD: assessment.assessedLimitUSD,
+        collateralArrangementAccepted: Boolean(payload.proceedWithCollateralArrangement && collateral.collateralRequired),
+      });
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        await setDoc(doc(db, 'loans', loanId), {
+          ...baseLoanDoc,
+          collateralProofNote: payload.proceedWithCollateralArrangement
+            ? `Documented collateral arrangement acknowledged (${collateral.collateralPercent}% = $${collateral.collateralRequiredUSD.toLocaleString()}); assessed limit $${assessment.assessedLimitUSD.toLocaleString()}`
+            : `Assessed limit: $${assessment.assessedLimitUSD.toLocaleString()}`,
+        });
+      } else {
+        throw err;
+      }
+    }
 
     await setDoc(doc(db, 'notifications', generateId('notif')), {
       userId: fbUser.uid,
       customerId: user.customerId,
       title: 'Loan Application Submitted',
       message: collateral.collateralRequired
-        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted. Required refundable collateral: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
+        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted for underwriting. Refundable collateral: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
         : `Your application ${refNo} for $${principal.toLocaleString()} USD is under review.`,
       type: 'LOAN',
       read: false,
@@ -1831,12 +1923,14 @@ export const api = {
         collateralRequiredUSD: collateral.collateralRequiredUSD,
         collateralStatus,
         collateralBalanceLocked: false,
+        assessedLimitUSD: assessment.assessedLimitUSD,
+        collateralArrangementAccepted: Boolean(payload.proceedWithCollateralArrangement && collateral.collateralRequired),
         status: 'PENDING',
         schedule: quote.schedule,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       } as LoanApplication,
-      message: `Loan application ${refNo} submitted.`,
+      message: `Loan application ${refNo} submitted for underwriting review.`,
     };
   },
 
@@ -2815,7 +2909,7 @@ export const api = {
     }
     requireCurrentUser();
     const id = offer.id || generateId('loffer');
-    const payload = {
+    const basePayload = {
       name: (offer.name || 'Liquidity Loan').slice(0, 120),
       description: (offer.description || '').slice(0, 500),
       minLoanUSD: Math.max(100, Number(offer.minLoanUSD ?? DEFAULT_MIN_LOAN_USD)),
@@ -2834,8 +2928,24 @@ export const api = {
       status: offer.status || 'ACTIVE',
       updatedAt: serverTimestamp(),
     };
-    await setDoc(doc(db, 'loanOffers', id), payload, { merge: true });
-    return { offer: { id, ...payload, updatedAt: new Date().toISOString() } as LoanOffer, message: 'Loan offer saved.' };
+    const extendedPayload = {
+      ...basePayload,
+      lateRepaymentGraceDays: Math.max(0, Math.floor(Number(offer.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS))),
+      lateRepaymentFeePercent: Math.max(0, Number(offer.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT)),
+      lateRepaymentTerms: (offer.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS).slice(0, 400),
+      approvalCriteria: (offer.approvalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA).slice(0, 400),
+      otherConditions: (offer.otherConditions || 'Early repayment permitted with zero penalty.').slice(0, 400),
+    };
+    try {
+      await setDoc(doc(db, 'loanOffers', id), extendedPayload, { merge: true });
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        await setDoc(doc(db, 'loanOffers', id), basePayload, { merge: true });
+      } else {
+        throw err;
+      }
+    }
+    return { offer: { id, ...extendedPayload, updatedAt: new Date().toISOString() } as LoanOffer, message: 'Loan offer saved.' };
   },
 
   getAllLoans: async (): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> => {
@@ -3284,7 +3394,24 @@ export const api = {
     requireCurrentUser();
     const current = await fetchPlatformSettings();
     const merged = { ...current, ...settings, updatedAt: serverTimestamp() };
-    await setDoc(doc(db, 'settings', 'platform'), merged);
+    try {
+      await setDoc(doc(db, 'settings', 'platform'), merged);
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        const {
+          minLoanTransactionVolumeUSD: _v,
+          loanRequiresKycVerified: _k,
+          lateRepaymentGraceDays: _g,
+          lateRepaymentFeePercent: _f,
+          lateRepaymentTerms: _t,
+          loanApprovalCriteria: _c,
+          ...legacySafe
+        } = merged;
+        await setDoc(doc(db, 'settings', 'platform'), legacySafe);
+      } else {
+        throw err;
+      }
+    }
     return { settings: { ...current, ...settings }, message: 'Platform settings updated.' };
   },
 

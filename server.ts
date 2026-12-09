@@ -293,9 +293,19 @@ app.get('/api/client/loans', requireAuth, (req: AuthenticatedRequest, res: Respo
   res.json(storage.getClientLoans(req.user!.customerId));
 });
 
+app.post('/api/client/loans/assess-limit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { offerId } = req.body || {};
+    const assessment = storage.assessLoanLimit(req.user!.customerId, offerId);
+    res.json({ assessment });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/client/loans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { offerId, principalAmountUSD, durationMonths, purpose } = req.body;
+    const { offerId, principalAmountUSD, durationMonths, purpose, proceedWithCollateralArrangement } = req.body;
     const loan = storage.applyForLoan({
       customerId: req.user!.customerId,
       userEmail: req.user!.email,
@@ -303,6 +313,7 @@ app.post('/api/client/loans', requireAuth, (req: AuthenticatedRequest, res: Resp
       principalAmountUSD: parseFloat(principalAmountUSD),
       durationMonths: parseInt(durationMonths, 10),
       purpose,
+      proceedWithCollateralArrangement: proceedWithCollateralArrangement === true,
     });
     res.status(201).json({ loan, message: `Loan application ${loan.referenceNumber} submitted for review.` });
   } catch (err: any) {

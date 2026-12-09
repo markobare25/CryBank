@@ -1080,6 +1080,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     settings={settings}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
+                    onReturnToDashboard={() => switchTab('dashboard')}
                   />
                 )}
 

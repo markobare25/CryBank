@@ -182,6 +182,11 @@ export interface LoanOffer {
   collateralThresholdUSD?: number; // default 5000
   minRequiredTransactions?: number; // minimum completed account transactions
   minTransactionVolumeUSD?: number; // optional minimum historical volume
+  lateRepaymentGraceDays?: number; // e.g. 5 days
+  lateRepaymentFeePercent?: number; // e.g. 2% monthly overdue fee
+  lateRepaymentTerms?: string;
+  approvalCriteria?: string;
+  otherConditions?: string;
   status: PlanStatus;
   updatedAt: string;
 }
@@ -239,12 +244,43 @@ export interface LoanApplication {
   collateralSubmittedAt?: string;
   collateralVerifiedAt?: string;
   collateralReleasedAt?: string;
+  assessedLimitUSD?: number;
+  collateralArrangementAccepted?: boolean;
   status: LoanStatus;
   schedule: LoanScheduleItem[];
   createdAt: string;
   updatedAt: string;
   disbursedAt?: string;
   repaidAt?: string;
+}
+
+export interface LoanLimitAssessment {
+  assessedLimitUSD: number;
+  minLoanUSD: number;
+  maxLoanUSD: number;
+  eligibleForDirectBorrow: boolean;
+  hasRequiredHistory: boolean;
+  kycOk: boolean;
+  completedTransactions: number;
+  requiredTransactions: number;
+  completedVolumeUSD: number;
+  requiredVolumeUSD: number;
+  accountAgeDays: number;
+  availableBalanceUSD: number;
+  activeInvestmentsUSD: number;
+  totalDepositsUSD: number;
+  totalRepaidUSD: number;
+  outstandingLoanBalanceUSD: number;
+  breakdown: {
+    baseLimitUSD: number;
+    activityBonusUSD: number;
+    capitalStandingBonusUSD: number;
+    repaymentBonusUSD: number;
+    kycBonusUSD: number;
+    existingDebtDeductionUSD: number;
+  };
+  factors: string[];
+  assessedAt: string;
 }
 
 export interface LoanRepayment {
@@ -399,6 +435,12 @@ export interface PlatformSettings {
   defaultCollateralLargePercent?: number;
   collateralThresholdUSD?: number;
   minLoanTransactionsRequired?: number;
+  minLoanTransactionVolumeUSD?: number;
+  loanRequiresKycVerified?: boolean;
+  lateRepaymentGraceDays?: number;
+  lateRepaymentFeePercent?: number;
+  lateRepaymentTerms?: string;
+  loanApprovalCriteria?: string;
   internalTransferFeePercent?: number;
   internalTransferDailyLimitUSD?: number;
   miningTokenPriceUSDT?: number;

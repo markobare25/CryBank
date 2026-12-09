@@ -4,14 +4,23 @@ import {
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
+  assessClientLoanLimit,
   LOAN_ELIGIBILITY_ERROR,
   DEFAULT_MIN_LOAN_USD,
   DEFAULT_MAX_LOAN_USD,
+  DEFAULT_COLLATERAL_THRESHOLD_USD,
+  DEFAULT_COLLATERAL_SMALL_PERCENT,
+  DEFAULT_COLLATERAL_LARGE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_TERMS,
+  DEFAULT_LOAN_APPROVAL_CRITERIA,
 } from '../../lib/fintechData.ts';
 import type {
   LoanOffer,
   LoanApplication,
   LoanRepayment,
+  LoanLimitAssessment,
   ClientFinancialOverview,
   User,
   LedgerEntry,
@@ -35,6 +44,10 @@ import {
   Copy,
   Check,
   Wallet,
+  ArrowRight,
+  ArrowLeft,
+  Sparkles,
+  FileText,
 } from 'lucide-react';
 
 interface LoansPanelProps {
@@ -48,12 +61,18 @@ interface LoansPanelProps {
   settings: PlatformSettings;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
+  onReturnToDashboard?: () => void;
 }
+
+type BorrowStep = 'requirements' | 'application' | 'borrow_now' | 'collateral';
 
 const fmtUSD = (v: number) =>
   `$${v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-const PRESET_AMOUNTS = [500, 2500, 5000, 25000, 100000, 500000, 5000000];
+const fmtWholeUSD = (v: number) =>
+  `$${Math.round(v).toLocaleString()}`;
+
+const PRESET_AMOUNTS = [5000, 10000, 25000, 50000, 100000, 250000, 500000, 800000];
 
 const COLLATERAL_STATUS_LABELS: Record<string, { label: string; style: string }> = {
   NOT_REQUIRED: { label: 'No Collateral Required', style: 'bg-slate-100 text-[#6B7280]' },
@@ -75,7 +94,7 @@ function sliderValueToAmount(sliderVal: number, min: number, max: number): numbe
   if (max <= min) return min;
   const ratio = Math.max(0, Math.min(1, sliderVal / 1000));
   const raw = min * Math.pow(max / min, ratio);
-  const step = raw >= 100000 ? 5000 : raw >= 10000 ? 500 : 50;
+  const step = raw >= 100000 ? 5000 : raw >= 20000 ? 1000 : 500;
   const rounded = Math.round(raw / step) * step;
   return Math.max(min, Math.min(max, rounded));
 }
@@ -91,20 +110,34 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
   settings,
   onRefresh,
   onNotify,
+  onReturnToDashboard,
 }) => {
   const activeOffers = offers.filter((o) => o.status === 'ACTIVE');
   const [selectedOfferId, setSelectedOfferId] = useState<string>(() => activeOffers[0]?.id || '');
   const currentOffer = activeOffers.find((o) => o.id === selectedOfferId) || activeOffers[0];
 
+  const [step, setStep] = useState<BorrowStep>('requirements');
+  const [assessment, setAssessment] = useState<LoanLimitAssessment | null>(null);
+  const [checkingLimit, setCheckingLimit] = useState<boolean>(false);
+  const [activityAlertVisible, setActivityAlertVisible] = useState<boolean>(false);
+  const [collateralAcknowledged, setCollateralAcknowledged] = useState<boolean>(false);
+  const [submittedLoanRef, setSubmittedLoanRef] = useState<string | null>(null);
+
   const minAllowed = currentOffer
     ? Math.max(currentOffer.minLoanUSD, settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD)
-    : DEFAULT_MIN_LOAN_USD;
-  const maxAllowed = currentOffer
+    : settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD;
+  const offerMaxAllowed = currentOffer
     ? Math.max(
         minAllowed,
         Math.min(currentOffer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD)
       )
-    : DEFAULT_MAX_LOAN_USD;
+    : settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD;
+
+  const effectiveMaxLimit = assessment
+    ? assessment.assessedLimitUSD > 0
+      ? Math.max(minAllowed, Math.min(offerMaxAllowed, assessment.assessedLimitUSD))
+      : minAllowed
+    : offerMaxAllowed;
 
   const [amountStr, setAmountStr] = useState<string>(() => String(minAllowed));
   const [durationMonths, setDurationMonths] = useState<number>(
@@ -135,31 +168,46 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
         : currentOffer.durationOptionsMonths[0] || 6
     );
     const num = parseFloat(amountStr) || 0;
-    if (num < minAllowed || num > maxAllowed) {
+    if (num < minAllowed || num > effectiveMaxLimit) {
       setAmountStr(String(minAllowed));
     }
-  }, [currentOffer?.id, minAllowed, maxAllowed]);
+  }, [currentOffer?.id, minAllowed, effectiveMaxLimit]);
 
   const handleSelectOffer = (offer: LoanOffer) => {
     setSelectedOfferId(offer.id);
     setDurationMonths(offer.durationOptionsMonths[0] || 6);
     const nextMin = Math.max(offer.minLoanUSD, settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD);
-    const nextMax = Math.max(
-      nextMin,
-      Math.min(offer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD)
-    );
-    const num = parseFloat(amountStr) || 0;
-    if (num < nextMin || num > nextMax) {
-      setAmountStr(String(nextMin));
-    }
+    setAmountStr(String(nextMin));
+    setAssessment(null);
+    setActivityAlertVisible(false);
+    setCollateralAcknowledged(false);
+    setStep('requirements');
     setError(null);
   };
 
   const principal = Math.max(0, parseFloat(amountStr) || 0);
   const sliderVal = useMemo(
-    () => amountToSliderValue(principal || minAllowed, minAllowed, maxAllowed),
-    [principal, minAllowed, maxAllowed]
+    () => amountToSliderValue(principal || minAllowed, minAllowed, effectiveMaxLimit),
+    [principal, minAllowed, effectiveMaxLimit]
   );
+
+  // Illustrative quote for Step 1 Requirements Page
+  const illustrativeQuote = useMemo(() => {
+    if (!currentOffer) return null;
+    const samplePrincipal = Math.min(
+      offerMaxAllowed,
+      Math.max(minAllowed, 10000)
+    );
+    const sampleDuration = currentOffer.durationOptionsMonths.includes(12)
+      ? 12
+      : currentOffer.durationOptionsMonths[0] || 6;
+    return calculateLoanQuote(
+      samplePrincipal,
+      currentOffer.monthlyInterestRatePercent,
+      sampleDuration,
+      currentOffer.repaymentFrequency
+    );
+  }, [currentOffer, minAllowed, offerMaxAllowed]);
 
   const quote = useMemo(() => {
     if (!currentOffer) return null;
@@ -176,7 +224,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
     return calculateRequiredCollateral(principal, currentOffer, settings);
   }, [principal, currentOffer, settings]);
 
-  const eligibility = useMemo(() => {
+  const liveEligibility = useMemo(() => {
     return evaluateLoanEligibility({
       user,
       offer: currentOffer,
@@ -185,28 +233,70 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
     });
   }, [user, currentOffer, settings, ledger]);
 
-  const handleSubmitLoan = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCheckLoanLimit = async () => {
     if (!currentOffer) return;
     setError(null);
+    setActivityAlertVisible(false);
+    setCollateralAcknowledged(false);
+    setSubmittedLoanRef(null);
+    setCheckingLimit(true);
+    try {
+      let assessed: LoanLimitAssessment;
+      try {
+        const res = await api.assessLoanLimit(currentOffer.id);
+        assessed = res.assessment;
+      } catch {
+        assessed = assessClientLoanLimit({
+          user,
+          offer: currentOffer,
+          settings,
+          ledger,
+          overview,
+          repayments,
+        });
+      }
+      setAssessment(assessed);
+      const boundedDefault = Math.max(
+        minAllowed,
+        Math.min(
+          assessed.assessedLimitUSD > 0 ? assessed.assessedLimitUSD : minAllowed,
+          Math.max(minAllowed, Math.min(assessed.assessedLimitUSD, 10000))
+        )
+      );
+      setAmountStr(String(boundedDefault));
+      setStep('application');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to run loan limit assessment right now.');
+    } finally {
+      setCheckingLimit(false);
+    }
+  };
 
-    if (!eligibility.hasRequiredHistory) {
-      setError(LOAN_ELIGIBILITY_ERROR);
+  const handleContinueToApply = (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!assessment || assessment.assessedLimitUSD <= 0) {
+      setError('Your account is not currently eligible for a loan limit.');
       return;
     }
-    if (!eligibility.kycOk) {
-      setError('Verified KYC status required for this loan.');
+    if (principal < minAllowed || principal > effectiveMaxLimit) {
+      setError(
+        `Please choose an amount between ${fmtWholeUSD(minAllowed)} and your assessed limit of ${fmtWholeUSD(effectiveMaxLimit)}.`
+      );
       return;
     }
-    if (principal < minAllowed || principal > maxAllowed) {
-      setError(`Amount must be between ${fmtUSD(minAllowed)} and ${fmtUSD(maxAllowed)}.`);
+    if (!purpose.trim() || purpose.trim().length < 3) {
+      setError('Please enter the purpose of your loan.');
       return;
     }
-    if (!purpose.trim()) {
-      setError('Enter the loan purpose.');
-      return;
-    }
+    setActivityAlertVisible(false);
+    setCollateralAcknowledged(false);
+    setStep('borrow_now');
+  };
 
+  const submitApplication = async (proceedWithCollateralArrangement: boolean) => {
+    if (!currentOffer) return;
+    setError(null);
     setSubmitting(true);
     try {
       const res = await api.applyForLoan({
@@ -214,14 +304,41 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
         principalAmountUSD: principal,
         durationMonths,
         purpose: purpose.trim(),
+        proceedWithCollateralArrangement,
       });
       await onRefresh();
+      setSubmittedLoanRef(res.loan.referenceNumber);
+      setActivityAlertVisible(false);
+      setCollateralAcknowledged(false);
+      setStep('requirements');
       onNotify(res.message);
     } catch (err: any) {
-      setError(err.message || 'Loan application failed.');
+      if (err?.message === LOAN_ELIGIBILITY_ERROR) {
+        setActivityAlertVisible(true);
+      } else {
+        setError(err?.message || 'Loan application failed.');
+      }
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleBorrowNow = async () => {
+    if (!currentOffer) return;
+    setError(null);
+
+    const hasHistory = assessment ? assessment.hasRequiredHistory : liveEligibility.hasRequiredHistory;
+    const kycOk = assessment ? assessment.kycOk : liveEligibility.kycOk;
+
+    if (!hasHistory) {
+      setActivityAlertVisible(true);
+      return;
+    }
+    if (!kycOk) {
+      setError('Verified KYC status is required before submitting this loan application.');
+      return;
+    }
+    await submitApplication(false);
   };
 
   const handleSubmitCollateral = async (loan: LoanApplication) => {
@@ -323,16 +440,44 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
     }
   };
 
-  const visiblePresets = PRESET_AMOUNTS.filter((amt) => amt >= minAllowed && amt <= maxAllowed);
+  const visiblePresets = PRESET_AMOUNTS.filter(
+    (amt) => amt >= minAllowed && amt <= effectiveMaxLimit
+  );
   const thresholdDisplay =
-    currentOffer?.collateralThresholdUSD ?? settings.collateralThresholdUSD ?? 5000;
+    currentOffer?.collateralThresholdUSD ??
+    settings.collateralThresholdUSD ??
+    DEFAULT_COLLATERAL_THRESHOLD_USD;
   const smallPctDisplay =
-    currentOffer?.collateralSmallPercent ?? settings.defaultCollateralSmallPercent ?? 50;
+    currentOffer?.collateralSmallPercent ??
+    settings.defaultCollateralSmallPercent ??
+    DEFAULT_COLLATERAL_SMALL_PERCENT;
   const largePctDisplay =
-    currentOffer?.collateralLargePercent ?? settings.defaultCollateralLargePercent ?? 25;
+    currentOffer?.collateralLargePercent ??
+    settings.defaultCollateralLargePercent ??
+    DEFAULT_COLLATERAL_LARGE_PERCENT;
+  const graceDaysDisplay =
+    currentOffer?.lateRepaymentGraceDays ??
+    settings.lateRepaymentGraceDays ??
+    DEFAULT_LATE_REPAYMENT_GRACE_DAYS;
+  const lateFeeDisplay =
+    currentOffer?.lateRepaymentFeePercent ??
+    settings.lateRepaymentFeePercent ??
+    DEFAULT_LATE_REPAYMENT_FEE_PERCENT;
+  const lateTermsDisplay =
+    currentOffer?.lateRepaymentTerms ||
+    settings.lateRepaymentTerms ||
+    DEFAULT_LATE_REPAYMENT_TERMS;
+  const approvalCriteriaDisplay =
+    currentOffer?.approvalCriteria ||
+    settings.loanApprovalCriteria ||
+    DEFAULT_LOAN_APPROVAL_CRITERIA;
+
+  const stepIndex =
+    step === 'requirements' ? 1 : step === 'application' ? 2 : step === 'borrow_now' ? 3 : 4;
 
   return (
     <div className="space-y-5">
+      {/* Top Balances Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
         <div className="aeth-card p-5">
           <div className="text-xs text-[#6B7280]">Outstanding</div>
@@ -355,6 +500,18 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
         </div>
       </div>
 
+      {submittedLoanRef && (
+        <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2.5">
+          <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+          <div>
+            <div className="font-bold">Loan Application {submittedLoanRef} Recorded</div>
+            <p className="mt-0.5 text-emerald-700">
+              Your request is now queued under underwriting review in the Loans section below. Submit or pledge required collateral there when ready.
+            </p>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium flex items-start gap-2.5">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -362,169 +519,314 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
         </div>
       )}
 
-      {/* Loan Eligibility & Collateral Tier Summary */}
+      {/* Borrow Flow Header & Step Progress */}
       {currentOffer && (
-        <div className="aeth-card p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3">
-            <div
-              className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
-                eligibility.eligible
-                  ? 'bg-emerald-50 text-emerald-600'
-                  : 'bg-[#FFF0E5] text-[#FA6800]'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-            </div>
-            <div className="space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-xs font-bold text-[#1A1D26]">Loan Eligibility Requirements</h3>
-                <span
-                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    eligibility.eligible
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'bg-[#FFF0E5] text-[#D95800]'
-                  }`}
-                >
-                  {eligibility.eligible ? 'Eligible' : 'Requirements Incomplete'}
-                </span>
+        <div className="aeth-card p-5 sm:p-6 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl aeth-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Landmark className="w-5 h-5" />
               </div>
-              <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                Verified Transactions:{' '}
-                <strong className="font-mono text-[#1A1D26]">
-                  {eligibility.completedTransactions} / {eligibility.requiredTransactions}
-                </strong>
-                {eligibility.requiredVolumeUSD > 0 && (
-                  <>
-                    {' · '}Volume:{' '}
-                    <strong className="font-mono text-[#1A1D26]">
-                      {fmtUSD(eligibility.completedVolumeUSD)} / {fmtUSD(eligibility.requiredVolumeUSD)}
-                    </strong>
-                  </>
-                )}
-                {currentOffer.requiresKycVerified && (
-                  <>
-                    {' · '}KYC:{' '}
-                    <strong className={eligibility.kycOk ? 'text-emerald-600' : 'text-[#D95800]'}>
-                      {eligibility.kycOk ? 'Verified' : 'Required'}
-                    </strong>
-                  </>
-                )}
-              </p>
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#1A1D26]">
+                  {step === 'requirements' && 'Loan Requirements & Terms'}
+                  {step === 'application' && 'Your Assessed Limit & Loan Application'}
+                  {step === 'borrow_now' && 'Confirm & Borrow Now'}
+                  {step === 'collateral' && 'Review Collateral Arrangement'}
+                </h2>
+                <p className="text-xs text-[#6B7280]">
+                  {currentOffer.name} · {fmtWholeUSD(minAllowed)} – {fmtWholeUSD(offerMaxAllowed)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-[11px] font-mono">
+              {[
+                { num: 1, label: 'Requirements' },
+                { num: 2, label: 'Limit & Terms' },
+                { num: 3, label: 'Borrow' },
+              ].map((item) => {
+                const active = stepIndex === item.num || (stepIndex === 4 && item.num === 3);
+                const passed = stepIndex > item.num;
+                return (
+                  <span
+                    key={item.num}
+                    className={`px-2.5 py-1 rounded-full font-bold ${
+                      active
+                        ? 'bg-[#FA6800] text-white'
+                        : passed
+                          ? 'bg-[#FFF0E5] text-[#D95800]'
+                          : 'bg-[#F3F2F8] text-[#6B7280]'
+                    }`}
+                  >
+                    {item.num}. {item.label}
+                  </span>
+                );
+              })}
             </div>
           </div>
 
-          <div className="rounded-xl bg-[#FFF0E5] px-3.5 py-2.5 text-[11px] text-[#1A1D26] shrink-0">
-            <div className="font-bold text-[#D95800]">Collateral Policy</div>
-            {currentOffer.requiresCollateral !== false ? (
-              <div className="font-mono mt-0.5">
-                $500–{fmtUSD(thresholdDisplay)}: <strong>{smallPctDisplay}%</strong> · &gt;
-                {fmtUSD(thresholdDisplay)}: <strong>{largePctDisplay}%</strong>
-              </div>
-            ) : (
-              <div className="font-mono mt-0.5">Unsecured credit facility</div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 space-y-3">
-          <div>
-            <h2 className="text-base font-bold text-[#1A1D26]">Loan Offers</h2>
-            <p className="text-xs text-[#6B7280]">Select a credit facility ($500 – $5,000,000)</p>
-          </div>
-
-          <div className="space-y-3">
-            {activeOffers.map((offer) => {
-              const selected = currentOffer?.id === offer.id;
-              const offerMin = Math.max(
-                offer.minLoanUSD,
-                settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD
-              );
-              const offerMax = Math.max(
-                offerMin,
-                Math.min(offer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD)
-              );
-              return (
-                <button
-                  key={offer.id}
-                  type="button"
-                  onClick={() => handleSelectOffer(offer)}
-                  className={`w-full text-left p-5 rounded-2xl bg-white shadow-[0_2px_14px_rgba(26,29,38,0.045)] transition-all cursor-pointer space-y-3 ${
-                    selected ? 'ring-2 ring-[#FA6800]' : 'hover:shadow-md'
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <h3 className="text-sm font-bold text-[#1A1D26]">{offer.name}</h3>
-                      <p className="text-xs text-[#6B7280] mt-0.5">{offer.description}</p>
-                    </div>
-                    <div className="text-right shrink-0">
-                      <div className="text-base font-extrabold font-mono text-[#FA6800]">
+          {/* Offer Selector (shown on Step 1 when multiple active facilities exist) */}
+          {step === 'requirements' && activeOffers.length > 1 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {activeOffers.map((offer) => {
+                const selected = currentOffer.id === offer.id;
+                const offerMin = Math.max(
+                  offer.minLoanUSD,
+                  settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD
+                );
+                const offerMax = Math.max(
+                  offerMin,
+                  Math.min(offer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD)
+                );
+                return (
+                  <button
+                    key={offer.id}
+                    type="button"
+                    onClick={() => handleSelectOffer(offer)}
+                    className={`text-left p-4 rounded-2xl border transition-all cursor-pointer ${
+                      selected
+                        ? 'border-[#FA6800] bg-[#FFF0E5]/60 ring-1 ring-[#FA6800]/40'
+                        : 'border-slate-200 bg-[#F3F2F8]/60 hover:bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[#1A1D26]">{offer.name}</span>
+                      <span className="text-xs font-mono font-extrabold text-[#FA6800]">
                         {offer.monthlyInterestRatePercent}% / mo
-                      </div>
-                      <div className="text-[11px] font-mono text-[#6B7280]">
-                        {offer.repaymentFrequency}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
-                    <div>
-                      <span className="text-[11px] text-[#6B7280] block">Range</span>
-                      <span className="font-mono font-semibold text-[#1A1D26]">
-                        {fmtUSD(offerMin)} – {fmtUSD(offerMax)}
                       </span>
                     </div>
-                    <div>
-                      <span className="text-[11px] text-[#6B7280] block">Terms</span>
-                      <span className="font-mono font-semibold text-[#1A1D26]">
-                        {offer.durationOptionsMonths.join(', ')} mo
-                      </span>
+                    <div className="text-[11px] font-mono text-[#6B7280] mt-1">
+                      {fmtWholeUSD(offerMin)} – {fmtWholeUSD(offerMax)} ·{' '}
+                      {offer.durationOptionsMonths.join(', ')} months
                     </div>
-                    <div>
-                      <span className="text-[11px] text-[#6B7280] block">Collateral</span>
-                      <span className="font-mono font-semibold text-[#1A1D26]">
-                        {offer.requiresCollateral !== false
-                          ? `${offer.collateralLargePercent ?? 25}–${offer.collateralSmallPercent ?? 50}%`
-                          : 'None'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-        <div className="lg:col-span-7">
-          {currentOffer && quote && collateralPreview && (
-            <form onSubmit={handleSubmitLoan} className="aeth-card p-5 sm:p-6 space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <div className="flex items-center gap-2">
-                  <div className="w-8 h-8 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center">
-                    <Calculator className="w-4 h-4" />
+          {/* =========================================================
+              STEP 1: LOAN REQUIREMENTS PAGE
+              ========================================================= */}
+          {step === 'requirements' && illustrativeQuote && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-2xl bg-[#FFF0E5] space-y-1">
+                  <div className="text-[11px] font-semibold text-[#6B7280]">Loan Range</div>
+                  <div className="text-sm font-extrabold font-mono text-[#1A1D26]">
+                    {fmtWholeUSD(minAllowed)} – {fmtWholeUSD(offerMaxAllowed)}
                   </div>
-                  <h3 className="text-sm font-bold text-[#1A1D26]">Loan Calculator &amp; Application</h3>
                 </div>
-                <span className="text-[11px] font-mono text-[#6B7280]">{currentOffer.name}</span>
+                <div className="p-4 rounded-2xl bg-[#F3F2F8] space-y-1">
+                  <div className="text-[11px] font-semibold text-[#6B7280]">Interest Rate</div>
+                  <div className="text-sm font-extrabold font-mono text-[#FA6800]">
+                    {currentOffer.monthlyInterestRatePercent}% per month
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#F3F2F8] space-y-1">
+                  <div className="text-[11px] font-semibold text-[#6B7280]">Repayment Period</div>
+                  <div className="text-sm font-extrabold font-mono text-[#1A1D26]">
+                    {currentOffer.durationOptionsMonths.join(', ')} months
+                  </div>
+                </div>
+                <div className="p-4 rounded-2xl bg-[#F3F2F8] space-y-1">
+                  <div className="text-[11px] font-semibold text-[#6B7280]">Repayment Frequency</div>
+                  <div className="text-sm font-extrabold font-mono text-[#1A1D26]">
+                    {currentOffer.repaymentFrequency === 'BIWEEKLY' ? 'Bi-Weekly' : 'Monthly'}
+                  </div>
+                </div>
               </div>
 
-              <div className="space-y-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
+                <div className="p-4 rounded-2xl border border-slate-200/80 bg-white space-y-1.5">
+                  <div className="font-bold text-[#1A1D26] flex items-center gap-1.5">
+                    <Calculator className="w-3.5 h-3.5 text-[#FA6800]" />
+                    <span>Total Repayment Example</span>
+                  </div>
+                  <p className="text-[#6B7280] leading-relaxed">
+                    Borrowing <strong className="font-mono text-[#1A1D26]">{fmtWholeUSD(illustrativeQuote.principalUSD)}</strong> over{' '}
+                    <strong className="font-mono text-[#1A1D26]">{illustrativeQuote.durationMonths} months</strong> at{' '}
+                    <strong className="font-mono text-[#1A1D26]">{illustrativeQuote.monthlyInterestRatePercent}%/mo</strong> results in an estimated{' '}
+                    <strong className="font-mono text-[#1A1D26]">{fmtUSD(illustrativeQuote.monthlyRepaymentUSD)}</strong>/month and a total repayment of{' '}
+                    <strong className="font-mono text-[#FA6800]">{fmtUSD(illustrativeQuote.totalRepaymentUSD)}</strong>.
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/80 bg-white space-y-1.5">
+                  <div className="font-bold text-[#1A1D26] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#FA6800]" />
+                    <span>Collateral Requirements</span>
+                  </div>
+                  <p className="text-[#6B7280] leading-relaxed">
+                    {currentOffer.requiresCollateral !== false ? (
+                      <>
+                        Loans above <strong className="font-mono text-[#1A1D26]">{fmtWholeUSD(thresholdDisplay)}</strong> require{' '}
+                        <strong className="font-mono text-[#FA6800]">{largePctDisplay}%</strong> refundable collateral
+                        {minAllowed <= thresholdDisplay && (
+                          <>
+                            {' '}(<strong className="font-mono text-[#1A1D26]">{smallPctDisplay}%</strong> for {fmtWholeUSD(minAllowed)}–{fmtWholeUSD(thresholdDisplay)})
+                          </>
+                        )}
+                        . Held in segregated custody and released upon full repayment or decline.
+                      </>
+                    ) : (
+                      'No collateral pledge is required for this credit facility.'
+                    )}
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/80 bg-white space-y-1.5">
+                  <div className="font-bold text-[#1A1D26] flex items-center gap-1.5">
+                    <ShieldCheck className="w-3.5 h-3.5 text-[#FA6800]" />
+                    <span>Eligibility Requirements</span>
+                  </div>
+                  <p className="text-[#6B7280] leading-relaxed">
+                    Minimum <strong className="font-mono text-[#1A1D26]">{liveEligibility.requiredTransactions}</strong> completed account transactions
+                    {liveEligibility.requiredVolumeUSD > 0 && (
+                      <>
+                        {' '}and <strong className="font-mono text-[#1A1D26]">{fmtWholeUSD(liveEligibility.requiredVolumeUSD)}</strong> historical volume
+                      </>
+                    )}
+                    {currentOffer.requiresKycVerified || settings.loanRequiresKycVerified
+                      ? ', plus verified KYC status.'
+                      : '.'}{' '}
+                    <span className="font-mono text-[#1A1D26]">
+                      (Your account: {liveEligibility.completedTransactions}/{liveEligibility.requiredTransactions} txs)
+                    </span>
+                  </p>
+                </div>
+
+                <div className="p-4 rounded-2xl border border-slate-200/80 bg-white space-y-1.5">
+                  <div className="font-bold text-[#1A1D26] flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-[#FA6800]" />
+                    <span>Late Repayment Terms</span>
+                  </div>
+                  <p className="text-[#6B7280] leading-relaxed">
+                    {graceDaysDisplay}-day grace period after each due date; overdue balances incur{' '}
+                    <strong className="font-mono text-[#1A1D26]">{lateFeeDisplay}%</strong>/mo late fee.{' '}
+                    {lateTermsDisplay}
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-[#F3F2F8] text-xs space-y-1.5">
+                <div className="font-bold text-[#1A1D26] flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-[#FA6800]" />
+                  <span>Other Applicable Loan Conditions</span>
+                </div>
+                <p className="text-[#6B7280] leading-relaxed">
+                  {currentOffer.otherConditions ||
+                    'Early repayment is accepted at any time with no prepayment penalty. Funds disburse directly into your available account balance upon underwriting approval.'}{' '}
+                  Approval criteria: {approvalCriteriaDisplay}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={checkingLimit}
+                onClick={handleCheckLoanLimit}
+                className="w-full min-h-[48px] py-3.5 px-5 rounded-2xl aeth-gradient hover:opacity-95 disabled:opacity-50 text-white font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-sm transition-opacity"
+              >
+                <Sparkles className="w-4 h-4" />
+                <span>{checkingLimit ? 'ASSESSING ACCOUNT...' : 'CHECK MY LOAN LIMIT'}</span>
+              </button>
+            </div>
+          )}
+
+          {/* =========================================================
+              STEP 2: LOAN LIMIT CHECKER RESULT + LOAN APPLICATION
+              ========================================================= */}
+          {step === 'application' && assessment && quote && collateralPreview && (
+            <form onSubmit={handleContinueToApply} className="space-y-5">
+              {/* Assessed Loan Limit Banner */}
+              <div className="p-5 rounded-2xl bg-[#FFF0E5] border border-[#FADBC5] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#D95800]">
+                      Loan Limit Assessment Result
+                    </div>
+                    {assessment.assessedLimitUSD > 0 ? (
+                      <div className="text-base sm:text-lg font-extrabold text-[#1A1D26]">
+                        Congratulations! Your assessed loan limit is{' '}
+                        <span className="font-mono text-[#FA6800]">
+                          {fmtWholeUSD(assessment.assessedLimitUSD)}
+                        </span>
+                        .
+                      </div>
+                    ) : (
+                      <div className="text-base font-extrabold text-rose-700">
+                        Your account is currently ineligible for a credit limit.
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-4 py-2.5 rounded-2xl bg-white text-right shrink-0 shadow-xs">
+                    <div className="text-[10px] font-semibold text-[#6B7280]">Assessed Limit</div>
+                    <div className="text-lg font-extrabold font-mono text-[#FA6800]">
+                      {fmtWholeUSD(assessment.assessedLimitUSD)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Transparent Rule Breakdown */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] pt-2 border-t border-[#FADBC5]">
+                  <div>
+                    <span className="text-[#6B7280] block">Account Txs</span>
+                    <span className="font-mono font-bold text-[#1A1D26]">
+                      {assessment.completedTransactions} / {assessment.requiredTransactions} req
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6B7280] block">Tx Volume</span>
+                    <span className="font-mono font-bold text-[#1A1D26]">
+                      {fmtWholeUSD(assessment.completedVolumeUSD)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6B7280] block">Account Tenure</span>
+                    <span className="font-mono font-bold text-[#1A1D26]">
+                      {assessment.accountAgeDays} days
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#6B7280] block">KYC Standing</span>
+                    <span
+                      className={`font-mono font-bold ${
+                        user.kycStatus === 'VERIFIED' ? 'text-emerald-600' : 'text-[#D95800]'
+                      }`}
+                    >
+                      {user.kycStatus}
+                    </span>
+                  </div>
+                </div>
+
+                <ul className="space-y-1 text-[11px] text-[#6B7280]">
+                  {assessment.factors.map((factor, idx) => (
+                    <li key={idx} className="flex items-start gap-1.5">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#FA6800] shrink-0 mt-0.5" />
+                      <span>{factor}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Amount Selector & Duration */}
+              <div className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="block text-xs font-semibold text-[#6B7280]">
-                        Loan Amount (USD)
+                        Select Loan Amount (USD)
                       </label>
                       <span className="text-[11px] font-mono text-[#6B7280]">
-                        {fmtUSD(minAllowed)} – {fmtUSD(maxAllowed)}
+                        {fmtWholeUSD(minAllowed)} – {fmtWholeUSD(effectiveMaxLimit)}
                       </span>
                     </div>
                     <input
                       type="number"
                       min={minAllowed}
-                      max={maxAllowed}
-                      step="50"
+                      max={effectiveMaxLimit}
+                      step="100"
                       value={amountStr}
                       onChange={(e) => setAmountStr(e.target.value)}
                       className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] font-mono text-sm font-bold text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
@@ -532,7 +834,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-[#6B7280] mb-1">
-                      Repayment Period
+                      Repayment Duration
                     </label>
                     <div className="flex flex-wrap gap-1.5">
                       {currentOffer.durationOptionsMonths.map((m) => (
@@ -553,8 +855,8 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Smooth Logarithmic Range Slider covering $500 - $5,000,000 */}
-                <div className="space-y-2 pt-1">
+                {/* Logarithmic Amount Range Slider & Presets */}
+                <div className="space-y-2">
                   <input
                     type="range"
                     min={0}
@@ -565,45 +867,70 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                       const nextAmount = sliderValueToAmount(
                         Number(e.target.value),
                         minAllowed,
-                        maxAllowed
+                        effectiveMaxLimit
                       );
                       setAmountStr(String(nextAmount));
                     }}
                     className="w-full accent-[#FA6800] cursor-pointer"
                   />
-                  {visiblePresets.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {visiblePresets.map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setAmountStr(String(preset))}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
-                            Math.round(principal) === preset
-                              ? 'bg-[#FA6800] text-white'
-                              : 'bg-[#F3F2F8] text-[#6B7280] hover:text-[#1A1D26]'
-                          }`}
-                        >
-                          ${preset >= 1000000 ? `${preset / 1000000}M` : preset >= 1000 ? `${preset / 1000}K` : preset}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap gap-1.5">
+                    {visiblePresets.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setAmountStr(String(preset))}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                          Math.round(principal) === preset
+                            ? 'bg-[#FA6800] text-white'
+                            : 'bg-[#F3F2F8] text-[#6B7280] hover:text-[#1A1D26]'
+                        }`}
+                      >
+                        ${preset >= 1000 ? `${preset / 1000}K` : preset}
+                      </button>
+                    ))}
+                    {effectiveMaxLimit > minAllowed && (
+                      <button
+                        type="button"
+                        onClick={() => setAmountStr(String(effectiveMaxLimit))}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold cursor-pointer transition-colors ${
+                          Math.round(principal) === Math.round(effectiveMaxLimit)
+                            ? 'bg-[#FA6800] text-white'
+                            : 'bg-[#FFF0E5] text-[#D95800] hover:bg-[#FADBC5]'
+                        }`}
+                      >
+                        Max ({fmtWholeUSD(effectiveMaxLimit)})
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
-              {/* Repayment Breakdown */}
+              {/* Repayment Terms Summary */}
               <div className="p-4 rounded-2xl bg-[#FFF0E5] space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Monthly Payment</span>
-                  <span className="font-mono font-extrabold text-[#1A1D26]">
-                    {fmtUSD(quote.monthlyRepaymentUSD)}
+                  <span className="text-[#6B7280]">Assessed Loan Limit</span>
+                  <span className="font-mono font-bold text-[#1A1D26]">
+                    {fmtWholeUSD(assessment.assessedLimitUSD)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Interest Rate</span>
+                  <span className="text-[#6B7280]">Applicable Interest Rate</span>
                   <span className="font-mono font-semibold text-[#FA6800]">
-                    {quote.monthlyInterestRatePercent}% / mo
+                    {quote.monthlyInterestRatePercent}% / month
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Repayment Duration</span>
+                  <span className="font-mono font-semibold text-[#1A1D26]">
+                    {durationMonths} months ({currentOffer.repaymentFrequency})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">
+                    Estimated Instalment ({currentOffer.repaymentFrequency === 'BIWEEKLY' ? 'per 2 wks' : 'monthly'})
+                  </span>
+                  <span className="font-mono font-extrabold text-[#1A1D26]">
+                    {fmtUSD(quote.periodicRepaymentUSD)}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -613,50 +940,23 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   </span>
                 </div>
                 <div className="flex justify-between pt-2 border-t border-[#FCD9BD]">
-                  <span className="font-bold text-[#1A1D26]">Total Repayment</span>
+                  <span className="font-bold text-[#1A1D26]">Total Repayment Amount</span>
                   <span className="font-mono font-extrabold text-[#1A1D26]">
                     {fmtUSD(quote.totalRepaymentUSD)}
                   </span>
                 </div>
               </div>
 
-              {/* Required Collateral Terms & Custody Disclosure */}
-              {collateralPreview.collateralRequired && (
-                <div className="p-4 rounded-2xl bg-[#F3F2F8] border border-slate-200/80 space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 font-bold text-[#1A1D26]">
-                      <Lock className="w-3.5 h-3.5 text-[#FA6800]" />
-                      <span>Required Refundable Collateral ({collateralPreview.collateralPercent}%)</span>
-                    </div>
-                    <span className="font-mono text-sm font-extrabold text-[#FA6800]">
-                      {fmtUSD(collateralPreview.collateralRequiredUSD)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                    Held strictly as a segregated custody reserve (via on-chain crypto escrow or
-                    verified available balance pledge) — never a processing fee or advance payment.
-                    Collateral is verified by an administrator before approval and{' '}
-                    <strong className="text-[#1A1D26]">
-                      released in full upon full repayment or if the application is declined
-                    </strong>
-                    .
-                  </p>
-                </div>
-              )}
-
+              {/* Expandable Schedule */}
               <div>
                 <button
                   type="button"
                   onClick={() => setShowSchedule((prev) => !prev)}
                   className="text-xs font-semibold text-[#FA6800] flex items-center gap-1 cursor-pointer"
                 >
-                  {showSchedule ? (
-                    <ChevronUp className="w-3.5 h-3.5" />
-                  ) : (
-                    <ChevronDown className="w-3.5 h-3.5" />
-                  )}
+                  {showSchedule ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   <span>
-                    {showSchedule ? 'Hide' : 'View'} Schedule ({quote.schedule.length})
+                    {showSchedule ? 'Hide' : 'View'} Instalment Schedule ({quote.schedule.length})
                   </span>
                 </button>
                 {showSchedule && (
@@ -668,7 +968,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                           <th className="p-2 text-left">Due</th>
                           <th className="p-2 text-right">Principal</th>
                           <th className="p-2 text-right">Interest</th>
-                          <th className="p-2 text-right">Total</th>
+                          <th className="p-2 text-right">Instalment</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/60 text-[#1A1D26]">
@@ -688,7 +988,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Purpose</label>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Loan Purpose</label>
                 <input
                   type="text"
                   required
@@ -699,18 +999,254 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                 />
               </div>
 
-              <button
-                type="submit"
-                disabled={submitting}
-                className="w-full min-h-[46px] py-3 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
-              >
-                <Landmark className="w-4 h-4" />
-                <span>{submitting ? 'Submitting...' : 'Apply for Loan'}</span>
-              </button>
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setStep('requirements');
+                  }}
+                  className="min-h-[46px] px-5 py-3 rounded-2xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Requirements</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={!assessment || assessment.assessedLimitUSD <= 0}
+                  className="flex-1 min-h-[46px] py-3 px-5 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-extrabold text-xs tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <span>CONTINUE TO APPLY</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </form>
           )}
+
+          {/* =========================================================
+              STEP 3: BORROW NOW + ACTIVITY CHECK & OPTIONS
+              ========================================================= */}
+          {step === 'borrow_now' && quote && collateralPreview && (
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl bg-[#F3F2F8] space-y-2.5 text-xs">
+                <div className="text-sm font-bold text-[#1A1D26] pb-2 border-b border-slate-200/70">
+                  Final Loan Application Summary
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Facility</span>
+                  <span className="font-bold text-[#1A1D26]">{currentOffer.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Requested Principal</span>
+                  <span className="font-mono font-extrabold text-[#1A1D26]">{fmtUSD(principal)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Interest Rate</span>
+                  <span className="font-mono font-semibold text-[#FA6800]">
+                    {quote.monthlyInterestRatePercent}% / mo
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Repayment Duration</span>
+                  <span className="font-mono font-semibold text-[#1A1D26]">
+                    {durationMonths} months ({currentOffer.repaymentFrequency})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Estimated Instalment</span>
+                  <span className="font-mono font-bold text-[#1A1D26]">
+                    {fmtUSD(quote.periodicRepaymentUSD)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Total Repayment Amount</span>
+                  <span className="font-mono font-extrabold text-[#1A1D26]">
+                    {fmtUSD(quote.totalRepaymentUSD)}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#6B7280]">Purpose</span>
+                  <span className="font-semibold text-[#1A1D26]">{purpose}</span>
+                </div>
+              </div>
+
+              {activityAlertVisible && (
+                <div className="p-5 rounded-2xl bg-[#FFF0E5] border border-[#FA6800]/40 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-[#D95800] shrink-0 mt-0.5" />
+                    <div className="space-y-1">
+                      <div className="text-xs font-extrabold text-[#1A1D26]">
+                        Transaction Activity Requirement Not Yet Met
+                      </div>
+                      <p className="text-xs text-[#1A1D26] leading-relaxed">
+                        {LOAN_ELIGIBILITY_ERROR}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setStep('collateral');
+                      }}
+                      className="min-h-[46px] px-4 py-3 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>REVIEW COLLATERAL</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (onReturnToDashboard) {
+                          onReturnToDashboard();
+                        } else {
+                          setStep('requirements');
+                        }
+                      }}
+                      className="min-h-[46px] px-4 py-3 rounded-2xl bg-white hover:bg-slate-50 border border-[#FADBC5] text-[#1A1D26] font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>CONTINUE TRANSACTING</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!activityAlertVisible && (
+                <div className="flex flex-col sm:flex-row gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStep('application')}
+                    className="min-h-[46px] px-5 py-3 rounded-2xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>Edit Application</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleBorrowNow}
+                    className="flex-1 min-h-[48px] py-3.5 px-5 rounded-2xl aeth-gradient hover:opacity-95 disabled:opacity-40 text-white font-extrabold text-xs sm:text-sm tracking-wide flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    <Landmark className="w-4 h-4" />
+                    <span>{submitting ? 'PROCESSING...' : 'BORROW NOW'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =========================================================
+              STEP 4: OPTION 1 - REVIEW COLLATERAL TERMS
+              ========================================================= */}
+          {step === 'collateral' && quote && collateralPreview && (
+            <div className="space-y-4">
+              <div className="p-5 rounded-2xl bg-[#FFF0E5] border border-[#FADBC5] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-[#1A1D26]">
+                    <Lock className="w-4 h-4 text-[#FA6800]" />
+                    <span>Applicable Collateral Terms</span>
+                  </div>
+                  <span className="font-mono text-sm font-extrabold text-[#FA6800]">
+                    {collateralPreview.collateralPercent}% ·{' '}
+                    {fmtUSD(collateralPreview.collateralRequiredUSD)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-1">
+                  <div className="p-3 rounded-xl bg-white">
+                    <div className="text-[11px] text-[#6B7280]">Selected Loan</div>
+                    <div className="font-mono font-bold text-[#1A1D26] mt-0.5">
+                      {fmtUSD(principal)}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white">
+                    <div className="text-[11px] text-[#6B7280]">Collateral Rate</div>
+                    <div className="font-mono font-bold text-[#FA6800] mt-0.5">
+                      {principal > thresholdDisplay
+                        ? `Loans above ${fmtWholeUSD(thresholdDisplay)}: ${largePctDisplay}%`
+                        : `${smallPctDisplay}% (up to ${fmtWholeUSD(thresholdDisplay)})`}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-xl bg-white">
+                    <div className="text-[11px] text-[#6B7280]">Calculated Collateral</div>
+                    <div className="font-mono font-extrabold text-[#1A1D26] mt-0.5">
+                      {fmtUSD(collateralPreview.collateralRequiredUSD)}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-[#F3F2F8] space-y-3 text-xs">
+                <h4 className="font-bold text-[#1A1D26]">
+                  How Collateral Is Held, Protected &amp; Released
+                </h4>
+                <ul className="space-y-2 text-[#6B7280] leading-relaxed">
+                  <li>
+                    <strong className="text-[#1A1D26]">Held in Segregated Custody:</strong>{' '}
+                    Your collateral reserve ({fmtUSD(collateralPreview.collateralRequiredUSD)}) is held separately from operating funds via verified balance pledge or on-chain crypto custody escrow.
+                  </li>
+                  <li>
+                    <strong className="text-[#1A1D26]">Protected &amp; Never an Unlock Fee:</strong>{' '}
+                    No upfront fee is ever charged merely to unlock a loan, and submission does not misrepresent a loan as pre-approved. Both your collateral proof and credit file remain <strong className="font-mono text-[#1A1D26]">PENDING</strong> until verified by an administrator.
+                  </li>
+                  <li>
+                    <strong className="text-[#1A1D26]">Released in Full:</strong>{' '}
+                    Once all loan instalments are repaid—or immediately if your application is declined—100% of the custody collateral is released back to you.
+                  </li>
+                </ul>
+              </div>
+
+              <label className="flex items-start gap-2.5 p-4 rounded-2xl border border-slate-200 bg-white text-xs text-[#1A1D26] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={collateralAcknowledged}
+                  onChange={(e) => setCollateralAcknowledged(e.target.checked)}
+                  className="mt-0.5 accent-[#FA6800]"
+                />
+                <span>
+                  I understand these collateral custody terms and wish to submit a documented loan application for{' '}
+                  <strong className="font-mono">{fmtUSD(principal)}</strong> with a{' '}
+                  <strong className="font-mono">{fmtUSD(collateralPreview.collateralRequiredUSD)}</strong>{' '}
+                  ({collateralPreview.collateralPercent}%) refundable collateral arrangement subject to administrator verification.
+                </span>
+              </label>
+
+              <div className="flex flex-col sm:flex-row gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onReturnToDashboard) {
+                      onReturnToDashboard();
+                    } else {
+                      setStep('requirements');
+                    }
+                  }}
+                  className="min-h-[46px] px-5 py-3 rounded-2xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>CONTINUE TRANSACTING</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting || !collateralAcknowledged || !collateralPreview.collateralRequired}
+                  onClick={() => submitApplication(true)}
+                  className="flex-1 min-h-[46px] py-3 px-5 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-extrabold text-xs flex items-center justify-center gap-2 cursor-pointer shadow-xs"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>
+                    {submitting
+                      ? 'Submitting Underwriting File...'
+                      : 'Submit Documented Collateral Application'}
+                  </span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Applications & Active Loans */}
       <div className="aeth-card p-5 sm:p-6 space-y-4">

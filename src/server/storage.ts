@@ -12,6 +12,7 @@ import type {
   LoanOffer,
   LoanApplication,
   LoanRepayment,
+  LoanLimitAssessment,
   InternalTransfer,
   TransferRecipientPreview,
   MiningPackage,
@@ -38,11 +39,16 @@ import {
   DEFAULT_COLLATERAL_SMALL_PERCENT,
   DEFAULT_COLLATERAL_LARGE_PERCENT,
   DEFAULT_MIN_LOAN_TRANSACTIONS,
+  DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_TERMS,
+  DEFAULT_LOAN_APPROVAL_CRITERIA,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
+  assessClientLoanLimit,
 } from '../lib/fintechData.ts';
 import {
   CRYPTO_NETWORK_CHANNELS,
@@ -117,6 +123,12 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   defaultCollateralLargePercent: DEFAULT_COLLATERAL_LARGE_PERCENT,
   collateralThresholdUSD: DEFAULT_COLLATERAL_THRESHOLD_USD,
   minLoanTransactionsRequired: DEFAULT_MIN_LOAN_TRANSACTIONS,
+  minLoanTransactionVolumeUSD: 0,
+  loanRequiresKycVerified: false,
+  lateRepaymentGraceDays: DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  lateRepaymentFeePercent: DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  lateRepaymentTerms: DEFAULT_LATE_REPAYMENT_TERMS,
+  loanApprovalCriteria: DEFAULT_LOAN_APPROVAL_CRITERIA,
   internalTransferFeePercent: 0,
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
@@ -247,23 +259,37 @@ class StorageEngine {
           ? parsed.loanOffers
           : DEFAULT_LOAN_OFFERS;
       const normalizedOffers: LoanOffer[] = rawOffers.map((o) => {
-        if (o.collateralSmallPercent !== undefined && o.collateralLargePercent !== undefined) {
+        const matchedDefault = DEFAULT_LOAN_OFFERS.find((d) => d.id === o.id);
+        const needsBoundsMigration =
+          (o.id === 'loan-flex-credit' && (o.minLoanUSD === 500 || o.maxLoanUSD === 100000)) ||
+          (o.id === 'loan-portfolio-bridge' && (o.minLoanUSD === 500 || o.maxLoanUSD === 5000000 || o.maxLoanUSD === 50000));
+        if (
+          o.collateralSmallPercent !== undefined &&
+          o.collateralLargePercent !== undefined &&
+          o.lateRepaymentTerms !== undefined &&
+          !needsBoundsMigration
+        ) {
           return o;
         }
         migrated = true;
-        const matchedDefault = DEFAULT_LOAN_OFFERS.find((d) => d.id === o.id);
         return {
           ...o,
           name: o.id === 'loan-flex-credit' && o.name === 'Personal Liquidity Line' ? 'Secured Flex Credit' : o.id === 'loan-portfolio-bridge' && o.name === 'Portfolio Collateral Credit' ? 'Institutional Liquidity Credit' : o.name,
-          minLoanUSD: o.minLoanUSD < DEFAULT_MIN_LOAN_USD || o.id === 'loan-portfolio-bridge' ? DEFAULT_MIN_LOAN_USD : o.minLoanUSD,
-          maxLoanUSD: o.id === 'loan-flex-credit' && o.maxLoanUSD === 15000 ? 100000 : o.id === 'loan-portfolio-bridge' && o.maxLoanUSD === 50000 ? DEFAULT_MAX_LOAN_USD : o.maxLoanUSD,
+          description: needsBoundsMigration && matchedDefault ? matchedDefault.description : o.description,
+          minLoanUSD: needsBoundsMigration && matchedDefault ? matchedDefault.minLoanUSD : o.minLoanUSD < DEFAULT_MIN_LOAN_USD ? DEFAULT_MIN_LOAN_USD : o.minLoanUSD,
+          maxLoanUSD: needsBoundsMigration && matchedDefault ? matchedDefault.maxLoanUSD : o.maxLoanUSD,
           durationOptionsMonths: o.id === 'loan-portfolio-bridge' && o.durationOptionsMonths.length === 4 ? [6, 12, 18, 24, 36] : o.durationOptionsMonths,
           requiresCollateral: o.requiresCollateral ?? true,
-          collateralSmallPercent: matchedDefault?.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT,
-          collateralLargePercent: matchedDefault?.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT,
-          collateralThresholdUSD: matchedDefault?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD,
-          minRequiredTransactions: matchedDefault?.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS,
-          minTransactionVolumeUSD: matchedDefault?.minTransactionVolumeUSD ?? 0,
+          collateralSmallPercent: o.collateralSmallPercent ?? matchedDefault?.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT,
+          collateralLargePercent: o.collateralLargePercent ?? matchedDefault?.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT,
+          collateralThresholdUSD: o.collateralThresholdUSD ?? matchedDefault?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD,
+          minRequiredTransactions: o.minRequiredTransactions ?? matchedDefault?.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS,
+          minTransactionVolumeUSD: o.minTransactionVolumeUSD ?? matchedDefault?.minTransactionVolumeUSD ?? 0,
+          lateRepaymentGraceDays: o.lateRepaymentGraceDays ?? matchedDefault?.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+          lateRepaymentFeePercent: o.lateRepaymentFeePercent ?? matchedDefault?.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+          lateRepaymentTerms: o.lateRepaymentTerms ?? matchedDefault?.lateRepaymentTerms ?? DEFAULT_LATE_REPAYMENT_TERMS,
+          approvalCriteria: o.approvalCriteria ?? matchedDefault?.approvalCriteria ?? DEFAULT_LOAN_APPROVAL_CRITERIA,
+          otherConditions: o.otherConditions ?? matchedDefault?.otherConditions ?? 'Early repayment permitted with zero penalty.',
         };
       });
 
@@ -271,11 +297,12 @@ class StorageEngine {
         ...DEFAULT_SETTINGS,
         ...(parsed.settings || {}),
       };
-      if (parsed.settings && parsed.settings.minLoanAmountUSD === undefined) {
+      if (parsed.settings && (parsed.settings.minLoanAmountUSD === undefined || parsed.settings.minLoanAmountUSD === 500)) {
         mergedSettings.minLoanAmountUSD = DEFAULT_MIN_LOAN_USD;
-        if (mergedSettings.maxLoanAmountUSD === 50000) {
-          mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
-        }
+        migrated = true;
+      }
+      if (parsed.settings && (parsed.settings.maxLoanAmountUSD === undefined || parsed.settings.maxLoanAmountUSD === 50000 || parsed.settings.maxLoanAmountUSD === 5000000)) {
+        mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
         migrated = true;
       }
 
@@ -1708,6 +1735,11 @@ class StorageEngine {
           collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? current.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
           minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? current.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
           minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? current.minTransactionVolumeUSD ?? 0)),
+          lateRepaymentGraceDays: Math.max(0, Math.floor(Number(offer.lateRepaymentGraceDays ?? current.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS))),
+          lateRepaymentFeePercent: Math.max(0, Number(offer.lateRepaymentFeePercent ?? current.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT)),
+          lateRepaymentTerms: offer.lateRepaymentTerms ?? current.lateRepaymentTerms ?? DEFAULT_LATE_REPAYMENT_TERMS,
+          approvalCriteria: offer.approvalCriteria ?? current.approvalCriteria ?? DEFAULT_LOAN_APPROVAL_CRITERIA,
+          otherConditions: offer.otherConditions ?? current.otherConditions,
           updatedAt: now,
         };
         this.logAudit({
@@ -1741,6 +1773,11 @@ class StorageEngine {
       collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
       minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
       minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? 0)),
+      lateRepaymentGraceDays: Math.max(0, Math.floor(Number(offer.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS))),
+      lateRepaymentFeePercent: Math.max(0, Number(offer.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT)),
+      lateRepaymentTerms: offer.lateRepaymentTerms?.trim() || DEFAULT_LATE_REPAYMENT_TERMS,
+      approvalCriteria: offer.approvalCriteria?.trim() || DEFAULT_LOAN_APPROVAL_CRITERIA,
+      otherConditions: offer.otherConditions?.trim() || 'Early repayment permitted with zero penalty.',
       status: offer.status || 'ACTIVE',
       updatedAt: now,
     };
@@ -1759,6 +1796,25 @@ class StorageEngine {
     return created;
   }
 
+  public assessLoanLimit(customerId: string, offerId?: string): LoanLimitAssessment {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client account not found.');
+    const activeOffers = this.getLoanOffers(false);
+    const offer =
+      (offerId ? activeOffers.find((o) => o.id === offerId) : undefined) || activeOffers[0];
+    const overview = this.getClientFinancialOverview(customerId);
+    const clientLedger = this.data.ledger.filter((l) => l.customerId === customerId);
+    const clientRepayments = this.data.loanRepayments.filter((r) => r.customerId === customerId);
+    return assessClientLoanLimit({
+      user,
+      offer,
+      settings: this.data.settings,
+      ledger: clientLedger,
+      overview,
+      repayments: clientRepayments,
+    });
+  }
+
   public applyForLoan(params: {
     customerId: string;
     userEmail: string;
@@ -1766,6 +1822,7 @@ class StorageEngine {
     principalAmountUSD: number;
     durationMonths: number;
     purpose: string;
+    proceedWithCollateralArrangement?: boolean;
   }): LoanApplication {
     const user = this.findUserByCustomerId(params.customerId);
     if (!user) throw new Error('Client account not found.');
@@ -1783,24 +1840,31 @@ class StorageEngine {
       settings: this.data.settings,
       ledger: clientLedger,
     });
-    if (!eligibility.hasRequiredHistory) {
-      throw new Error(LOAN_ELIGIBILITY_ERROR);
-    }
-    if (!eligibility.kycOk) {
-      throw new Error(eligibility.reason || 'This credit facility requires KYC verified status before applying.');
-    }
+    const assessment = this.assessLoanLimit(params.customerId, offer.id);
 
     const principal = round2(params.principalAmountUSD);
     const platformMin = this.data.settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD;
     const platformMax = this.data.settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD;
     const minAllowed = Math.max(offer.minLoanUSD, platformMin);
-    const maxAllowed = Math.min(offer.maxLoanUSD, platformMax);
+    const maxAllowed = Math.min(offer.maxLoanUSD, platformMax, assessment.assessedLimitUSD || platformMax);
 
     if (!Number.isFinite(principal) || principal < minAllowed || principal > maxAllowed) {
       throw new Error(
-        `Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`
+        `Loan amount must be between $${minAllowed.toLocaleString()} and your assessed limit of $${maxAllowed.toLocaleString()} USD.`
       );
     }
+
+    const collateral = calculateRequiredCollateral(principal, offer, this.data.settings);
+
+    if (!eligibility.hasRequiredHistory) {
+      if (!(params.proceedWithCollateralArrangement && collateral.collateralRequired)) {
+        throw new Error(LOAN_ELIGIBILITY_ERROR);
+      }
+    }
+    if (!eligibility.kycOk) {
+      throw new Error(eligibility.reason || 'This credit facility requires KYC verified status before applying.');
+    }
+
     if (!offer.durationOptionsMonths.includes(params.durationMonths)) {
       throw new Error('Selected repayment period is not available for this loan offer.');
     }
@@ -1814,7 +1878,6 @@ class StorageEngine {
       params.durationMonths,
       offer.repaymentFrequency
     );
-    const collateral = calculateRequiredCollateral(principal, offer, this.data.settings);
 
     const now = new Date().toISOString();
     const refNo = generateRef('LN');
@@ -1841,6 +1904,8 @@ class StorageEngine {
       collateralRequiredUSD: collateral.collateralRequiredUSD,
       collateralStatus: collateral.collateralRequired ? 'AWAITING_PAYMENT' : 'NOT_REQUIRED',
       collateralBalanceLocked: false,
+      assessedLimitUSD: assessment.assessedLimitUSD,
+      collateralArrangementAccepted: Boolean(params.proceedWithCollateralArrangement && collateral.collateralRequired),
       status: 'PENDING',
       schedule: quote.schedule,
       createdAt: now,
@@ -1853,7 +1918,7 @@ class StorageEngine {
       customerId: params.customerId,
       title: 'Loan Application Submitted',
       message: collateral.collateralRequired
-        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted. Required refundable collateral: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
+        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted for underwriting. Documented collateral custody requirement: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
         : `Your application ${refNo} for $${principal.toLocaleString()} USD (${offer.name}) is under credit review.`,
       type: 'LOAN',
     });
@@ -1865,7 +1930,7 @@ class StorageEngine {
       action: 'LOAN_APPLIED',
       targetType: 'LOAN',
       targetId: loan.id,
-      details: `Applied for $${principal.toLocaleString()} USD over ${params.durationMonths} months. Collateral: ${collateral.collateralRequired ? `$${collateral.collateralRequiredUSD} (${collateral.collateralPercent}%)` : 'None'}.`,
+      details: `Applied for $${principal.toLocaleString()} USD (assessed limit $${assessment.assessedLimitUSD.toLocaleString()}) over ${params.durationMonths} months. Collateral: ${collateral.collateralRequired ? `$${collateral.collateralRequiredUSD} (${collateral.collateralPercent}%)` : 'None'}.`,
     });
 
     this.saveData();

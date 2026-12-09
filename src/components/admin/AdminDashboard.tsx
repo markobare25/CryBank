@@ -7,6 +7,10 @@ import {
   DEFAULT_COLLATERAL_SMALL_PERCENT,
   DEFAULT_COLLATERAL_LARGE_PERCENT,
   DEFAULT_MIN_LOAN_TRANSACTIONS,
+  DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_TERMS,
+  DEFAULT_LOAN_APPROVAL_CRITERIA,
 } from '../../lib/fintechData.ts';
 import type {
   AdminPlatformOverview,
@@ -145,6 +149,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     collateralThresholdUSD: string;
     minRequiredTransactions: string;
     minTransactionVolumeUSD: string;
+    lateRepaymentGraceDays: string;
+    lateRepaymentFeePercent: string;
+    lateRepaymentTerms: string;
+    approvalCriteria: string;
+    otherConditions: string;
     status: LoanOffer['status'];
   } | null>(null);
 
@@ -170,6 +179,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     defaultCollateralLargePercent: String(DEFAULT_COLLATERAL_LARGE_PERCENT),
     collateralThresholdUSD: String(DEFAULT_COLLATERAL_THRESHOLD_USD),
     minLoanTransactionsRequired: String(DEFAULT_MIN_LOAN_TRANSACTIONS),
+    minLoanTransactionVolumeUSD: '0',
+    loanRequiresKycVerified: false,
+    lateRepaymentGraceDays: String(DEFAULT_LATE_REPAYMENT_GRACE_DAYS),
+    lateRepaymentFeePercent: String(DEFAULT_LATE_REPAYMENT_FEE_PERCENT),
+    lateRepaymentTerms: DEFAULT_LATE_REPAYMENT_TERMS,
+    loanApprovalCriteria: DEFAULT_LOAN_APPROVAL_CRITERIA,
     internalTransferFeePercent: '0',
     internalTransferDailyLimitUSD: '25000',
     miningTokenPriceUSDT: '0.056',
@@ -231,6 +246,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         defaultCollateralLargePercent: String(ovRes.settings.defaultCollateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT),
         collateralThresholdUSD: String(ovRes.settings.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
         minLoanTransactionsRequired: String(ovRes.settings.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
+        minLoanTransactionVolumeUSD: String(ovRes.settings.minLoanTransactionVolumeUSD ?? 0),
+        loanRequiresKycVerified: Boolean(ovRes.settings.loanRequiresKycVerified),
+        lateRepaymentGraceDays: String(ovRes.settings.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS),
+        lateRepaymentFeePercent: String(ovRes.settings.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT),
+        lateRepaymentTerms: ovRes.settings.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS,
+        loanApprovalCriteria: ovRes.settings.loanApprovalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA,
         internalTransferFeePercent: String(ovRes.settings.internalTransferFeePercent ?? 0),
         internalTransferDailyLimitUSD: String(ovRes.settings.internalTransferDailyLimitUSD ?? 25000),
         miningTokenPriceUSDT: String(ovRes.settings.miningTokenPriceUSDT ?? 0.056),
@@ -457,6 +478,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           parseInt(editingLoanOffer.minRequiredTransactions, 10) || 0,
         minTransactionVolumeUSD:
           parseFloat(editingLoanOffer.minTransactionVolumeUSD) || 0,
+        lateRepaymentGraceDays:
+          parseInt(editingLoanOffer.lateRepaymentGraceDays, 10) || DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+        lateRepaymentFeePercent: Number.isFinite(parseFloat(editingLoanOffer.lateRepaymentFeePercent))
+          ? parseFloat(editingLoanOffer.lateRepaymentFeePercent)
+          : DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+        lateRepaymentTerms: editingLoanOffer.lateRepaymentTerms.trim() || DEFAULT_LATE_REPAYMENT_TERMS,
+        approvalCriteria: editingLoanOffer.approvalCriteria.trim() || DEFAULT_LOAN_APPROVAL_CRITERIA,
+        otherConditions: editingLoanOffer.otherConditions.trim() || undefined,
         status: editingLoanOffer.status,
       });
       notify(res.message);
@@ -591,6 +620,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           parseFloat(settingsForm.collateralThresholdUSD) || DEFAULT_COLLATERAL_THRESHOLD_USD,
         minLoanTransactionsRequired:
           parseInt(settingsForm.minLoanTransactionsRequired, 10) || 0,
+        minLoanTransactionVolumeUSD:
+          parseFloat(settingsForm.minLoanTransactionVolumeUSD) || 0,
+        loanRequiresKycVerified: settingsForm.loanRequiresKycVerified,
+        lateRepaymentGraceDays:
+          parseInt(settingsForm.lateRepaymentGraceDays, 10) || DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+        lateRepaymentFeePercent: Number.isFinite(parseFloat(settingsForm.lateRepaymentFeePercent))
+          ? parseFloat(settingsForm.lateRepaymentFeePercent)
+          : DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+        lateRepaymentTerms: settingsForm.lateRepaymentTerms.trim() || DEFAULT_LATE_REPAYMENT_TERMS,
+        loanApprovalCriteria: settingsForm.loanApprovalCriteria.trim() || DEFAULT_LOAN_APPROVAL_CRITERIA,
         internalTransferFeePercent: parseFloat(settingsForm.internalTransferFeePercent) || 0,
         internalTransferDailyLimitUSD: parseFloat(settingsForm.internalTransferDailyLimitUSD) || 25000,
         miningTokenPriceUSDT: parseFloat(settingsForm.miningTokenPriceUSDT) || 0.056,
@@ -1649,6 +1688,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       collateralThresholdUSD: String(DEFAULT_COLLATERAL_THRESHOLD_USD),
                       minRequiredTransactions: String(DEFAULT_MIN_LOAN_TRANSACTIONS),
                       minTransactionVolumeUSD: '0',
+                      lateRepaymentGraceDays: String(DEFAULT_LATE_REPAYMENT_GRACE_DAYS),
+                      lateRepaymentFeePercent: String(DEFAULT_LATE_REPAYMENT_FEE_PERCENT),
+                      lateRepaymentTerms: DEFAULT_LATE_REPAYMENT_TERMS,
+                      approvalCriteria: DEFAULT_LOAN_APPROVAL_CRITERIA,
+                      otherConditions: 'Early repayment permitted with zero prepayment penalty.',
                       status: 'ACTIVE',
                     })
                   }
@@ -1691,7 +1735,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <input
                       type="number"
                       required
-                      placeholder="Min Loan USD (e.g. 500)"
+                      placeholder="Min Loan USD (e.g. 5000)"
                       value={editingLoanOffer.minLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, minLoanUSD: e.target.value })}
                       className={`${inputClass} font-mono`}
@@ -1699,7 +1743,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <input
                       type="number"
                       required
-                      placeholder="Max Loan USD (up to 5000000)"
+                      placeholder="Max Loan USD (e.g. 800000)"
                       value={editingLoanOffer.maxLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, maxLoanUSD: e.target.value })}
                       className={`${inputClass} font-mono`}
@@ -1789,6 +1833,61 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       className={inputClass}
                     />
                   </div>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Late Grace Period (Days)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={editingLoanOffer.lateRepaymentGraceDays}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, lateRepaymentGraceDays: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Late Fee (% / mo)</label>
+                      <input
+                        type="number"
+                        step="0.25"
+                        min="0"
+                        value={editingLoanOffer.lateRepaymentFeePercent}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, lateRepaymentFeePercent: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Late Repayment Terms</label>
+                      <input
+                        type="text"
+                        placeholder="Late repayment policy summary"
+                        value={editingLoanOffer.lateRepaymentTerms}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, lateRepaymentTerms: e.target.value })}
+                        className={`w-full ${inputClass}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Loan Approval Criteria</label>
+                      <input
+                        type="text"
+                        placeholder="Approval criteria shown to clients"
+                        value={editingLoanOffer.approvalCriteria}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, approvalCriteria: e.target.value })}
+                        className={`w-full ${inputClass}`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Other Loan Conditions</label>
+                      <input
+                        type="text"
+                        placeholder="Prepayment & disbursement terms"
+                        value={editingLoanOffer.otherConditions}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, otherConditions: e.target.value })}
+                        className={`w-full ${inputClass}`}
+                      />
+                    </div>
+                  </div>
                   <div className="flex flex-wrap items-center gap-4 text-[#1A1D26]">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
@@ -1864,6 +1963,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                           collateralThresholdUSD: String(o.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
                           minRequiredTransactions: String(o.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
                           minTransactionVolumeUSD: String(o.minTransactionVolumeUSD ?? 0),
+                          lateRepaymentGraceDays: String(o.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS),
+                          lateRepaymentFeePercent: String(o.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT),
+                          lateRepaymentTerms: o.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS,
+                          approvalCriteria: o.approvalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA,
+                          otherConditions: o.otherConditions || '',
                           status: o.status,
                         })
                       }
@@ -2567,24 +2671,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                 <label className="block font-semibold text-slate-700 mb-1">Minimum Loan Amount (USD)</label>
                 <input
                   type="number"
-                  min="100"
+                  min="500"
                   value={settingsForm.minLoanAmountUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, minLoanAmountUSD: e.target.value })}
                   className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Maximum Loan Amount (USD, up to 5,000,000)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Maximum Loan Amount (USD, e.g. 800,000)</label>
                 <input
                   type="number"
-                  min="500"
+                  min="5000"
                   value={settingsForm.maxLoanAmountUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, maxLoanAmountUSD: e.target.value })}
                   className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Collateral % ($500–Threshold)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Default Loan Monthly Rate (%)</label>
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0"
+                  value={settingsForm.defaultLoanMonthlyRatePercent}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, defaultLoanMonthlyRatePercent: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Collateral % (Up to Threshold)</label>
                 <input
                   type="number"
                   step="1"
@@ -2628,6 +2743,59 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   className={`w-full ${inputClass} font-mono`}
                 />
               </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Required Min Transaction Volume (USD)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="100"
+                  value={settingsForm.minLoanTransactionVolumeUSD}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, minLoanTransactionVolumeUSD: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Late Repayment Grace Period (Days)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsForm.lateRepaymentGraceDays}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, lateRepaymentGraceDays: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Late Repayment Monthly Fee (%)</label>
+                <input
+                  type="number"
+                  step="0.25"
+                  min="0"
+                  value={settingsForm.lateRepaymentFeePercent}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, lateRepaymentFeePercent: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Late Repayment Policy Terms</label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.lateRepaymentTerms}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, lateRepaymentTerms: e.target.value })}
+                  className={`w-full ${inputClass}`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Loan Approval Criteria</label>
+                <textarea
+                  rows={2}
+                  value={settingsForm.loanApprovalCriteria}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, loanApprovalCriteria: e.target.value })}
+                  className={`w-full ${inputClass}`}
+                />
+              </div>
             </div>
 
             <div>
@@ -2641,6 +2809,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             </div>
 
             <div className="flex flex-wrap gap-6 text-[#1A1D26]">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settingsForm.loanRequiresKycVerified}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, loanRequiresKycVerified: e.target.checked })}
+                />
+                <span>Require Verified KYC Across All Loan Facilities</span>
+              </label>
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"

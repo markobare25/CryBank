@@ -19,6 +19,7 @@ import type {
   ClientFinancialOverview,
   CollateralMethod,
   CollateralAsset,
+  LoanLimitAssessment,
 } from '../types/index.ts';
 import {
   getDefaultFintechState,
@@ -32,6 +33,7 @@ import {
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
+  assessClientLoanLimit,
   type UserFintechState,
 } from './fintechData.ts';
 import {
@@ -651,34 +653,116 @@ export const localFallback = {
     };
   },
 
+  assessLoanLimit: async (
+    token: string | null,
+    offerId?: string
+  ): Promise<{ assessment: LoanLimitAssessment }> => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const offer =
+      (offerId ? DEFAULT_LOAN_OFFERS.find((o) => o.id === offerId) : undefined) ||
+      DEFAULT_LOAN_OFFERS[0];
+    const userLedger = db.ledger.filter((l) => l.userId === record.id);
+    const userRepayments = db.loanRepayments.filter((r) => r.userId === record.id);
+    const activeInvested = round2(
+      db.investments
+        .filter((i) => i.userId === record.id && i.status === 'ACTIVE')
+        .reduce((sum, i) => sum + i.principalAmountUSD, 0)
+    );
+    const totalDepositsUSD = round2(
+      db.deposits
+        .filter((d) => d.userId === record.id && d.status === 'CONFIRMED')
+        .reduce((sum, d) => sum + d.intendedAmountUSD, 0)
+    );
+    const outstandingLoanBalanceUSD = round2(
+      db.loans
+        .filter((l) => l.userId === record.id && (l.status === 'ACTIVE' || l.status === 'DISBURSED'))
+        .reduce((sum, l) => sum + l.outstandingBalanceUSD, 0)
+    );
+    const miningBalanceUSD = round2((record.fintechState.aethelBalance || 0) * TOKEN_PRICE_USDT);
+    return {
+      assessment: assessClientLoanLimit({
+        user: record,
+        offer,
+        ledger: userLedger,
+        repayments: userRepayments,
+        overview: {
+          availableBalanceUSD: round2(record.fintechState.sampleBalanceUSDT || 0),
+          activeInvestmentsUSD: activeInvested,
+          totalDepositsUSD,
+          outstandingLoanBalanceUSD,
+          miningBalanceUSD,
+        },
+      }),
+    };
+  },
+
   applyForLoan: async (
     token: string | null,
-    payload: { offerId: string; principalAmountUSD: number; durationMonths: number; purpose: string }
+    payload: {
+      offerId: string;
+      principalAmountUSD: number;
+      durationMonths: number;
+      purpose: string;
+      proceedWithCollateralArrangement?: boolean;
+    }
   ) => {
     const db = await loadDb();
     const record = await requireUser(db, token);
     const offer = DEFAULT_LOAN_OFFERS.find((o) => o.id === payload.offerId) || DEFAULT_LOAN_OFFERS[0];
     const userLedger = db.ledger.filter((l) => l.userId === record.id);
+    const userRepayments = db.loanRepayments.filter((r) => r.userId === record.id);
     const eligibility = evaluateLoanEligibility({
       user: record,
       offer,
       ledger: userLedger,
     });
+    const assessment = assessClientLoanLimit({
+      user: record,
+      offer,
+      ledger: userLedger,
+      repayments: userRepayments,
+      overview: {
+        availableBalanceUSD: round2(record.fintechState.sampleBalanceUSDT || 0),
+        activeInvestmentsUSD: round2(
+          db.investments
+            .filter((i) => i.userId === record.id && i.status === 'ACTIVE')
+            .reduce((sum, i) => sum + i.principalAmountUSD, 0)
+        ),
+        totalDepositsUSD: round2(
+          db.deposits
+            .filter((d) => d.userId === record.id && d.status === 'CONFIRMED')
+            .reduce((sum, d) => sum + d.intendedAmountUSD, 0)
+        ),
+        outstandingLoanBalanceUSD: round2(
+          db.loans
+            .filter((l) => l.userId === record.id && (l.status === 'ACTIVE' || l.status === 'DISBURSED'))
+            .reduce((sum, l) => sum + l.outstandingBalanceUSD, 0)
+        ),
+        miningBalanceUSD: round2((record.fintechState.aethelBalance || 0) * TOKEN_PRICE_USDT),
+      },
+    });
+
+    const principal = round2(payload.principalAmountUSD);
+    const minAllowed = Math.max(offer.minLoanUSD, DEFAULT_MIN_LOAN_USD);
+    const maxAllowed = Math.min(offer.maxLoanUSD, DEFAULT_MAX_LOAN_USD, assessment.assessedLimitUSD || DEFAULT_MAX_LOAN_USD);
+    if (!principal || principal < minAllowed || principal > maxAllowed) {
+      throw new Error(
+        `Loan amount must be between $${minAllowed.toLocaleString()} and your assessed limit of $${maxAllowed.toLocaleString()} USD.`
+      );
+    }
+
+    const collateral = calculateRequiredCollateral(principal, offer);
     if (!eligibility.hasRequiredHistory) {
-      throw new Error(LOAN_ELIGIBILITY_ERROR);
+      if (!(payload.proceedWithCollateralArrangement && collateral.collateralRequired)) {
+        throw new Error(LOAN_ELIGIBILITY_ERROR);
+      }
     }
     if (!eligibility.kycOk) {
       throw new Error(eligibility.reason || 'This credit facility requires KYC verification.');
     }
 
-    const principal = round2(payload.principalAmountUSD);
-    const minAllowed = Math.max(offer.minLoanUSD, DEFAULT_MIN_LOAN_USD);
-    const maxAllowed = Math.min(offer.maxLoanUSD, DEFAULT_MAX_LOAN_USD);
-    if (!principal || principal < minAllowed || principal > maxAllowed) {
-      throw new Error(`Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`);
-    }
     const quote = calculateLoanQuote(principal, offer.monthlyInterestRatePercent, payload.durationMonths, offer.repaymentFrequency);
-    const collateral = calculateRequiredCollateral(principal, offer);
     const now = new Date().toISOString();
     const loan: LoanApplication = {
       id: generateId('loan'),
@@ -702,6 +786,8 @@ export const localFallback = {
       collateralRequiredUSD: collateral.collateralRequiredUSD,
       collateralStatus: collateral.collateralRequired ? 'AWAITING_PAYMENT' : 'NOT_REQUIRED',
       collateralBalanceLocked: false,
+      assessedLimitUSD: assessment.assessedLimitUSD,
+      collateralArrangementAccepted: Boolean(payload.proceedWithCollateralArrangement && collateral.collateralRequired),
       status: 'PENDING',
       schedule: quote.schedule,
       createdAt: now,

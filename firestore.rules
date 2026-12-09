@@ -256,6 +256,8 @@ service cloud.firestore {
         'durationOptionsMonths', 'repaymentFrequency', 'eligibilityNote', 'requiresKycVerified',
         'requiresCollateral', 'collateralSmallPercent', 'collateralLargePercent',
         'collateralThresholdUSD', 'minRequiredTransactions', 'minTransactionVolumeUSD',
+        'lateRepaymentGraceDays', 'lateRepaymentFeePercent', 'lateRepaymentTerms',
+        'approvalCriteria', 'otherConditions',
         'status', 'updatedAt'
       ])
       && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
@@ -273,6 +275,11 @@ service cloud.firestore {
       && (!('collateralThresholdUSD' in data) || (data.collateralThresholdUSD is number && data.collateralThresholdUSD >= 0))
       && (!('minRequiredTransactions' in data) || (data.minRequiredTransactions is number && data.minRequiredTransactions >= 0))
       && (!('minTransactionVolumeUSD' in data) || (data.minTransactionVolumeUSD is number && data.minTransactionVolumeUSD >= 0))
+      && (!('lateRepaymentGraceDays' in data) || (data.lateRepaymentGraceDays is number && data.lateRepaymentGraceDays >= 0 && data.lateRepaymentGraceDays <= 90))
+      && (!('lateRepaymentFeePercent' in data) || (data.lateRepaymentFeePercent is number && data.lateRepaymentFeePercent >= 0 && data.lateRepaymentFeePercent <= 25))
+      && (!('lateRepaymentTerms' in data) || (data.lateRepaymentTerms is string && data.lateRepaymentTerms.size() <= 400))
+      && (!('approvalCriteria' in data) || (data.approvalCriteria is string && data.approvalCriteria.size() <= 400))
+      && (!('otherConditions' in data) || (data.otherConditions is string && data.otherConditions.size() <= 400))
       && data.status in ['ACTIVE', 'SUSPENDED']
       && data.updatedAt is timestamp;
     }
@@ -295,6 +302,7 @@ service cloud.firestore {
         'collateralAsset', 'collateralNetwork', 'collateralWalletAddress', 'collateralTxHash',
         'collateralProofNote', 'collateralStatus', 'collateralBalanceLocked',
         'collateralRejectionReason', 'collateralSubmittedAt', 'collateralVerifiedAt', 'collateralReleasedAt',
+        'assessedLimitUSD', 'collateralArrangementAccepted',
         'status', 'schedule', 'createdAt', 'updatedAt',
         'disbursedAt', 'repaidAt'
       ])
@@ -332,6 +340,8 @@ service cloud.firestore {
       && (!('collateralSubmittedAt' in data) || (data.collateralSubmittedAt is string && data.collateralSubmittedAt.size() <= 64))
       && (!('collateralVerifiedAt' in data) || (data.collateralVerifiedAt is string && data.collateralVerifiedAt.size() <= 64))
       && (!('collateralReleasedAt' in data) || (data.collateralReleasedAt is string && data.collateralReleasedAt.size() <= 64))
+      && (!('assessedLimitUSD' in data) || (data.assessedLimitUSD is number && data.assessedLimitUSD >= 0 && data.assessedLimitUSD <= 10000000))
+      && (!('collateralArrangementAccepted' in data) || data.collateralArrangementAccepted is bool)
       && data.status in ['PENDING', 'INFO_REQUESTED', 'APPROVED', 'DISBURSED', 'ACTIVE', 'REJECTED', 'REPAID']
       && data.schedule is list && data.schedule.size() <= 60
       && data.createdAt is timestamp
@@ -501,6 +511,9 @@ service cloud.firestore {
         'defaultLoanMonthlyRatePercent', 'minLoanAmountUSD', 'maxLoanAmountUSD',
         'defaultCollateralSmallPercent', 'defaultCollateralLargePercent',
         'collateralThresholdUSD', 'minLoanTransactionsRequired',
+        'minLoanTransactionVolumeUSD', 'loanRequiresKycVerified',
+        'lateRepaymentGraceDays', 'lateRepaymentFeePercent',
+        'lateRepaymentTerms', 'loanApprovalCriteria',
         'internalTransferFeePercent', 'internalTransferDailyLimitUSD', 'miningTokenPriceUSDT', 'bankingNotice',
         'legalTermsApproved', 'legalApprovalDate', 'complianceReviewNote',
         'companyName', 'supportEmail', 'regulatoryJurisdiction', 'updatedAt'
@@ -518,6 +531,12 @@ service cloud.firestore {
       && (!('defaultCollateralLargePercent' in data) || (data.defaultCollateralLargePercent is number && data.defaultCollateralLargePercent >= 0 && data.defaultCollateralLargePercent <= 100))
       && (!('collateralThresholdUSD' in data) || (data.collateralThresholdUSD is number && data.collateralThresholdUSD >= 0))
       && (!('minLoanTransactionsRequired' in data) || (data.minLoanTransactionsRequired is number && data.minLoanTransactionsRequired >= 0))
+      && (!('minLoanTransactionVolumeUSD' in data) || (data.minLoanTransactionVolumeUSD is number && data.minLoanTransactionVolumeUSD >= 0))
+      && (!('loanRequiresKycVerified' in data) || data.loanRequiresKycVerified is bool)
+      && (!('lateRepaymentGraceDays' in data) || (data.lateRepaymentGraceDays is number && data.lateRepaymentGraceDays >= 0 && data.lateRepaymentGraceDays <= 90))
+      && (!('lateRepaymentFeePercent' in data) || (data.lateRepaymentFeePercent is number && data.lateRepaymentFeePercent >= 0 && data.lateRepaymentFeePercent <= 25))
+      && (!('lateRepaymentTerms' in data) || (data.lateRepaymentTerms is string && data.lateRepaymentTerms.size() <= 400))
+      && (!('loanApprovalCriteria' in data) || (data.loanApprovalCriteria is string && data.loanApprovalCriteria.size() <= 400))
       && (!('internalTransferFeePercent' in data) || (data.internalTransferFeePercent is number && data.internalTransferFeePercent >= 0))
       && (!('internalTransferDailyLimitUSD' in data) || (data.internalTransferDailyLimitUSD is number && data.internalTransferDailyLimitUSD >= 0))
       && (!('miningTokenPriceUSDT' in data) || (data.miningTokenPriceUSDT is number && data.miningTokenPriceUSDT > 0))
