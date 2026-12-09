@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Play, Square, AlertCircle } from 'lucide-react';
+import { Play, Square, AlertCircle, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import {
   AETHEL_PER_SECOND,
@@ -282,6 +282,17 @@ export const MiningPage: React.FC<MiningPageProps> = ({
             {ratePerSecond.toFixed(4)} AETHEL/s · {hashRateTH.toFixed(2)} TH/s
           </span>
         </div>
+
+        <button
+          type="button"
+          disabled
+          aria-disabled="true"
+          data-testid="mining-withdraw-coming-soon"
+          className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#FFF0E5] text-[#D95800] opacity-75 text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
+        >
+          <ArrowUpRight className="w-4 h-4 shrink-0" />
+          <span>Withdraw (coming soon)</span>
+        </button>
       </div>
     </div>
   );
