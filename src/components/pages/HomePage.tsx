@@ -25,24 +25,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   const faqs = [
     {
-      q: 'What digital banking and treasury services does Aethelgard provide?',
-      a: 'Aethelgard Capital provides an integrated client portal for multi-asset digital custody (USDT, BTC, ETH), bank wire deposit routing, instant internal account transfers, configurable treasury investment terms, structured credit facilities, and 24-hour AETHEL computational mining.',
+      q: 'What crypto banking services does Aethelgard provide?',
+      a: 'Aethelgard Capital offers BTC, ETH, and USDT deposits and withdrawals, instant internal transfers, configurable investment plans, crypto credit lines, and 24-hour AETHEL mining.',
     },
     {
-      q: 'Is Aethelgard Capital a chartered or licensed depository bank?',
-      a: 'No. Aethelgard Capital Management Ltd. is an institutional digital asset management, treasury, credit, and computational mining software platform—not a chartered depository bank, and client accounts are not insured by FDIC, FSCS, or FINMA deposit guarantee schemes.',
+      q: 'Is Aethelgard Capital a licensed depository bank?',
+      a: 'No. Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a chartered depository bank, and balances are not covered by FDIC, FSCS, or FINMA deposit insurance.',
     },
     {
-      q: 'How are investment returns structured and reported?',
-      a: 'Available investment plans display configurable rates, durations, payment frequencies, and early withdrawal policies. All pre-investment estimates are strictly non-guaranteed projections, while your dashboard ledger tracks actual credited earnings separately.',
+      q: 'How are investment returns structured?',
+      a: 'Plans show configurable rates, durations, payout frequencies, and early exit rules. Pre-investment figures are non-guaranteed projections, while your ledger tracks actual credited interest separately.',
     },
     {
-      q: 'How do client credit facilities and loan applications work?',
-      a: 'Eligible clients can model loan amounts, durations, and full amortization schedules using the Loan Calculator before submitting an application. Approved applications are disbursed directly to your available account balance, with full repayment tracking.',
+      q: 'How do loans work?',
+      a: 'Use the Loan Calculator to preview monthly repayments and amortization schedules before applying. Approved loans credit directly to your available balance with full repayment tracking.',
     },
     {
-      q: 'How does AETHEL Mining work alongside digital banking?',
-      a: 'Your 24-hour AETHEL validator runs independently inside the Mining hub at an index reference of $0.056 USDT per AETHEL token. Referral tiers expand daily caps from $5.00 USDT up to $500.00 USDT/day alongside 1.5% referral investment commissions.',
+      q: 'How does AETHEL mining work?',
+      a: 'Your 24-hour AETHEL miner runs inside the Mining hub at $0.056 USDT per token. Referral tiers expand daily caps from $5.00 to $500.00 USDT alongside 1.5% referral investment commissions.',
     },
   ];
 
@@ -53,16 +53,16 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
             <div className="text-xs font-mono font-bold uppercase tracking-widest text-[#9A6B16]">
-              Aethelgard Capital · Digital Banking &amp; Treasury Portal
+              Aethelgard Capital · Crypto Banking &amp; Wealth
             </div>
 
             <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight leading-[1.12]">
-              Modern Digital Banking,{' '}
-              <span className="text-[#9A6B16]">Treasury Yield,</span> &amp; Credit Infrastructure.
+              Modern Crypto Banking,{' '}
+              <span className="text-[#9A6B16]">Investments,</span> &amp; Credit.
             </h1>
 
             <p className="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
-              Manage multi-asset accounts, execute instant internal transfers, allocate capital into structured treasury terms, access transparent lending facilities, and operate 24-hour AETHEL mining from one auditable ledger.
+              Manage BTC, ETH, and USDT deposits and withdrawals, send instant internal transfers, invest across configurable plans, access crypto loans, and run 24-hour AETHEL mining from one ledger.
             </p>
 
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4 pt-2">
@@ -71,7 +71,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
                 onClick={() => onNavigate('client-dashboard')}
                 className="w-full sm:w-auto min-h-[44px] px-6 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-colors shadow-sm flex items-center justify-center gap-2 group cursor-pointer"
               >
-                <span>Open Banking Portal</span>
+                <span>Open Crypto Portal</span>
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
 
@@ -88,7 +88,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             <div className="pt-6 border-t border-[#E5DEC9] flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-slate-600 font-mono">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#9A6B16] shrink-0" />
-                <span>Double-Entry Ledger Accounting</span>
+                <span>Double-Entry Ledger</span>
               </div>
               <span className="hidden sm:inline text-slate-300">·</span>
               <div className="flex items-center gap-2">
@@ -98,7 +98,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <span className="hidden sm:inline text-slate-300">·</span>
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-[#9A6B16] shrink-0" />
-                <span>Verified Custody &amp; Wire Rails</span>
+                <span>BTC · ETH · USDT Custody</span>
               </div>
             </div>
           </div>
@@ -158,27 +158,27 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           {[
             {
               icon: Wallet,
-              title: 'Multi-Rail Funding',
-              desc: 'Verified crypto custody (BTC, ETH, USDT) and compliance-reviewed bank wire deposit requests with zero auto-credit risk.',
-              tag: 'Admin Verified Credit',
+              title: 'Crypto Deposits & Payouts',
+              desc: 'Fund and withdraw in BTC, ETH, or USDT with blockchain TX verification before balance credit.',
+              tag: 'On-Chain Verification',
             },
             {
               icon: TrendingUp,
-              title: 'Treasury Investments',
-              desc: 'Compare configurable packages, model non-guaranteed projections, and monitor actual credited interest per term.',
-              tag: 'Transparent Term Rules',
+              title: 'Investment Plans',
+              desc: 'Compare configurable plans, review non-guaranteed projections, and track credited interest.',
+              tag: 'Configurable Terms',
             },
             {
               icon: Landmark,
-              title: 'Credit & Lending Desk',
-              desc: 'Calculate monthly amortization schedules, apply for credit lines, submit underwriting details, and repay online.',
-              tag: 'Full Amortization Desk',
+              title: 'Loans & Credit',
+              desc: 'Model monthly repayment schedules, submit loan requests, and manage repayments online.',
+              tag: 'Amortization Calculator',
             },
             {
               icon: ArrowLeftRight,
-              title: 'Internal Ledger Transfers',
-              desc: 'Verify recipient Client IDs or emails and settle zero-fee account transfers with printable statement receipts.',
-              tag: 'Atomic Settlement Rail',
+              title: 'Internal Transfers',
+              desc: 'Verify recipient Client IDs or emails and send zero-fee transfers with downloadable receipts.',
+              tag: 'Instant P2P Settlement',
             },
           ].map((item) => {
             const Icon = item.icon;
@@ -258,7 +258,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         <div className="mt-8 p-5 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-start sm:items-center gap-4">
           <Building2 className="w-5 h-5 text-[#9A6B16] shrink-0" />
           <div className="text-xs text-slate-600 leading-relaxed">
-            <strong className="text-[#0F2544]">Platform Regulatory Notice:</strong> Aethelgard Capital Management Ltd. is an institutional digital asset management, treasury, credit, and computational mining software platform—not a chartered or licensed depository bank. Projected investment figures are illustrative and non-guaranteed.
+            <strong className="text-[#0F2544]">Platform Notice:</strong> Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a chartered depository bank. Projected investment returns are non-guaranteed.
           </div>
         </div>
       </section>

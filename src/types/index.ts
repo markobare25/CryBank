@@ -18,7 +18,7 @@ export interface User {
   createdAt: string;
 }
 
-export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT' | 'USD_WIRE';
+export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT';
 
 export interface CryptoWallet {
   id: string;
@@ -44,7 +44,7 @@ export interface DepositRequest {
   referenceNumber?: string;
   customerId: string;
   userEmail: string;
-  method?: 'CRYPTO' | 'BANK_WIRE';
+  method?: 'CRYPTO';
   currency: CryptoCurrency;
   network: string;
   walletAddress: string;
@@ -125,7 +125,7 @@ export interface WithdrawalMethod {
   id: string;
   customerId: string;
   label: string;
-  type: 'CRYPTO' | 'BANK';
+  type: 'CRYPTO';
   currency: CryptoCurrency;
   network: string;
   destinationAddress: string;

@@ -99,7 +99,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a digital asset custody, investment, credit, and computational mining platform — not a chartered depository bank. External fiat wire gateways require compliance settlement verification.',
+    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
@@ -988,7 +988,7 @@ class StorageEngine {
   public submitDepositRequest(params: {
     customerId: string;
     userEmail: string;
-    method?: 'CRYPTO' | 'BANK_WIRE';
+    method?: 'CRYPTO';
     currency: DepositRequest['currency'];
     network: string;
     walletAddress: string;
@@ -1003,24 +1003,16 @@ class StorageEngine {
       throw new Error(`Minimum deposit is $${this.data.settings.minDepositUSD.toLocaleString()} USD.`);
     }
 
-    let resolvedAddress = params.walletAddress;
-    let requiredConfirmations = 1;
-    const isWire = params.method === 'BANK_WIRE' || params.currency === 'USD_WIRE';
-
-    if (!isWire) {
-      const wallet = this.data.wallets.find(
-        (w) => w.currency === params.currency && w.network === params.network && w.isActive
-      );
-      if (!wallet) {
-        throw new Error(`Deposit channel for ${params.currency} on ${params.network} is currently unavailable.`);
-      }
-      resolvedAddress = wallet.address;
-      requiredConfirmations = wallet.requiredConfirmations;
-    } else {
-      resolvedAddress = params.walletAddress || 'AETHEL-WIRE-ESCROW-PENDING';
+    const wallet = this.data.wallets.find(
+      (w) => w.currency === params.currency && w.network === params.network && w.isActive
+    );
+    if (!wallet) {
+      throw new Error(`Deposit channel for ${params.currency} on ${params.network} is currently unavailable.`);
     }
+    const resolvedAddress = wallet.address;
+    const requiredConfirmations = wallet.requiredConfirmations;
 
-    const initialStatus: DepositRequest['status'] = params.txHash || isWire ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
+    const initialStatus: DepositRequest['status'] = params.txHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
     const refNo = generateRef('DEP');
 
     const deposit: DepositRequest = {
@@ -1028,7 +1020,7 @@ class StorageEngine {
       referenceNumber: refNo,
       customerId: params.customerId,
       userEmail: params.userEmail,
-      method: isWire ? 'BANK_WIRE' : 'CRYPTO',
+      method: 'CRYPTO',
       currency: params.currency,
       network: params.network,
       walletAddress: resolvedAddress,
@@ -1108,7 +1100,7 @@ class StorageEngine {
     if (!isValidFormat) {
       return {
         verified: false,
-        reason: 'Invalid transaction or wire reference format.',
+        reason: 'Invalid blockchain transaction hash format.',
       };
     }
 
@@ -1135,7 +1127,7 @@ class StorageEngine {
     if (!deposit) throw new Error('Deposit not found');
     if (deposit.status === 'CONFIRMED') throw new Error('Deposit is already confirmed');
 
-    if (deposit.txHash && deposit.method !== 'BANK_WIRE') {
+    if (deposit.txHash) {
       const check = this.verifyBlockchainTx(deposit.txHash, deposit.currency);
       if (!check.verified) {
         throw new Error(check.reason || 'Blockchain validation failed.');
@@ -2270,7 +2262,7 @@ class StorageEngine {
     customerId: string,
     payload: {
       label: string;
-      type: 'CRYPTO' | 'BANK';
+      type: 'CRYPTO';
       currency: WithdrawalMethod['currency'];
       network: string;
       destinationAddress: string;
@@ -2278,7 +2270,7 @@ class StorageEngine {
     }
   ): WithdrawalMethod {
     if (!payload.label?.trim() || !payload.destinationAddress?.trim() || payload.destinationAddress.trim().length < 6) {
-      throw new Error('Provide a valid beneficiary label and destination address/account.');
+      throw new Error('Provide a valid wallet label and destination wallet address.');
     }
 
     if (payload.isDefault) {

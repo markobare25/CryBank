@@ -177,9 +177,9 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
         <div className="lg:col-span-7 space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Institutional Investment Plans</h2>
+              <h2 className="text-base font-bold text-[#0F2544]">Investment Plans</h2>
               <p className="text-xs text-slate-600">
-                Rates and terms configured by Treasury Oversight. Select a package to model projected returns.
+                Select a plan to review terms and calculate projected returns.
               </p>
             </div>
           </div>
@@ -329,10 +329,9 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                 </div>
               </div>
 
-              {/* Clearly Labeled Projected Returns vs Terms */}
               <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
                 <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#9A6B16]">
-                  <span>Projected Return Estimate (Non-Guaranteed)</span>
+                  <span>Projected Returns (Non-Guaranteed)</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-600">Configured Rate</span>
@@ -396,7 +395,7 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
           <div>
             <h3 className="text-base font-bold text-[#0F2544]">Portfolio Positions</h3>
             <p className="text-xs text-slate-600">
-              Monitor actual accumulated interest vs projected term targets and maturity dates
+              Track accumulated interest, projected targets, and maturity dates
             </p>
           </div>
           <div className="flex items-center gap-2">

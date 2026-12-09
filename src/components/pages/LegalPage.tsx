@@ -74,7 +74,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
 
                 <h3 className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">2. Non-Bank Disclosure &amp; Regulatory Status</h3>
                 <p>
-                  Aethelgard Capital Management Ltd. operates a digital asset custody, treasury investment, credit, and computational mining software platform. <strong className="text-[#0F2544] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds.
+                  Aethelgard Capital Management Ltd. operates a crypto banking, investment, credit, and AETHEL mining platform. <strong className="text-[#0F2544] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds.
                 </p>
 
                 <h3 className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">3. Account Eligibility &amp; Customer IDs</h3>
@@ -153,7 +153,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
                 <p className="text-xs text-slate-500 font-mono mt-1">FATF Compliance &amp; Screening</p>
               </div>
               <p>
-                Aethelgard Capital enforces KYC due diligence, sanctions screening, and source-of-funds verification across wire requests, digital asset deposits, and higher-tier credit facilities.
+                Aethelgard Capital enforces KYC due diligence, sanctions screening, and source-of-funds verification across crypto deposits, withdrawals, and credit facilities.
               </p>
             </div>
           )}
@@ -162,10 +162,10 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-4">
                 <h2 className="text-2xl font-bold text-[#0F2544]">Withdrawal and Settlement Policy</h2>
-                <p className="text-xs text-slate-500 font-mono mt-1">Saved Beneficiaries &amp; Compliance Review</p>
+                <p className="text-xs text-slate-500 font-mono mt-1">Saved Crypto Wallets &amp; Compliance Review</p>
               </div>
               <p>
-                Withdrawals are permitted strictly up to your Available Balance. Approved withdrawals are settled to saved beneficiary wallets or bank destinations after compliance authorization and fee accounting.
+                Withdrawals are permitted strictly up to your Available Balance. Approved crypto withdrawals settle to your designated BTC, ETH, or USDT wallet after review and network fee accounting.
               </p>
             </div>
           )}
@@ -173,11 +173,11 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
           {activeTab === 'deposit' && (
             <div className="space-y-6">
               <div className="border-b border-slate-100 pb-4">
-                <h2 className="text-2xl font-bold text-[#0F2544]">Deposit &amp; Custody Policy</h2>
+                <h2 className="text-2xl font-bold text-[#0F2544]">Crypto Deposit &amp; Custody Policy</h2>
                 <p className="text-xs text-slate-500 font-mono mt-1">Zero Auto-Credit Policy</p>
               </div>
               <p>
-                No client account is ever credited solely from unverified transaction hashes, wire proofs, or screenshots. Deposits remain pending until confirmed on-chain or reconciled by an authorized compliance administrator.
+                No client account is ever credited from unverified transaction hashes or screenshots. Crypto deposits remain pending until confirmed on-chain and approved by an administrator.
               </p>
             </div>
           )}

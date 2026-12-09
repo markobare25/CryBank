@@ -22,18 +22,18 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   const allFaqs = [
     {
       cat: 'banking',
-      q: 'Is Aethelgard Capital a chartered or licensed bank?',
-      a: 'No. Aethelgard Capital Management Ltd. is an institutional digital asset custody, treasury investment, lending, and computational mining software platform. It does not operate as a licensed depository bank and accounts are not insured by FDIC, FSCS, or FINMA.',
+      q: 'Is Aethelgard Capital a licensed depository bank?',
+      a: 'No. Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a licensed depository bank, and accounts are not insured by FDIC, FSCS, or FINMA.',
     },
     {
       cat: 'banking',
-      q: 'How are deposits verified and credited to my Available Balance?',
-      a: 'Deposits—whether cryptocurrency (BTC, ETH, USDT) or Bank Wire Gateway requests—are never auto-credited upon submission. Every deposit undergoes compliance review and consensus verification before an administrator approves the ledger credit.',
+      q: 'How do crypto deposits and withdrawals work?',
+      a: 'All deposits and withdrawals run on crypto (BTC, ETH, USDT). Deposits undergo blockchain TX verification before crediting your available balance, and withdrawals settle to your destination crypto wallet after review.',
     },
     {
       cat: 'banking',
-      q: 'How do instant internal client-to-client transfers work?',
-      a: 'In the Transfer tab, look up another active account using their Customer ID (e.g. CLT-8922) or registered email address, verify the recipient card, confirm the transfer amount, and execute. Transfers settle atomically with double-entry ledger receipts.',
+      q: 'How do internal client-to-client transfers work?',
+      a: 'In the Transfer tab, look up another account by Client ID (e.g. CLT-8922) or email, confirm the recipient, and send. Transfers settle instantly on the double-entry ledger.',
     },
     {
       cat: 'investments',
@@ -77,7 +77,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
             Frequently Asked Questions
           </h1>
           <p className="text-sm text-slate-600 max-w-xl mx-auto">
-            Guidance covering digital account custody, internal transfers, treasury investments, lending facilities, and AETHEL mining.
+            Guidance covering crypto custody, transfers, investments, loans, and AETHEL mining.
           </p>
         </div>
 

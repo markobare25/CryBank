@@ -355,7 +355,7 @@ export const localFallback = {
   submitDeposit: async (
     token: string | null,
     payload: {
-      method?: 'CRYPTO' | 'BANK_WIRE';
+      method?: 'CRYPTO';
       currency: DepositRequest['currency'];
       network: string;
       walletAddress: string;
@@ -530,7 +530,7 @@ export const localFallback = {
 
   saveWithdrawalMethod: async (
     token: string | null,
-    payload: { label: string; type: 'CRYPTO' | 'BANK'; currency: WithdrawalMethod['currency']; network: string; destinationAddress: string; isDefault?: boolean }
+    payload: { label: string; type: 'CRYPTO'; currency: WithdrawalMethod['currency']; network: string; destinationAddress: string; isDefault?: boolean }
   ) => {
     const db = await loadDb();
     const record = await requireUser(db, token);

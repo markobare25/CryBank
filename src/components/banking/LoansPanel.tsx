@@ -159,21 +159,21 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
           <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
             {fmtUSD(overview.outstandingLoanBalanceUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Across active disbursed loans</div>
+          <div className="text-[11px] text-slate-500 mt-1">Across active loans</div>
         </div>
         <div className="p-5 rounded-2xl border border-slate-200 bg-white">
-          <div className="text-xs text-slate-600">Available Repayment Liquidity</div>
+          <div className="text-xs text-slate-600">Available for Repayment</div>
           <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
             {fmtUSD(overview.availableBalanceUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Available balance for repayments</div>
+          <div className="text-[11px] text-slate-500 mt-1">Current liquid balance</div>
         </div>
         <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4]">
-          <div className="text-xs text-slate-600">Total Repayments Made</div>
+          <div className="text-xs text-slate-600">Total Repaid</div>
           <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
             {fmtUSD(repayments.reduce((s, r) => s + r.amountUSD, 0))}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">{repayments.length} posted repayment entry(s)</div>
+          <div className="text-[11px] text-slate-500 mt-1">{repayments.length} repayment(s)</div>
         </div>
       </div>
 
@@ -188,9 +188,9 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-6 space-y-4">
           <div>
-            <h2 className="text-base font-bold text-[#0F2544]">Credit &amp; Loan Facilities</h2>
+            <h2 className="text-base font-bold text-[#0F2544]">Loan Offers</h2>
             <p className="text-xs text-slate-600">
-              Select a loan facility to calculate amortization repayments and apply for underwriting review.
+              Choose an offer to calculate repayments and apply.
             </p>
           </div>
 

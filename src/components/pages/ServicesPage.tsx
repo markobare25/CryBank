@@ -9,27 +9,27 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
   const services = [
     {
       num: '01',
-      title: 'Digital Account & Multi-Asset Custody',
-      desc: 'Dedicated multi-currency account ledger supporting audited BTC, ETH, USDT, and wire-settled USD balances with saved beneficiary rails and instant internal transfers.',
-      features: ['Double-entry ledger reconciliation', 'Client-to-client instant transfers', 'Printable receipts & CSV statements'],
+      title: 'Crypto Accounts & Custody',
+      desc: 'Multi-asset account ledger supporting BTC, ETH, and USDT deposits, saved withdrawal wallets, and instant internal transfers.',
+      features: ['Double-entry ledger reconciliation', 'Zero-fee internal transfers', 'CSV statements & receipts'],
     },
     {
       num: '02',
-      title: 'Treasury Investment Facilities',
-      desc: 'Configurable investment plans spanning short-term liquidity reserves to long-horizon institutional notes, with transparent term lengths, payout schedules, and non-guaranteed projections.',
-      features: ['Administrator-governed rates', 'Clear maturity & exit disclosures', 'Automated settlement batch accounting'],
+      title: 'Crypto Investment Plans',
+      desc: 'Configurable investment plans across short and extended durations with transparent payout schedules and non-guaranteed projections.',
+      features: ['Admin-governed rates', 'Clear maturity & early-exit terms', 'Credited interest tracking'],
     },
     {
       num: '03',
-      title: 'Structured Credit & Loan Desk',
-      desc: 'Flexible liquidity lines with interactive amortization calculators, transparent monthly interest quotes, structured underwriting review, and direct balance disbursement.',
-      features: ['Full installment schedule preview', 'Underwriting & compliance workflow', 'Real-time repayment ledger history'],
+      title: 'Crypto Loans & Credit',
+      desc: 'Flexible liquidity lines with interactive amortization calculators, transparent monthly interest quotes, and direct balance disbursement.',
+      features: ['Full installment schedule preview', 'Underwriting review workflow', 'Real-time repayment history'],
     },
     {
       num: '04',
-      title: 'AETHEL Validator & Custody Infrastructure',
-      desc: 'Enterprise multi-party computation (MPC) custody paired with 24-hour AETHEL computational mining validators and tiered partner referral incentives.',
-      features: ['FIPS 140-2 Level 3 security posture', '24-hour active validator governance', '1.5% partner investment commissions'],
+      title: 'AETHEL Mining & Security',
+      desc: 'MPC custody paired with 24-hour AETHEL mining and tiered partner referral rewards.',
+      features: ['FIPS 140-2 Level 3 custody', '24-hour active mining cycles', '1.5% referral commissions'],
     },
   ];
 
@@ -39,13 +39,13 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
         {/* Header */}
         <div className="max-w-3xl space-y-4">
           <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-            Platform Financial Architecture
+            Crypto Banking Suite
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
-            Digital Banking, Treasury &amp; Credit Solutions.
+            Crypto Banking, Investments &amp; Credit.
           </h1>
           <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            Unified infrastructure connecting multi-rail custody, configurable treasury terms, structured credit facilities, and AETHEL validator mining.
+            Unified infrastructure for BTC, ETH, and USDT deposits and withdrawals, investment plans, lending, and AETHEL mining.
           </p>
         </div>
 

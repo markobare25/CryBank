@@ -19,24 +19,24 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
   const steps = [
     {
       num: '01',
-      title: 'Digital Account Opening & KYC',
+      title: 'Account Opening & KYC',
       icon: Wallet,
-      summary: 'Create your institutional banking profile with Client ID assignment and 2FA security.',
+      summary: 'Create your crypto banking account with Client ID assignment and 2FA security.',
       details: [
-        'Register in under 60 seconds and receive your dedicated Client ID (e.g., CLT-8921).',
-        'Submit identity verification (KYC) directly from your Accounts tab for elevated credit limits.',
-        'Protect access and withdrawals with two-factor security preferences.',
+        'Register in under 60 seconds and receive your Client ID (e.g., CLT-8921).',
+        'Submit identity verification (KYC) in your Accounts tab for higher loan limits.',
+        'Protect access and withdrawals with two-factor authentication.',
       ],
     },
     {
       num: '02',
-      title: 'Verified Deposits & Internal Transfers',
+      title: 'Crypto Deposits & Transfers',
       icon: ArrowLeftRight,
-      summary: 'Fund your available balance via audited crypto custody or compliance-reviewed bank wire.',
+      summary: 'Fund your balance via BTC, ETH, or USDT custody and send instant internal transfers.',
       details: [
-        'Submit BTC, ETH, or USDT deposits with blockchain transaction hashes for consensus review.',
-        'Initiate bank/wire gateway requests with proof notes—never auto-credited prior to compliance sign-off.',
-        'Transfer funds instantaneously to other verified Aethelgard clients by Client ID or email.',
+        'Send BTC, ETH, or USDT to a custody wallet and submit your TX hash for verification.',
+        'Withdraw anytime up to your available balance to a saved BTC, ETH, or USDT wallet.',
+        'Transfer funds instantly to other Aethelgard clients by Client ID or email.',
       ],
     },
     {
@@ -83,10 +83,10 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
             Operational Blueprint
           </span>
           <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0F2544] tracking-tight">
-            How Aethelgard Digital Banking Works
+            How Aethelgard Crypto Banking Works
           </h1>
           <p className="text-sm text-slate-600">
-            A structured five-step workflow connecting multi-rail deposits, treasury investments, lending, transfers, and AETHEL mining.
+            Five steps connecting crypto deposits and withdrawals, investments, loans, transfers, and AETHEL mining.
           </p>
         </div>
 

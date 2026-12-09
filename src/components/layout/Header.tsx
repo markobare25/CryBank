@@ -197,7 +197,7 @@ export const Header: React.FC<HeaderProps> = ({
             {user ? (
               <>
                 <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-3 py-1">
-                  Digital Banking Menu
+                  Crypto Banking Menu
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                   {CLIENT_MENU_ITEMS.map((item) => {
@@ -263,9 +263,9 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="space-y-1.5">
                 {[
                   { id: 'home', label: 'Home' },
-                  { id: 'services', label: 'Banking & Asset Services' },
+                  { id: 'services', label: 'Crypto Services' },
                   { id: 'opportunities', label: 'Investments & Credit' },
-                  { id: 'mining', label: 'AETHEL Mining Network' },
+                  { id: 'mining', label: 'AETHEL Mining' },
                   { id: 'how-it-works', label: 'How It Works' },
                   { id: 'about', label: 'About Aethelgard' },
                   { id: 'contact', label: 'Contact & Compliance' },
@@ -328,7 +328,7 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => handleLinkClick('sign-up')}
                     className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold text-center cursor-pointer"
                   >
-                    Open Digital Account
+                    Open Account
                   </button>
                 </div>
               )}

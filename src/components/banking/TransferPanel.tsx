@@ -119,16 +119,16 @@ export const TransferPanel: React.FC<TransferPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Internal Ledger Transfer</h2>
+              <h2 className="text-base font-bold text-[#0F2544]">Internal Transfer</h2>
               <p className="text-xs text-slate-600">
-                Instant zero-fee settlement to another Aethelgard account
+                Zero-fee transfer to another Aethelgard account
               </p>
             </div>
             <Send className="w-4 h-4 text-[#9A6B16]" />
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] flex items-center justify-between text-xs">
-            <span className="text-slate-600">Available Transfer Balance</span>
+            <span className="text-slate-600">Available Balance</span>
             <span className="font-mono font-extrabold text-emerald-700">
               {fmtUSD(overview.availableBalanceUSD)}
             </span>
@@ -230,7 +230,7 @@ export const TransferPanel: React.FC<TransferPanelProps> = ({
             <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-3 text-xs">
               <div className="font-bold text-[#0F2544] flex items-center gap-1.5">
                 <ShieldCheck className="w-4 h-4 text-[#9A6B16]" />
-                <span>Confirm Immediate Ledger Settlement</span>
+                <span>Confirm Transfer</span>
               </div>
               <div className="font-mono space-y-1 text-slate-700">
                 <div>To: {recipient?.displayName} ({recipient?.customerId})</div>

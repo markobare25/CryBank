@@ -16,10 +16,10 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
             About Aethelgard Capital
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
-            Institutional Digital Wealth &amp; Credit Architecture.
+            Crypto Banking &amp; Asset Management.
           </h1>
           <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            Founded in Geneva with regional desks in London and Singapore, Aethelgard Capital delivers disciplined treasury allocations, structured credit lines, instant ledger transfers, and verified digital asset custody.
+            Founded in Geneva with desks in London and Singapore, Aethelgard Capital delivers crypto custody, investment plans, credit lines, instant transfers, and AETHEL mining.
           </p>
         </div>
 
@@ -39,7 +39,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
               Fiduciary Discipline in Digital Finance
             </h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Every client balance, treasury commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. We operate strictly as a digital asset wealth, credit, and computational mining software platform—not a licensed depository bank.
+              Every client balance, investment commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. We operate strictly as a crypto banking, investment, lending, and mining platform—not a licensed depository bank.
             </p>
             <div className="space-y-3 pt-2 text-xs text-slate-700">
               <div className="flex items-center gap-2.5">

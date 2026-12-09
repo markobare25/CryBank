@@ -999,9 +999,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold text-[#0F2544]">Deposit Verification Queue</h2>
+                <h2 className="text-xl font-bold text-[#0F2544]">Crypto Deposit Queue</h2>
                 <p className="text-xs text-slate-600">
-                  Verify crypto transaction hashes or bank wire receipts before approving ledger credit.
+                  Verify blockchain transaction hashes before approving balance credit.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1029,9 +1029,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Reference</th>
                       <th className="p-3">Client</th>
-                      <th className="p-3">Rail &amp; Asset</th>
+                      <th className="p-3">Asset &amp; Network</th>
                       <th className="p-3">Amount USD</th>
-                      <th className="p-3">TX Hash / Wire Proof</th>
+                      <th className="p-3">TX Hash / Proof</th>
                       <th className="p-3">Status</th>
                       <th className="p-3 text-right">Actions</th>
                     </tr>
@@ -1052,7 +1052,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             <div className="text-[10px] text-slate-500">{d.userEmail}</div>
                           </td>
                           <td className="p-3 text-slate-700">
-                            <div>{d.method || 'CRYPTO'} · {d.currency}</div>
+                            <div>{d.currency}</div>
                             <div className="text-[10px] text-slate-500">{d.network}</div>
                           </td>
                           <td className="p-3 text-[#0F2544] font-bold">{fmtUSD(d.intendedAmountUSD)}</td>
@@ -1142,7 +1142,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   required
                   value={actionTxHash}
                   onChange={(e) => setActionTxHash(e.target.value)}
-                  placeholder="Enter blockchain TX hash or bank wire reference..."
+                  placeholder="Enter blockchain TX hash..."
                   className={`w-full min-h-[44px] text-xs font-mono ${inputClass}`}
                 />
                 <div className="flex items-center gap-2">

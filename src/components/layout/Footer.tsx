@@ -24,18 +24,18 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               </span>
             </div>
             <p className="text-slate-600 leading-relaxed text-xs">
-              Digital asset custody, treasury investment portfolios, collateralized credit facilities, internal ledger settlements, and AETHEL computational mining.
+              Crypto banking, multi-asset custody, investments, credit, internal transfers, and AETHEL mining.
             </p>
             <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
-              <p>Platform Clearing: Double-Entry Ledger</p>
-              <p>AETHEL Valuation: 0.056 USDT / AETHEL</p>
+              <p>Settlement: BTC · ETH · USDT</p>
+              <p>AETHEL Index: 0.056 USDT</p>
             </div>
           </div>
 
           {/* Col 2: Banking & Wealth */}
           <div>
             <p className="font-semibold text-[#0F2544] text-xs uppercase tracking-wider mb-3">
-              Platform Services
+              Services
             </p>
             <ul className="space-y-1.5">
               <li>
@@ -43,7 +43,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   onClick={() => onNavigate('services')}
                   className="hover:text-blue-700 transition-colors text-left cursor-pointer"
                 >
-                  Digital Account &amp; Custody
+                  Crypto Custody &amp; Accounts
                 </button>
               </li>
               <li>
@@ -186,10 +186,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         {/* Bottom Regulatory Disclosure */}
         <div className="pt-6 border-t border-[#E5DEC9] text-[11px] text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
           <p>
-            © {new Date().getFullYear()} Aethelgard Capital Management Ltd. Digital asset, treasury &amp; mining platform — not a chartered depository bank. Projected investment yields are non-guaranteed.
+            © {new Date().getFullYear()} Aethelgard Capital Management Ltd. Crypto banking, investment &amp; mining platform — not a chartered depository bank. Projected returns are non-guaranteed.
           </p>
           <div className="flex items-center gap-3 font-mono shrink-0 text-[#8A5A10]">
-            <span>Zero-Tolerance AML Oversight</span>
+            <span>AML &amp; KYC Monitored</span>
           </div>
         </div>
       </div>

@@ -56,9 +56,9 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
     try {
       await api.deleteWithdrawalMethod(id);
       await onRefresh();
-      onNotify('Saved beneficiary removed.');
+      onNotify('Saved wallet removed.');
     } catch (err: any) {
-      setError(err.message || 'Could not delete withdrawal method.');
+      setError(err.message || 'Could not remove wallet.');
     }
   };
 
@@ -67,7 +67,6 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
     if (c === 'USDT') setNetwork('Tron (USDT TRC-20)');
     if (c === 'BTC') setNetwork('Bitcoin Mainnet (SegWit)');
     if (c === 'ETH') setNetwork('Ethereum (ERC-20)');
-    if (c === 'USD_WIRE') setNetwork('SWIFT / IBAN Beneficiary Wire');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -82,7 +81,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
       return;
     }
     if (destinationAddress.trim().length < 10) {
-      setError('Enter a valid destination wallet address or IBAN/account reference.');
+      setError('Enter a valid destination crypto wallet address.');
       return;
     }
 
@@ -90,8 +89,8 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
     try {
       if (saveAsMethod) {
         await api.saveWithdrawalMethod({
-          label: beneficiaryLabel.trim() || `${currency} Beneficiary`,
-          type: currency === 'USD_WIRE' ? 'BANK' : 'CRYPTO',
+          label: beneficiaryLabel.trim() || `${currency} Wallet`,
+          type: 'CRYPTO',
           currency,
           network,
           destinationAddress: destinationAddress.trim(),
@@ -119,7 +118,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left: Withdrawal Form & Saved Beneficiaries */}
+      {/* Left: Crypto Withdrawal Form & Saved Wallets */}
       <div className="lg:col-span-5 space-y-5">
         <form
           onSubmit={handleSubmit}
@@ -127,16 +126,16 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Withdraw Funds</h2>
+              <h2 className="text-base font-bold text-[#0F2544]">Crypto Withdrawal</h2>
               <p className="text-xs text-slate-600">
-                Available liquidity withdrawals subject to compliance sign-off
+                Withdraw BTC, ETH, or USDT to an external wallet
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 text-[#9A6B16]" />
           </div>
 
           <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] flex items-center justify-between text-xs">
-            <span className="text-slate-600">Available Withdrawal Balance</span>
+            <span className="text-slate-600">Available Balance</span>
             <span className="font-mono font-extrabold text-emerald-700">
               {fmtUSD(overview.availableBalanceUSD)}
             </span>
@@ -151,21 +150,21 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Settlement Rail
+              Asset
             </label>
-            <div className="grid grid-cols-4 gap-1.5">
-              {(['USDT', 'BTC', 'ETH', 'USD_WIRE'] as CryptoCurrency[]).map((c) => (
+            <div className="grid grid-cols-3 gap-2">
+              {(['USDT', 'BTC', 'ETH'] as CryptoCurrency[]).map((c) => (
                 <button
                   key={c}
                   type="button"
                   onClick={() => handleCurrencyChange(c)}
-                  className={`min-h-[40px] rounded-xl border text-[11px] font-mono font-bold cursor-pointer ${
+                  className={`min-h-[40px] rounded-xl border text-xs font-mono font-bold cursor-pointer ${
                     currency === c
                       ? 'border-blue-700 bg-blue-700 text-white'
                       : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
                   }`}
                 >
-                  {c === 'USD_WIRE' ? 'WIRE' : c}
+                  {c}
                 </button>
               ))}
             </div>
@@ -189,34 +188,34 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Beneficiary Label
+              Wallet Label
             </label>
             <input
               type="text"
               value={beneficiaryLabel}
               onChange={(e) => setBeneficiaryLabel(e.target.value)}
-              placeholder="e.g. Primary Ledger Vault / Corporate IBAN"
+              placeholder="e.g. Hardware Vault"
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Destination Address / IBAN Reference
+              Destination Wallet Address
             </label>
             <input
               type="text"
               required
               value={destinationAddress}
               onChange={(e) => setDestinationAddress(e.target.value)}
-              placeholder="Paste wallet address or SWIFT/IBAN"
+              placeholder={`Paste ${currency} address`}
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
 
           <div>
             <div className="flex justify-between text-xs mb-1">
-              <label className="font-semibold text-slate-700">Amount (USD)</label>
+              <label className="font-semibold text-slate-700">Amount (USD Value)</label>
               <span className="font-mono text-slate-500">Min {fmtUSD(minWth)}</span>
             </div>
             <div className="relative">
@@ -244,7 +243,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
           {numericAmount > 0 && (
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1 text-xs font-mono text-[#0F2544]">
               <div className="flex justify-between">
-                <span className="text-slate-500">Settlement Fee ({(feeRate * 100).toFixed(2)}%)</span>
+                <span className="text-slate-500">Network Fee ({(feeRate * 100).toFixed(2)}%)</span>
                 <span>{fmtUSD(estFee)}</span>
               </div>
               <div className="flex justify-between font-bold">
@@ -261,7 +260,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
               onChange={(e) => setSaveAsMethod(e.target.checked)}
               className="w-4 h-4 rounded border-slate-300 text-blue-700"
             />
-            <span>Save destination to my beneficiary directory</span>
+            <span>Save wallet address</span>
           </label>
 
           <button
@@ -269,22 +268,22 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
             disabled={submitting || overview.availableBalanceUSD < minWth}
             className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
           >
-            {submitting ? 'Submitting Withdrawal...' : 'Submit Withdrawal Request'}
+            {submitting ? 'Submitting...' : 'Request Withdrawal'}
           </button>
         </form>
 
-        {/* Saved Beneficiaries */}
+        {/* Saved Wallets */}
         <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-3">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-[#0F2544] flex items-center gap-1.5">
               <BookmarkCheck className="w-4 h-4 text-[#9A6B16]" />
-              <span>Saved Withdrawal Beneficiaries</span>
+              <span>Saved Crypto Wallets</span>
             </h3>
             <span className="font-mono text-[11px] text-slate-500">{methods.length}</span>
           </div>
           {methods.length === 0 ? (
             <p className="text-xs text-slate-500">
-              No saved payout destinations yet. Check "Save destination" above to store one.
+              No saved wallets yet.
             </p>
           ) : (
             <div className="space-y-2">
@@ -307,7 +306,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
                     type="button"
                     onClick={() => handleDeleteMethod(m.id)}
                     className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
-                    aria-label="Remove beneficiary"
+                    aria-label="Remove wallet"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -324,14 +323,14 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
           <div>
             <h3 className="text-base font-bold text-[#0F2544]">Withdrawal History</h3>
             <p className="text-xs text-slate-600">
-              Audit trail of submitted, approved, and completed disbursements
+              Submitted, approved, and completed crypto payouts
             </p>
           </div>
           <span className="font-mono text-xs text-slate-500">{withdrawals.length} records</span>
         </div>
 
         {withdrawals.length === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-400">No withdrawal requests recorded yet.</div>
+          <div className="py-12 text-center text-xs text-slate-400">No withdrawals recorded yet.</div>
         ) : (
           <div className="space-y-3">
             {withdrawals.map((w) => (
@@ -366,11 +365,11 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
                   </div>
                 </div>
                 <div className="font-mono text-[11px] text-slate-600 break-all">
-                  Destination: {w.destinationAddress} (Net {fmtUSD(w.netAmountUSD)} · Fee {fmtUSD(w.feeUSD)})
+                  To: {w.destinationAddress} (Net {fmtUSD(w.netAmountUSD)} · Fee {fmtUSD(w.feeUSD)})
                 </div>
                 <div className="flex flex-wrap justify-between gap-2 font-mono text-[11px] text-slate-500">
                   <span>{new Date(w.submittedAt).toLocaleString()}</span>
-                  {w.blockchainTxRef && <span className="text-emerald-700">TX Ref: {w.blockchainTxRef}</span>}
+                  {w.blockchainTxRef && <span className="text-emerald-700">TX: {w.blockchainTxRef}</span>}
                 </div>
                 {w.rejectionReason && (
                   <div className="text-rose-700">

@@ -24,13 +24,13 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onNavigate
         {/* Header */}
         <div className="max-w-3xl space-y-4">
           <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-            Treasury Investment Facilities
+            Investment Plans
           </div>
           <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
-            Institutional Investment Packages.
+            Crypto Investment Packages.
           </h1>
           <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            Compare configurable investment horizons, minimum thresholds, payout frequencies, and early withdrawal conditions. All modeled returns are non-guaranteed projections.
+            Compare durations, minimum amounts, payout frequencies, and early exit terms. Modeled figures are non-guaranteed projections.
           </p>
         </div>
 

@@ -76,10 +76,10 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-base font-bold text-[#0F2544]">
-            Consolidated Ledger &amp; Statements
+            Transaction Ledger
           </h2>
           <p className="text-xs text-slate-600">
-            Double-entry financial records for account {customerId}
+            Account {customerId} activity &amp; statements
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

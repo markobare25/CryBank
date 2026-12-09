@@ -126,15 +126,15 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             {currentMode === 'sign-in'
               ? 'Sign In to Aethelgard'
               : currentMode === 'sign-up'
-              ? 'Open Digital Account'
+              ? 'Open Crypto Account'
               : 'Password Recovery'}
           </h2>
           <p className="text-xs text-slate-600">
             {currentMode === 'sign-in'
-              ? 'Access your digital banking ledger, treasury investments, credit lines, and AETHEL mining.'
+              ? 'Access your crypto balance, investments, loans, transfers, and AETHEL mining.'
               : currentMode === 'sign-up'
-              ? 'Create your account for multi-asset custody, investments, transfers, and mining.'
-              : 'Enter your email to receive password recovery instructions.'}
+              ? 'Create your account for crypto custody, investments, loans, and mining.'
+              : 'Enter your email to receive password reset instructions.'}
           </p>
         </div>
 
@@ -308,7 +308,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               disabled={loading}
               className="w-full min-h-[44px] py-3 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-60 text-white font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
             >
-              <span>{loading ? 'Opening Account...' : 'Create Banking Account'}</span>
+              <span>{loading ? 'Opening Account...' : 'Create Account'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
@@ -383,7 +383,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             className="w-full min-h-[44px] py-2.5 px-3 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] hover:bg-blue-50 hover:border-blue-200 text-[#0F2544] hover:text-blue-800 text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ShieldCheck className="w-3.5 h-3.5 text-[#9A6B16]" />
-            <span>Demo Banking Account</span>
+            <span>Demo Client Account</span>
           </button>
         </div>
       </div>

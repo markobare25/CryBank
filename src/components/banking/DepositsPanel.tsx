@@ -12,9 +12,7 @@ import {
   Check,
   AlertCircle,
   CheckCircle2,
-  Building2,
   Coins,
-  ShieldAlert,
 } from 'lucide-react';
 
 interface DepositsPanelProps {
@@ -35,7 +33,6 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
   onRefresh,
   onNotify,
 }) => {
-  const [channelType, setChannelType] = useState<'CRYPTO' | 'BANK_WIRE'>('CRYPTO');
   const activeWallets = wallets.filter((w) => w.isActive);
   const [selectedWalletId, setSelectedWalletId] = useState<string>(() => activeWallets[0]?.id || '');
   const currentWallet = activeWallets.find((w) => w.id === selectedWalletId) || activeWallets[0];
@@ -48,14 +45,10 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Quick update TX proof for awaiting deposits
   const [pendingTxById, setPendingTxById] = useState<Record<string, string>>({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  const minDeposit =
-    channelType === 'CRYPTO'
-      ? Math.max(settings.minDepositUSD, currentWallet?.minDepositUSD || 100)
-      : Math.max(settings.minDepositUSD, 250);
+  const minDeposit = Math.max(settings.minDepositUSD, currentWallet?.minDepositUSD || 100);
 
   const handleCopy = (val: string) => {
     navigator.clipboard.writeText(val);
@@ -68,37 +61,23 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
     setError(null);
     const amount = parseFloat(amountStr);
     if (!amount || amount < minDeposit) {
-      setError(`Minimum deposit for this channel is ${fmtUSD(minDeposit)}.`);
+      setError(`Minimum deposit is ${fmtUSD(minDeposit)}.`);
       return;
     }
 
     setSubmitting(true);
     try {
-      const payload =
-        channelType === 'BANK_WIRE'
-          ? {
-              method: 'BANK_WIRE' as const,
-              currency: 'USD_WIRE' as CryptoCurrency,
-              network: 'SWIFT / SEPA Wire Settlement Desk',
-              walletAddress: 'AETHEL-WIRE-ESCROW-CH',
-              intendedAmountUSD: amount,
-              txHash: txHash.trim() || undefined,
-              proofFileName: proofRef.trim() || undefined,
-              proofNote: proofNote.trim() || 'Wire settlement initiation submitted for compliance verification',
-            }
-          : {
-              method: 'CRYPTO' as const,
-              currency: (currentWallet?.currency || 'USDT') as CryptoCurrency,
-              network: currentWallet?.network || 'Tron (USDT TRC-20)',
-              walletAddress: currentWallet?.address || '',
-              intendedAmountUSD: amount,
-              cryptoAmount: `${amount.toFixed(2)} USD eq.`,
-              txHash: txHash.trim() || undefined,
-              proofFileName: proofRef.trim() || undefined,
-              proofNote: proofNote.trim() || undefined,
-            };
-
-      const res = await api.submitDeposit(payload);
+      const res = await api.submitDeposit({
+        method: 'CRYPTO',
+        currency: (currentWallet?.currency || 'USDT') as CryptoCurrency,
+        network: currentWallet?.network || 'Tron (USDT TRC-20)',
+        walletAddress: currentWallet?.address || '',
+        intendedAmountUSD: amount,
+        cryptoAmount: `${amount.toFixed(2)} USD eq.`,
+        txHash: txHash.trim() || undefined,
+        proofFileName: proofRef.trim() || undefined,
+        proofNote: proofNote.trim() || undefined,
+      });
       setTxHash('');
       setProofRef('');
       setProofNote('');
@@ -122,7 +101,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       await onRefresh();
       onNotify(res.message);
     } catch (err: any) {
-      setError(err.message || 'Failed to attach settlement proof.');
+      setError(err.message || 'Failed to attach TX hash.');
     } finally {
       setUpdatingId(null);
     }
@@ -130,7 +109,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left: Deposit Initiation */}
+      {/* Left: Crypto Deposit Initiation */}
       <div className="lg:col-span-5">
         <form
           onSubmit={handleSubmit}
@@ -138,39 +117,17 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
         >
           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Fund Account</h2>
+              <h2 className="text-base font-bold text-[#0F2544]">Crypto Deposit</h2>
               <p className="text-xs text-slate-600">
-                All deposits undergo custody &amp; blockchain verification before balance credit
+                Send BTC, ETH, or USDT to a custody address below
               </p>
             </div>
             <ArrowDownLeft className="w-4 h-4 text-[#9A6B16]" />
           </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setChannelType('CRYPTO')}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                channelType === 'CRYPTO'
-                  ? 'border-blue-700 bg-blue-700 text-white'
-                  : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
-              }`}
-            >
-              <Coins className="w-3.5 h-3.5" />
-              <span>Digital Asset</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setChannelType('BANK_WIRE')}
-              className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                channelType === 'BANK_WIRE'
-                  ? 'border-blue-700 bg-blue-700 text-white'
-                  : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
-              }`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              <span>Bank / Wire Request</span>
-            </button>
+          <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] flex items-center gap-2 text-xs font-semibold text-[#0F2544]">
+            <Coins className="w-4 h-4 text-[#9A6B16] shrink-0" />
+            <span>Crypto-Only Funding · Credits after on-chain verification</span>
           </div>
 
           {error && (
@@ -180,72 +137,53 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
             </div>
           )}
 
-          {channelType === 'CRYPTO' ? (
-            <>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Select Custody Wallet Channel
-                </label>
-                <select
-                  value={currentWallet?.id || ''}
-                  onChange={(e) => setSelectedWalletId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
-                >
-                  {activeWallets.map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.currency} — {w.network}
-                    </option>
-                  ))}
-                </select>
-              </div>
+          <div className="space-y-1.5">
+            <label className="block text-xs font-semibold text-slate-700">
+              Asset &amp; Network
+            </label>
+            <select
+              value={currentWallet?.id || ''}
+              onChange={(e) => setSelectedWalletId(e.target.value)}
+              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+            >
+              {activeWallets.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.currency} — {w.network}
+                </option>
+              ))}
+            </select>
+          </div>
 
-              {currentWallet && (
-                <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-600">Official Custody Address</span>
-                    <span className="font-mono text-[11px] text-[#9A6B16] font-bold">
-                      {currentWallet.requiredConfirmations} conf.
-                    </span>
-                  </div>
-                  <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] break-all text-[#0F2544]">
-                      {currentWallet.address}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(currentWallet.address)}
-                      className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
-                    >
-                      {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                      <span>{copied ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                  {currentWallet.qrCodeNote && (
-                    <p className="text-[11px] text-slate-500">{currentWallet.qrCodeNote}</p>
-                  )}
-                </div>
+          {currentWallet && (
+            <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-slate-600">Custody Address</span>
+                <span className="font-mono text-[11px] text-[#9A6B16] font-bold">
+                  {currentWallet.requiredConfirmations} confirmations
+                </span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] break-all text-[#0F2544]">
+                  {currentWallet.address}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopy(currentWallet.address)}
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+                >
+                  {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+              {currentWallet.qrCodeNote && (
+                <p className="text-[11px] text-slate-500">{currentWallet.qrCodeNote}</p>
               )}
-            </>
-          ) : (
-            <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
-              <div className="font-bold text-[#9A6B16] flex items-center gap-1.5">
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <span>Wire Settlement Gateway Disclosure</span>
-              </div>
-              <p className="text-slate-600 leading-relaxed">
-                Aethelgard Capital is a digital asset &amp; treasury platform, not a chartered depository bank. Bank wire settlement requests are queued for compliance desk verification and escrow reconciliation before available balance credit.
-              </p>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200 font-mono text-[11px] space-y-1 text-[#0F2544]">
-                <div>Beneficiary: Aethelgard Capital Escrow Ltd.</div>
-                <div>Correspondent Routing: SWIFT / SEPA Desk CH-ZRH</div>
-                <div>Minimum Wire: $250.00 USD</div>
-              </div>
             </div>
           )}
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Amount (USD)
+              Amount (USD Value)
             </label>
             <input
               type="number"
@@ -260,13 +198,13 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              {channelType === 'CRYPTO' ? 'Blockchain TX Hash (Optional if sending after)' : 'Wire Reference / UTR Number'}
+              Transaction Hash (Optional if sending after)
             </label>
             <input
               type="text"
               value={txHash}
               onChange={(e) => setTxHash(e.target.value)}
-              placeholder={channelType === 'CRYPTO' ? '0x... or txid' : 'SWIFT/Fedwire trace reference'}
+              placeholder="0x... or BTC txid"
               className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
@@ -274,25 +212,25 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Receipt / Proof Reference
+                Proof Reference
               </label>
               <input
                 type="text"
                 value={proofRef}
                 onChange={(e) => setProofRef(e.target.value)}
-                placeholder="e.g. receipt-nov.pdf"
+                placeholder="e.g. tx-receipt.pdf"
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Sender Note
+                Note
               </label>
               <input
                 type="text"
                 value={proofNote}
                 onChange={(e) => setProofNote(e.target.value)}
-                placeholder="Funding memo"
+                placeholder="Optional memo"
                 className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
               />
             </div>
@@ -303,7 +241,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
             disabled={submitting}
             className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
           >
-            {submitting ? 'Recording Request...' : 'Log Deposit Request'}
+            {submitting ? 'Submitting...' : 'Submit Crypto Deposit'}
           </button>
         </form>
       </div>
@@ -312,16 +250,16 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-[#0F2544]">Deposit Requests &amp; Settlement Queue</h3>
+            <h3 className="text-base font-bold text-[#0F2544]">Deposit History</h3>
             <p className="text-xs text-slate-600">
-              Balances are credited only after compliance confirmation
+              Credited once blockchain confirmations are verified
             </p>
           </div>
           <span className="font-mono text-xs text-slate-500">{deposits.length} entries</span>
         </div>
 
         {deposits.length === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-400">No deposit records yet.</div>
+          <div className="py-12 text-center text-xs text-slate-400">No deposits recorded yet.</div>
         ) : (
           <div className="space-y-3">
             {deposits.map((dep) => (
@@ -358,11 +296,11 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
 
                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-500">
                   <span>{new Date(dep.createdAt).toLocaleString()}</span>
-                  {dep.txHash && <span className="truncate max-w-xs">Ref/TX: {dep.txHash}</span>}
+                  {dep.txHash && <span className="truncate max-w-xs">TX: {dep.txHash}</span>}
                 </div>
 
                 {dep.rejectionReason && (
-                  <div className="text-rose-700">Rejection Reason: {dep.rejectionReason}</div>
+                  <div className="text-rose-700">Reason: {dep.rejectionReason}</div>
                 )}
 
                 {dep.status === 'AWAITING_PAYMENT' && (
@@ -371,7 +309,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                       type="text"
                       value={pendingTxById[dep.id] || ''}
                       onChange={(e) => setPendingTxById((p) => ({ ...p, [dep.id]: e.target.value }))}
-                      placeholder="Paste TX hash or wire trace to confirm submission..."
+                      placeholder="Paste blockchain TX hash..."
                       className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-[#0F2544]"
                     />
                     <button
@@ -381,7 +319,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                       className="min-h-[38px] px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>{updatingId === dep.id ? 'Saving...' : 'Submit Proof'}</span>
+                      <span>{updatingId === dep.id ? 'Saving...' : 'Submit TX'}</span>
                     </button>
                   </div>
                 )}

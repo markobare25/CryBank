@@ -156,11 +156,11 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                         onChange={(e) => setFormData({ ...formData, inquiryType: e.target.value })}
                         className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-base sm:text-sm text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
                       >
-                        <option>Treasury &amp; Investment Allocation</option>
-                        <option>Credit &amp; Loan Facility Underwriting</option>
-                        <option>Digital Asset or Bank Wire Settlement</option>
-                        <option>Compliance &amp; KYC Verification</option>
-                        <option>AETHEL Validator &amp; Partner Program</option>
+                        <option>Investment Allocation</option>
+                        <option>Loan &amp; Credit Underwriting</option>
+                        <option>Crypto Deposit or Withdrawal Settlement</option>
+                        <option>KYC Verification</option>
+                        <option>AETHEL Mining &amp; Referral Program</option>
                       </select>
                     </div>
                   </div>
@@ -172,7 +172,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                       required
                       value={formData.message}
                       onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                      placeholder="Specify account ID (if applicable), intended treasury allocation, credit facility inquiry, or settlement documentation details..."
+                      placeholder="Include your Account ID, crypto TX hash, investment plan, or loan inquiry..."
                       className="w-full min-h-[44px] px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-lg text-base sm:text-sm text-[#0F2544] placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white transition-colors"
                     ></textarea>
                   </div>

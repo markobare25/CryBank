@@ -425,7 +425,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 {SIDEBAR_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard'}
               </h1>
               <p className="text-xs text-slate-600">
-                Aethelgard Capital · Institutional Digital Asset &amp; Treasury Portal
+                Aethelgard Capital · Crypto Banking Portal
               </p>
             </div>
             <div className="text-[11px] font-mono text-slate-500">
@@ -440,13 +440,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <div className="p-6 rounded-2xl bg-gradient-to-br from-[#FAF8F4] via-white to-slate-50 border border-[#E5DEC9] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div className="space-y-1.5">
                   <div className="text-xs font-mono uppercase tracking-wider text-[#9A6B16] font-bold">
-                    Total Account Balance (Cash + Active Investments + Mining)
+                    Total Account Balance
                   </div>
                   <div className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums text-[#0F2544]">
                     {fmtUSD(displayedTotalBalanceUSD)}
                   </div>
                   <p className="text-xs text-slate-600 max-w-xl">
-                    Account {user.customerId} · Digital custody &amp; investment ledger (not a chartered depository bank).
+                    Account {user.customerId} · Available crypto balance, active investments &amp; mining
                   </p>
                 </div>
 
@@ -609,7 +609,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono uppercase text-slate-500">Primary Cash Account</span>
+                    <span className="text-xs font-mono uppercase text-slate-500">Primary Crypto Account</span>
                     <span className="font-mono text-xs font-bold text-[#9A6B16]">
                       {user.customerId}
                     </span>
@@ -618,7 +618,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {fmtUSD(overview.availableBalanceUSD)}
                   </div>
                   <p className="text-xs text-slate-600">
-                    Available for withdrawals, internal ledger transfers, investment allocation, and loan repayments.
+                    Available for crypto withdrawals, internal transfers, investments, and loan repayments.
                   </p>
                   <div className="flex gap-2 pt-2">
                     <button
@@ -661,21 +661,21 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                  <div className="text-xs text-slate-600">Treasury Investments Sub-Account</div>
+                  <div className="text-xs text-slate-600">Investments</div>
                   <div className="text-xl font-extrabold font-mono text-[#0F2544]">{fmtUSD(overview.activeInvestmentsUSD)}</div>
                   <div className="text-[11px] text-emerald-700">
                     +{fmtUSD(overview.totalEarningsUSD)} earned
                   </div>
                 </div>
                 <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-1">
-                  <div className="text-xs text-slate-600">Credit &amp; Loan Obligation</div>
+                  <div className="text-xs text-slate-600">Loans</div>
                   <div className="text-xl font-extrabold font-mono text-rose-600">
                     {fmtUSD(overview.outstandingLoanBalanceUSD)}
                   </div>
-                  <div className="text-[11px] text-slate-500">{loans.length} credit record(s)</div>
+                  <div className="text-[11px] text-slate-500">{loans.length} record(s)</div>
                 </div>
                 <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] space-y-1">
-                  <div className="text-xs text-slate-600">AETHEL Computational Vault</div>
+                  <div className="text-xs text-slate-600">AETHEL Mining</div>
                   <div className="text-xl font-extrabold font-mono text-[#9A6B16]">
                     {liveMiningAethel.toFixed(2)} AETHEL
                   </div>
@@ -987,7 +987,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         required
                         value={supportSubject}
                         onChange={(e) => setSupportSubject(e.target.value)}
-                        placeholder="e.g. Wire settlement confirmation, loan underwriting..."
+                        placeholder="e.g. Crypto deposit TX confirmation, loan inquiry..."
                         className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                       />
                     </div>

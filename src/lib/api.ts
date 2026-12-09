@@ -122,7 +122,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a digital asset custody, investment, credit, and computational mining platform — not a chartered depository bank. Fiat wire requests undergo compliance settlement review.',
+    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
@@ -1097,7 +1097,7 @@ export const api = {
   },
 
   submitDeposit: async (payload: {
-    method?: 'CRYPTO' | 'BANK_WIRE';
+    method?: 'CRYPTO';
     currency: DepositRequest['currency'];
     network: string;
     walletAddress: string;
@@ -1126,19 +1126,18 @@ export const api = {
     const depositId = generateId('dep');
     const refNo = generateRef('DEP');
     const cleanTxHash = payload.txHash?.trim() || undefined;
-    const isWire = payload.method === 'BANK_WIRE' || payload.currency === 'USD_WIRE';
-    const status: DepositRequest['status'] = cleanTxHash || isWire ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
-    const requiredConfirmations = isWire ? 1 : payload.currency === 'BTC' ? 3 : payload.network.includes('TRC-20') ? 19 : 12;
+    const status: DepositRequest['status'] = cleanTxHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
+    const requiredConfirmations = payload.currency === 'BTC' ? 3 : payload.network.includes('TRC-20') ? 19 : 12;
 
     const record = stripUndefined({
       userId: fbUser.uid,
       customerId: user.customerId,
       referenceNumber: refNo,
       userEmail: user.email,
-      method: isWire ? 'BANK_WIRE' : 'CRYPTO',
+      method: 'CRYPTO' as const,
       currency: payload.currency,
       network: payload.network.slice(0, 100),
-      walletAddress: (payload.walletAddress || 'AETHEL-WIRE-ESCROW').slice(0, 200),
+      walletAddress: payload.walletAddress.slice(0, 200),
       intendedAmountUSD: amount,
       cryptoAmount: payload.cryptoAmount?.slice(0, 64),
       txHash: cleanTxHash?.slice(0, 160),
@@ -1169,7 +1168,7 @@ export const api = {
         referenceNumber: refNo,
         customerId: user.customerId,
         userEmail: user.email,
-        method: isWire ? 'BANK_WIRE' : 'CRYPTO',
+        method: 'CRYPTO',
         currency: payload.currency,
         network: payload.network,
         walletAddress: payload.walletAddress,
@@ -1450,7 +1449,7 @@ export const api = {
 
   saveWithdrawalMethod: async (payload: {
     label: string;
-    type: 'CRYPTO' | 'BANK';
+    type: 'CRYPTO';
     currency: WithdrawalMethod['currency'];
     network: string;
     destinationAddress: string;

@@ -154,7 +154,7 @@ export const AccountBalanceChart: React.FC<{
             <span className="w-2.5 h-0.5 bg-blue-700 inline-block" /> Total Balance
           </span>
           <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
-            <span className="w-2.5 h-0.5 bg-[#B4822B] inline-block" /> Available Cash
+            <span className="w-2.5 h-0.5 bg-[#B4822B] inline-block" /> Available Balance
           </span>
         </div>
         {activePoint && (
@@ -251,7 +251,7 @@ export const MonthlyActivityChart: React.FC<{ data: MonthlyActivityPoint[] }> = 
   if (data.length === 0) {
     return (
       <div className="h-48 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 bg-slate-50/50 rounded-xl">
-        No monthly cash-flow entries recorded yet.
+        No monthly activity recorded yet.
       </div>
     );
   }
@@ -440,10 +440,10 @@ export const FinancialOverviewCharts: React.FC<ChartsProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold text-[#0F2544]">
-              Investment Performance &amp; Actual Interest History
+              Investment Interest History
             </h3>
             <p className="text-xs text-slate-600">
-              Verified yield credits posted to your ledger (actual realized earnings only)
+              Credited investment returns posted to your ledger
             </p>
           </div>
           <span className="text-[11px] font-mono px-2.5 py-1 rounded-md border border-[#E5DEC9] bg-[#FAF8F4] text-[#9A6B16]">

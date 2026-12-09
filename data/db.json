@@ -345,7 +345,7 @@
     "internalTransferFeePercent": 0,
     "internalTransferDailyLimitUSD": 25000,
     "miningTokenPriceUSDT": 0.056,
-    "bankingNotice": "Aethelgard Capital is a digital asset custody, investment, credit, and computational mining platform — not a chartered depository bank. External fiat wire gateways require compliance settlement verification.",
+    "bankingNotice": "Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.",
     "legalTermsApproved": true,
     "legalApprovalDate": "2026-09-15",
     "complianceReviewNote": "Legal and financial framework approved by Investment Oversight Committee. Discretionary yields subject to platform terms.",
