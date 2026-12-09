@@ -215,7 +215,11 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
     throw new BackendUnavailableError();
   }
   const contentType = res.headers.get('content-type') || '';
-  const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
+  const isJson = contentType.includes('application/json');
+  if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 502)) {
+    throw new BackendUnavailableError(res.status);
+  }
+  const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
       notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
@@ -449,6 +453,12 @@ export function mapFirebaseAuthError(err: any): string {
       return 'Too many attempts. Please wait a moment and try again.';
     case 'auth/network-request-failed':
       return 'Network error. Please check your connection and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This domain is not yet authorized in Firebase Authentication. Add this domain under Authorized Domains in Firebase Console.';
+    case 'auth/popup-blocked':
+      return 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.';
+    case 'auth/popup-closed-by-user':
+      return 'Sign-in window was closed before completing authentication.';
     default:
       return err?.message || 'Authentication failed. Please try again.';
   }
@@ -1395,6 +1405,16 @@ export const api = {
         if (fbErr?.message?.includes('Administrator clearance required')) {
           throw fbErr;
         }
+        const code = fbErr?.code || '';
+        if (
+          code === 'auth/unauthorized-domain' ||
+          code === 'auth/network-request-failed' ||
+          code === 'auth/too-many-requests' ||
+          code === 'auth/operation-not-allowed' ||
+          code === 'auth/user-disabled'
+        ) {
+          throw new Error(mapFirebaseAuthError(fbErr));
+        }
         if (serverErr instanceof Error && !(serverErr instanceof BackendUnavailableError)) {
           throw serverErr;
         }
@@ -1407,7 +1427,12 @@ export const api = {
     await authPersistenceReady;
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
-    const cred = await signInWithPopup(auth, provider);
+    let cred;
+    try {
+      cred = await signInWithPopup(auth, provider);
+    } catch (err: any) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
     if ((cred.user.email || '').trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
       await signOut(auth);
       throw new Error('Administrator clearance required. This Google account is not authorized as Super Administrator.');
@@ -3667,7 +3692,9 @@ export const api = {
         activeLoansPrincipalUSD: round2(activeLoans.reduce((a, l) => a + l.principalAmountUSD, 0)),
         outstandingLoanPortfolioUSD: round2(activeLoans.reduce((a, l) => a + l.outstandingBalanceUSD, 0)),
         totalLoanRepaymentsUSD: round2(repayments.reduce((a, r) => a + r.amountUSD, 0)),
-        totalMiningAethelCirculating: 0,
+        totalMiningAethelCirculating: round4(
+          clients.reduce((sum, c) => sum + (c.financialOverview?.miningBalanceAethel || 0), 0)
+        ),
         rejectedTransactionsCount:
           deposits.filter((d) => d.status === 'REJECTED').length +
           withdrawals.filter((w) => w.status === 'REJECTED').length +
