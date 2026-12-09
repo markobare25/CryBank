@@ -134,16 +134,16 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       <div className="lg:col-span-5">
         <form
           onSubmit={handleSubmit}
-          className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4"
+          className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4"
         >
-          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">Fund Account</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <h2 className="text-base font-bold text-[#0F2544]">Fund Account</h2>
+              <p className="text-xs text-slate-600">
                 All deposits undergo custody &amp; blockchain verification before balance credit
               </p>
             </div>
-            <ArrowDownLeft className="w-4 h-4 text-amber-500" />
+            <ArrowDownLeft className="w-4 h-4 text-[#9A6B16]" />
           </div>
 
           <div className="grid grid-cols-2 gap-2">
@@ -152,8 +152,8 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               onClick={() => setChannelType('CRYPTO')}
               className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                 channelType === 'CRYPTO'
-                  ? 'border-amber-500 bg-amber-500 text-slate-950'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  ? 'border-blue-700 bg-blue-700 text-white'
+                  : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
               }`}
             >
               <Coins className="w-3.5 h-3.5" />
@@ -164,8 +164,8 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               onClick={() => setChannelType('BANK_WIRE')}
               className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
                 channelType === 'BANK_WIRE'
-                  ? 'border-amber-500 bg-amber-500 text-slate-950'
-                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  ? 'border-blue-700 bg-blue-700 text-white'
+                  : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
               }`}
             >
               <Building2 className="w-3.5 h-3.5" />
@@ -174,7 +174,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
@@ -183,13 +183,13 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           {channelType === 'CRYPTO' ? (
             <>
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-xs font-semibold text-slate-700">
                   Select Custody Wallet Channel
                 </label>
                 <select
                   value={currentWallet?.id || ''}
                   onChange={(e) => setSelectedWalletId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs font-semibold text-slate-900 dark:text-white"
+                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                 >
                   {activeWallets.map((w) => (
                     <option key={w.id} value={w.id}>
@@ -200,21 +200,21 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               </div>
 
               {currentWallet && (
-                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Official Custody Address</span>
-                    <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400 font-bold">
+                    <span className="text-slate-600">Official Custody Address</span>
+                    <span className="font-mono text-[11px] text-[#9A6B16] font-bold">
                       {currentWallet.requiredConfirmations} conf.
                     </span>
                   </div>
-                  <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] break-all text-slate-800 dark:text-slate-200">
+                  <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] break-all text-[#0F2544]">
                       {currentWallet.address}
                     </span>
                     <button
                       type="button"
                       onClick={() => handleCopy(currentWallet.address)}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+                      className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
                     >
                       {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                       <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -227,15 +227,15 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               )}
             </>
           ) : (
-            <div className="p-4 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/60 space-y-2 text-xs">
-              <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+            <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
+              <div className="font-bold text-[#9A6B16] flex items-center gap-1.5">
                 <ShieldAlert className="w-4 h-4 shrink-0" />
                 <span>Wire Settlement Gateway Disclosure</span>
               </div>
-              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+              <p className="text-slate-600 leading-relaxed">
                 Aethelgard Capital is a digital asset &amp; treasury platform, not a chartered depository bank. Bank wire settlement requests are queued for compliance desk verification and escrow reconciliation before available balance credit.
               </p>
-              <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 font-mono text-[11px] space-y-1">
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200 font-mono text-[11px] space-y-1 text-[#0F2544]">
                 <div>Beneficiary: Aethelgard Capital Escrow Ltd.</div>
                 <div>Correspondent Routing: SWIFT / SEPA Desk CH-ZRH</div>
                 <div>Minimum Wire: $250.00 USD</div>
@@ -244,7 +244,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
               Amount (USD)
             </label>
             <input
@@ -254,12 +254,12 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               required
               value={amountStr}
               onChange={(e) => setAmountStr(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 font-mono text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-sm font-bold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
               {channelType === 'CRYPTO' ? 'Blockchain TX Hash (Optional if sending after)' : 'Wire Reference / UTR Number'}
             </label>
             <input
@@ -267,13 +267,13 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               value={txHash}
               onChange={(e) => setTxHash(e.target.value)}
               placeholder={channelType === 'CRYPTO' ? '0x... or txid' : 'SWIFT/Fedwire trace reference'}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 font-mono text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Receipt / Proof Reference
               </label>
               <input
@@ -281,11 +281,11 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                 value={proofRef}
                 onChange={(e) => setProofRef(e.target.value)}
                 placeholder="e.g. receipt-nov.pdf"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Sender Note
               </label>
               <input
@@ -293,7 +293,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                 value={proofNote}
                 onChange={(e) => setProofNote(e.target.value)}
                 placeholder="Funding memo"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
               />
             </div>
           </div>
@@ -301,7 +301,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[44px] py-3 rounded-xl bg-slate-900 dark:bg-amber-500 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-40 text-white dark:text-slate-950 font-bold text-xs uppercase tracking-wider cursor-pointer"
+            className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
           >
             {submitting ? 'Recording Request...' : 'Log Deposit Request'}
           </button>
@@ -309,15 +309,15 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       </div>
 
       {/* Right: Deposit History */}
-      <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+      <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Deposit Requests &amp; Settlement Queue</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h3 className="text-base font-bold text-[#0F2544]">Deposit Requests &amp; Settlement Queue</h3>
+            <p className="text-xs text-slate-600">
               Balances are credited only after compliance confirmation
             </p>
           </div>
-          <span className="font-mono text-xs text-slate-400">{deposits.length} entries</span>
+          <span className="font-mono text-xs text-slate-500">{deposits.length} entries</span>
         </div>
 
         {deposits.length === 0 ? (
@@ -327,28 +327,28 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
             {deposits.map((dep) => (
               <div
                 key={dep.id}
-                className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-2.5 text-xs"
+                className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5 text-xs"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-slate-900 dark:text-white">
+                    <span className="font-mono font-bold text-[#0F2544]">
                       {dep.referenceNumber || dep.id.slice(0, 12)}
                     </span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 font-semibold">
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-md border border-slate-200 bg-white text-[#0F2544] font-semibold">
                       {dep.currency} · {dep.network}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-extrabold text-sm text-slate-900 dark:text-white">
+                    <span className="font-mono font-extrabold text-sm text-[#0F2544]">
                       {fmtUSD(dep.intendedAmountUSD)}
                     </span>
                     <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded-md font-bold ${
+                      className={`text-[10px] font-mono px-2 py-0.5 rounded-md font-bold border ${
                         dep.status === 'CONFIRMED'
-                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                           : dep.status === 'REJECTED'
-                          ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
-                          : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
                       {dep.status}
@@ -362,7 +362,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                 </div>
 
                 {dep.rejectionReason && (
-                  <div className="text-rose-600 dark:text-rose-400">Rejection Reason: {dep.rejectionReason}</div>
+                  <div className="text-rose-700">Rejection Reason: {dep.rejectionReason}</div>
                 )}
 
                 {dep.status === 'AWAITING_PAYMENT' && (
@@ -372,13 +372,13 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                       value={pendingTxById[dep.id] || ''}
                       onChange={(e) => setPendingTxById((p) => ({ ...p, [dep.id]: e.target.value }))}
                       placeholder="Paste TX hash or wire trace to confirm submission..."
-                      className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
+                      className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-[#0F2544]"
                     />
                     <button
                       type="button"
                       disabled={updatingId === dep.id}
                       onClick={() => handleAttachTxHash(dep.id)}
-                      className="min-h-[38px] px-4 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[38px] px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{updatingId === dep.id ? 'Saving...' : 'Submit Proof'}</span>

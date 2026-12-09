@@ -150,20 +150,20 @@ export const AccountBalanceChart: React.FC<{
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-4">
-          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
-            <span className="w-2.5 h-0.5 bg-amber-500 inline-block" /> Total Balance
+          <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
+            <span className="w-2.5 h-0.5 bg-blue-700 inline-block" /> Total Balance
           </span>
-          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium">
-            <span className="w-2.5 h-0.5 bg-slate-900 dark:bg-sky-400 inline-block" /> Available Cash
+          <span className="inline-flex items-center gap-1.5 text-slate-600 font-medium">
+            <span className="w-2.5 h-0.5 bg-[#B4822B] inline-block" /> Available Cash
           </span>
         </div>
         {activePoint && (
-          <div className="font-mono text-[11px] tabular-nums text-slate-700 dark:text-slate-200">
-            <span className="text-slate-400 mr-2">{activePoint.date}:</span>
-            <span className="font-bold text-amber-600 dark:text-amber-400 mr-2">
+          <div className="font-mono text-[11px] tabular-nums text-[#0F2544]">
+            <span className="text-slate-500 mr-2">{activePoint.date}:</span>
+            <span className="font-bold text-blue-700 mr-2">
               {fmtUSD(activePoint.totalBalanceUSD)}
             </span>
-            <span className="text-slate-500 dark:text-slate-400">
+            <span className="text-slate-500">
               (Avail {fmtUSD(activePoint.availableBalanceUSD)})
             </span>
           </div>
@@ -173,8 +173,8 @@ export const AccountBalanceChart: React.FC<{
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-48 overflow-visible">
         <defs>
           <linearGradient id="totalBalGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#d97706" stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#d97706" stopOpacity="0.01" />
+            <stop offset="0%" stopColor="#1D4ED8" stopOpacity="0.18" />
+            <stop offset="100%" stopColor="#1D4ED8" stopOpacity="0.01" />
           </linearGradient>
         </defs>
         {[0.25, 0.5, 0.75, 1].map((ratio) => {
@@ -186,8 +186,7 @@ export const AccountBalanceChart: React.FC<{
                 y1={y}
                 x2={width - padR}
                 y2={y}
-                stroke="currentColor"
-                className="text-slate-200 dark:text-slate-800"
+                stroke="#E2E8F0"
                 strokeDasharray="3 3"
                 strokeWidth="1"
               />
@@ -196,12 +195,11 @@ export const AccountBalanceChart: React.FC<{
         })}
 
         <path d={totalArea} fill="url(#totalBalGrad)" />
-        <path d={totalPath} fill="none" stroke="#d97706" strokeWidth="2.5" strokeLinejoin="round" />
+        <path d={totalPath} fill="none" stroke="#1D4ED8" strokeWidth="2.5" strokeLinejoin="round" />
         <path
           d={availPath}
           fill="none"
-          stroke="currentColor"
-          className="text-slate-900 dark:text-sky-400"
+          stroke="#B4822B"
           strokeWidth="2"
           strokeDasharray="4 3"
         />
@@ -215,7 +213,7 @@ export const AccountBalanceChart: React.FC<{
                 cx={cx}
                 cy={cy}
                 r={hoverIdx === idx ? 5 : 3}
-                fill="#d97706"
+                fill="#1D4ED8"
                 stroke="#ffffff"
                 strokeWidth="1.5"
               />
@@ -234,7 +232,7 @@ export const AccountBalanceChart: React.FC<{
                   x={cx}
                   y={height - 6}
                   textAnchor={idx === 0 ? 'start' : idx === series.length - 1 ? 'end' : 'middle'}
-                  className="fill-slate-400 text-[10px] font-mono"
+                  className="fill-slate-500 text-[10px] font-mono"
                 >
                   {pt.date}
                 </text>
@@ -252,7 +250,7 @@ export const MonthlyActivityChart: React.FC<{ data: MonthlyActivityPoint[] }> = 
 
   if (data.length === 0) {
     return (
-      <div className="h-48 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl">
+      <div className="h-48 flex items-center justify-center text-xs text-slate-500 border border-dashed border-slate-200 bg-slate-50/50 rounded-xl">
         No monthly cash-flow entries recorded yet.
       </div>
     );
@@ -269,27 +267,27 @@ export const MonthlyActivityChart: React.FC<{ data: MonthlyActivityPoint[] }> = 
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-3">
-          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-            <span className="w-2.5 h-2.5 bg-slate-900 dark:bg-sky-500 rounded-xs inline-block" /> Inflows
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <span className="w-2.5 h-2.5 bg-blue-700 rounded-xs inline-block" /> Inflows
           </span>
-          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
-            <span className="w-2.5 h-2.5 bg-amber-500 rounded-xs inline-block" /> Interest
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
+            <span className="w-2.5 h-2.5 bg-[#B4822B] rounded-xs inline-block" /> Interest
           </span>
-          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+          <span className="inline-flex items-center gap-1.5 text-slate-600">
             <span className="w-2.5 h-2.5 bg-rose-500 rounded-xs inline-block" /> Outflows
           </span>
         </div>
         {active && (
-          <div className="font-mono text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
+          <div className="font-mono text-[11px] tabular-nums text-[#0F2544]">
             <span className="font-bold mr-1.5">{active.month}:</span>
-            <span className="text-emerald-600 dark:text-emerald-400 mr-2">+{fmtUSD(active.depositsUSD)}</span>
-            <span className="text-amber-600 dark:text-amber-400 mr-2">Yield {fmtUSD(active.earningsUSD)}</span>
-            <span className="text-rose-600 dark:text-rose-400">-{fmtUSD(active.withdrawalsUSD)}</span>
+            <span className="text-emerald-700 mr-2">+{fmtUSD(active.depositsUSD)}</span>
+            <span className="text-[#9A6B16] mr-2">Yield {fmtUSD(active.earningsUSD)}</span>
+            <span className="text-rose-600">-{fmtUSD(active.withdrawalsUSD)}</span>
           </div>
         )}
       </div>
 
-      <div className="h-44 flex items-end justify-between gap-2 pt-4 pb-1 px-2 border-b border-slate-200 dark:border-slate-800">
+      <div className="h-44 flex items-end justify-between gap-2 pt-4 pb-1 px-2 border-b border-slate-200">
         {data.map((pt, idx) => {
           const depH = Math.max(4, Math.round((pt.depositsUSD / maxVal) * 130));
           const earnH = Math.max(pt.earningsUSD > 0 ? 4 : 0, Math.round((pt.earningsUSD / maxVal) * 130));
@@ -304,12 +302,12 @@ export const MonthlyActivityChart: React.FC<{ data: MonthlyActivityPoint[] }> = 
               <div className="w-full flex items-end justify-center gap-1 h-[135px]">
                 <div
                   style={{ height: `${depH}px` }}
-                  className="w-2.5 sm:w-3.5 rounded-t-xs bg-slate-900 dark:bg-sky-500 group-hover:opacity-80 transition-all"
+                  className="w-2.5 sm:w-3.5 rounded-t-xs bg-blue-700 group-hover:opacity-80 transition-all"
                   title={`Inflows: ${fmtUSD(pt.depositsUSD)}`}
                 />
                 <div
                   style={{ height: `${earnH}px` }}
-                  className="w-2.5 sm:w-3.5 rounded-t-xs bg-amber-500 group-hover:opacity-80 transition-all"
+                  className="w-2.5 sm:w-3.5 rounded-t-xs bg-[#B4822B] group-hover:opacity-80 transition-all"
                   title={`Interest Earned: ${fmtUSD(pt.earningsUSD)}`}
                 />
                 <div
@@ -318,7 +316,7 @@ export const MonthlyActivityChart: React.FC<{ data: MonthlyActivityPoint[] }> = 
                   title={`Withdrawals: ${fmtUSD(pt.withdrawalsUSD)}`}
                 />
               </div>
-              <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">{pt.month}</span>
+              <span className="text-[10px] font-mono text-slate-500">{pt.month}</span>
             </div>
           );
         })}
@@ -334,8 +332,8 @@ export const InvestmentEarningsChart: React.FC<{
 }> = ({ points, totalEarningsUSD, activeInvestedUSD }) => {
   if (points.length === 0) {
     return (
-      <div className="h-40 flex flex-col items-center justify-center text-center text-xs text-slate-400 border border-dashed border-slate-200 dark:border-slate-800 rounded-xl p-4">
-        <p className="font-medium text-slate-500 dark:text-slate-300">No yield distributions credited yet</p>
+      <div className="h-40 flex flex-col items-center justify-center text-center text-xs text-slate-500 border border-dashed border-slate-200 bg-slate-50/50 rounded-xl p-4">
+        <p className="font-medium text-[#0F2544]">No yield distributions credited yet</p>
         <p className="text-[11px] mt-1">
           Actual interest earnings appear here as investment cycles settle into your ledger.
         </p>
@@ -348,24 +346,24 @@ export const InvestmentEarningsChart: React.FC<{
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-        <span className="text-slate-500 dark:text-slate-400">
-          Active Principal: <strong className="font-mono text-slate-900 dark:text-white">{fmtUSD(activeInvestedUSD)}</strong>
+        <span className="text-slate-600">
+          Active Principal: <strong className="font-mono text-[#0F2544]">{fmtUSD(activeInvestedUSD)}</strong>
         </span>
-        <span className="text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+        <span className="text-emerald-700 font-mono font-bold">
           Cumulative Actual Earned: +{fmtUSD(totalEarningsUSD)}
         </span>
       </div>
-      <div className="h-36 flex items-end gap-1.5 pt-3 border-b border-slate-200 dark:border-slate-800 px-1">
+      <div className="h-36 flex items-end gap-1.5 pt-3 border-b border-slate-200 px-1">
         {points.map((pt, idx) => {
           const h = Math.max(8, Math.round((pt.cumulativeEarningsUSD / maxEarn) * 105));
           return (
             <div key={`${pt.date}-${idx}`} className="flex-1 flex flex-col items-center gap-1 min-w-0">
               <div
                 style={{ height: `${h}px` }}
-                className="w-full max-w-[34px] rounded-t-sm bg-emerald-600 dark:bg-emerald-500 transition-all"
+                className="w-full max-w-[34px] rounded-t-sm bg-emerald-600 transition-all"
                 title={`${pt.date}: +${fmtUSD(pt.cumulativeEarningsUSD)} actual earnings`}
               />
-              <span className="text-[10px] font-mono text-slate-400 truncate max-w-full">{pt.date}</span>
+              <span className="text-[10px] font-mono text-slate-500 truncate max-w-full">{pt.date}</span>
             </div>
           );
         })}
@@ -408,15 +406,15 @@ export const FinancialOverviewCharts: React.FC<ChartsProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
+      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Account Balance History</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h3 className="text-sm font-bold text-[#0F2544]">Account Balance History</h3>
+            <p className="text-xs text-slate-600">
               Ledger-derived total balance vs available liquidity
             </p>
           </div>
-          <span className="text-[11px] font-mono text-slate-400">USD Ledger</span>
+          <span className="text-[11px] font-mono text-slate-500">USD Ledger</span>
         </div>
         <AccountBalanceChart
           points={resolvedBalance}
@@ -425,30 +423,30 @@ export const FinancialOverviewCharts: React.FC<ChartsProps> = ({
         />
       </div>
 
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
+      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Monthly Financial Activity</h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h3 className="text-sm font-bold text-[#0F2544]">Monthly Financial Activity</h3>
+            <p className="text-xs text-slate-600">
               Confirmed inflows, interest distributions, and processed withdrawals
             </p>
           </div>
-          <span className="text-[11px] font-mono text-slate-400">6-Mo Window</span>
+          <span className="text-[11px] font-mono text-slate-500">6-Mo Window</span>
         </div>
         <MonthlyActivityChart data={resolvedMonthly} />
       </div>
 
-      <div className="lg:col-span-2 p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4">
+      <div className="lg:col-span-2 p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h3 className="text-sm font-bold text-[#0F2544]">
               Investment Performance &amp; Actual Interest History
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-slate-600">
               Verified yield credits posted to your ledger (actual realized earnings only)
             </p>
           </div>
-          <span className="text-[11px] font-mono px-2 py-1 rounded-md border border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+          <span className="text-[11px] font-mono px-2.5 py-1 rounded-md border border-[#E5DEC9] bg-[#FAF8F4] text-[#9A6B16]">
             Audited Ledger Feed
           </span>
         </div>

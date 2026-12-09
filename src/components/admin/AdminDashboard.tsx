@@ -30,8 +30,6 @@ import {
   X,
   FileText,
   Send,
-  CheckCircle2,
-  XCircle,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -642,23 +640,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     return matchesType && matchesQuery;
   });
 
+  const inputClass =
+    'px-3 py-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[#0F2544] placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:bg-white';
+
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-950 text-slate-100">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-slate-50 text-[#0F2544]">
       {/* Admin Top Header */}
-      <div className="border-b border-slate-800 bg-[#0B132B]">
+      <div className="border-b border-slate-200 bg-white">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3 min-w-0">
-            <div className="w-10 h-10 shrink-0 rounded-xl bg-amber-500 text-slate-950 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 shrink-0 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] text-[#9A6B16] flex items-center justify-center font-bold">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-bold text-white">Aethelgard Operations &amp; Compliance Console</h1>
-                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold">
+                <h1 className="text-lg font-bold text-[#0F2544]">Aethelgard Operations &amp; Compliance Console</h1>
+                <span className="font-mono text-[11px] px-2 py-0.5 rounded bg-[#FAF8F4] text-[#9A6B16] border border-[#E5DEC9] font-bold">
                   ADMIN CLEARANCE
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600">
                 Accounts, Deposits, Withdrawals, Transfers, Investment Plans, Credit Underwriting, Mining &amp; Ledger Governance
               </p>
             </div>
@@ -669,7 +670,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               type="button"
               onClick={() => setConfirmAccrualOpen(true)}
               disabled={isProcessing}
-              className="flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg transition-colors whitespace-nowrap shadow-md cursor-pointer"
+              className="flex-1 sm:flex-initial min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-lg transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Play className="w-3.5 h-3.5" />
               <span>Run Earnings Accrual Batch</span>
@@ -677,7 +678,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <button
               type="button"
               onClick={loadAdminData}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 border border-slate-700 transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center p-2 text-[#0F2544] hover:bg-slate-50 rounded-lg bg-white border border-slate-300 transition-colors cursor-pointer"
               title="Refresh admin data"
             >
               <RefreshCw className="w-4 h-4" />
@@ -686,7 +687,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         </div>
 
         {/* Admin Navigation Bar */}
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center gap-1.5 overflow-x-auto text-xs font-medium border-t border-slate-800 py-2">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 flex items-center gap-1.5 overflow-x-auto text-xs font-medium border-t border-slate-200 py-2 bg-[#FAF8F4]/50">
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -694,15 +695,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               onClick={() => setActiveTab(item.id)}
               className={`min-h-[40px] px-3 py-1.5 rounded-lg whitespace-nowrap transition-colors flex items-center gap-1.5 cursor-pointer ${
                 activeTab === item.id
-                  ? 'bg-amber-500 text-slate-950 font-bold'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800'
+                  ? 'bg-blue-700 text-white font-bold shadow-xs'
+                  : 'text-[#0F2544] hover:bg-white hover:shadow-xs'
               }`}
             >
               <span>{item.label}</span>
               {typeof item.count === 'number' && (
                 <span
                   className={`font-mono text-[10px] px-1.5 py-0.5 rounded ${
-                    activeTab === item.id ? 'bg-slate-950/20 text-slate-950' : 'bg-slate-800 text-slate-300'
+                    activeTab === item.id
+                      ? 'bg-white/20 text-white'
+                      : 'bg-white border border-slate-200 text-slate-600'
                   }`}
                 >
                   {item.count}
@@ -719,15 +722,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div
             className={`p-4 rounded-xl border text-xs flex items-center justify-between gap-2 ${
               statusMessage.type === 'error'
-                ? 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                ? 'bg-rose-50 border-rose-200 text-rose-700'
+                : 'bg-emerald-50 border-emerald-200 text-emerald-700'
             }`}
           >
             <span>{statusMessage.text}</span>
             <button
               type="button"
               onClick={() => setStatusMessage(null)}
-              className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              className="p-1 text-slate-500 hover:text-[#0F2544] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -738,30 +741,30 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         {activeTab === 'overview' && (
           <div className="space-y-8">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 font-mono tabular-nums">
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-1">
-                <span className="text-[11px] font-sans text-slate-400">Clients &amp; KYC</span>
-                <div className="text-2xl font-bold text-white">{overview?.totalRegisteredClients || 0}</div>
-                <div className="text-[10px] text-emerald-400">{overview?.verifiedClients || 0} KYC Verified</div>
+              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1 shadow-xs">
+                <span className="text-[11px] font-sans text-slate-600">Clients &amp; KYC</span>
+                <div className="text-2xl font-bold text-[#0F2544]">{overview?.totalRegisteredClients || 0}</div>
+                <div className="text-[10px] text-emerald-700">{overview?.verifiedClients || 0} KYC Verified</div>
               </div>
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-1">
-                <span className="text-[11px] font-sans text-slate-400">Confirmed Deposits</span>
-                <div className="text-2xl font-bold text-emerald-400">{fmtUSD(overview?.totalConfirmedDepositsUSD || 0)}</div>
-                <div className="text-[10px] text-amber-400">{overview?.pendingDepositsCount || 0} awaiting verification</div>
+              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1 shadow-xs">
+                <span className="text-[11px] font-sans text-slate-600">Confirmed Deposits</span>
+                <div className="text-2xl font-bold text-emerald-700">{fmtUSD(overview?.totalConfirmedDepositsUSD || 0)}</div>
+                <div className="text-[10px] text-[#9A6B16]">{overview?.pendingDepositsCount || 0} awaiting verification</div>
               </div>
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-1">
-                <span className="text-[11px] font-sans text-slate-400">Active Investments</span>
-                <div className="text-2xl font-bold text-white">{fmtUSD(overview?.totalInvestedCapitalUSD || 0)}</div>
-                <div className="text-[10px] text-slate-400">{overview?.activeInvestmentsCount || 0} active · {fmtUSD(overview?.totalRecordedEarningsUSD || 0)} earned</div>
+              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1 shadow-xs">
+                <span className="text-[11px] font-sans text-slate-600">Active Investments</span>
+                <div className="text-2xl font-bold text-[#0F2544]">{fmtUSD(overview?.totalInvestedCapitalUSD || 0)}</div>
+                <div className="text-[10px] text-slate-500">{overview?.activeInvestmentsCount || 0} active · {fmtUSD(overview?.totalRecordedEarningsUSD || 0)} earned</div>
               </div>
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-1">
-                <span className="text-[11px] font-sans text-slate-400">Loan Portfolio</span>
-                <div className="text-2xl font-bold text-amber-400">{fmtUSD(overview?.outstandingLoanPortfolioUSD || 0)}</div>
-                <div className="text-[10px] text-slate-400">{overview?.pendingLoansCount || 0} pending · {fmtUSD(overview?.totalLoanRepaymentsUSD || 0)} repaid</div>
+              <div className="p-4 rounded-xl border border-[#E5DEC9] bg-[#FAF8F4] space-y-1 shadow-xs">
+                <span className="text-[11px] font-sans text-slate-600">Loan Portfolio</span>
+                <div className="text-2xl font-bold text-[#9A6B16]">{fmtUSD(overview?.outstandingLoanPortfolioUSD || 0)}</div>
+                <div className="text-[10px] text-slate-600">{overview?.pendingLoansCount || 0} pending · {fmtUSD(overview?.totalLoanRepaymentsUSD || 0)} repaid</div>
               </div>
-              <div className="p-4 rounded-xl border border-slate-800 bg-slate-900 space-y-1">
-                <span className="text-[11px] font-sans text-slate-400">Transfers &amp; Mining</span>
-                <div className="text-2xl font-bold text-white">{fmtUSD(overview?.totalTransfersVolumeUSD || 0)}</div>
-                <div className="text-[10px] text-slate-400">
+              <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-1 shadow-xs">
+                <span className="text-[11px] font-sans text-slate-600">Transfers &amp; Mining</span>
+                <div className="text-2xl font-bold text-[#0F2544]">{fmtUSD(overview?.totalTransfersVolumeUSD || 0)}</div>
+                <div className="text-[10px] text-slate-500">
                   {overview?.totalTransfersCount || 0} transfers · {(overview?.totalMiningAethelCirculating || 0).toLocaleString()} AETHEL
                 </div>
               </div>
@@ -769,13 +772,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Pending Deposits Queue */}
-              <div className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-4">
+              <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-4 shadow-xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white">Pending Deposits Queue</h3>
+                  <h3 className="text-sm font-bold text-[#0F2544]">Pending Deposits Queue</h3>
                   <button
                     type="button"
                     onClick={() => setActiveTab('deposits')}
-                    className="text-xs text-amber-400 hover:underline cursor-pointer"
+                    className="text-xs text-blue-700 font-semibold hover:underline cursor-pointer"
                   >
                     Manage All
                   </button>
@@ -788,12 +791,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       .filter((d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED')
                       .slice(0, 4)
                       .map((d) => (
-                        <div key={d.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+                        <div key={d.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
                           <div>
-                            <div className="font-bold text-white font-mono">
+                            <div className="font-bold text-[#0F2544] font-mono">
                               {d.customerId} · {fmtUSD(d.intendedAmountUSD)}
                             </div>
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[11px] text-slate-600">
                               {d.method || 'CRYPTO'} ({d.currency}) · {d.status}
                             </div>
                           </div>
@@ -801,7 +804,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             <button
                               type="button"
                               onClick={() => handleApproveDeposit(d.id)}
-                              className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px] hover:bg-emerald-400 cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold text-[11px] hover:bg-emerald-700 cursor-pointer"
                             >
                               Approve
                             </button>
@@ -816,7 +819,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                 });
                                 setRejectReasonInput('Settlement proof or transaction hash unverified');
                               }}
-                              className="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] cursor-pointer"
+                              className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
                             >
                               Reject
                             </button>
@@ -828,13 +831,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
 
               {/* Pending Loans Queue */}
-              <div className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-4">
+              <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-4 shadow-xs">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-white">Credit &amp; Loan Applications</h3>
+                  <h3 className="text-sm font-bold text-[#0F2544]">Credit &amp; Loan Applications</h3>
                   <button
                     type="button"
                     onClick={() => setActiveTab('loans')}
-                    className="text-xs text-amber-400 hover:underline cursor-pointer"
+                    className="text-xs text-blue-700 font-semibold hover:underline cursor-pointer"
                   >
                     Open Loan Desk
                   </button>
@@ -847,12 +850,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       .filter((l) => ['PENDING', 'INFO_REQUESTED', 'APPROVED'].includes(l.status))
                       .slice(0, 4)
                       .map((l) => (
-                        <div key={l.id} className="p-3 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-3 text-xs">
+                        <div key={l.id} className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3 text-xs">
                           <div>
-                            <div className="font-bold text-white font-mono">
+                            <div className="font-bold text-[#0F2544] font-mono">
                               {l.referenceNumber} · {l.customerId} · {fmtUSD(l.principalAmountUSD)}
                             </div>
-                            <div className="text-[11px] text-slate-400">
+                            <div className="text-[11px] text-slate-600">
                               {l.offerName} ({l.durationMonths}m @ {l.monthlyInterestRatePercent}%/mo) · {l.status}
                             </div>
                           </div>
@@ -861,7 +864,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => handleLoanAction(l.id, 'approve')}
-                                className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white font-bold text-[11px] cursor-pointer"
                               >
                                 Approve
                               </button>
@@ -869,7 +872,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => handleLoanAction(l.id, 'disburse')}
-                                className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
                               >
                                 Disburse
                               </button>
@@ -889,28 +892,28 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold text-white">Client Accounts, KYC &amp; Statements</h2>
-                <p className="text-xs text-slate-400">
+                <h2 className="text-xl font-bold text-[#0F2544]">Client Accounts, KYC &amp; Statements</h2>
+                <p className="text-xs text-slate-600">
                   Inspect balances, update KYC status, suspend/reactivate accounts, or open full account statements.
                 </p>
               </div>
               <div className="relative sm:max-w-xs w-full">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" />
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                 <input
                   type="text"
                   placeholder="Search name, email, or CLT ID..."
                   value={clientSearch}
                   onChange={(e) => setClientSearch(e.target.value)}
-                  className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-slate-900 border border-slate-800 rounded-lg text-xs text-white placeholder-slate-500 focus:outline-none focus:border-amber-500"
+                  className="w-full min-h-[44px] pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-lg text-xs text-[#0F2544] placeholder-slate-400 focus:outline-none focus:border-blue-600"
                 />
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Client ID</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Total Bal</th>
@@ -922,7 +925,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {clients
                       .filter(
                         (c) =>
@@ -931,21 +934,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                           c.customerId.toLowerCase().includes(clientSearch.toLowerCase())
                       )
                       .map((c) => (
-                        <tr key={c.id} className="hover:bg-slate-800/40">
-                          <td className="p-3 font-bold text-white">{c.customerId}</td>
+                        <tr key={c.id} className="hover:bg-slate-50">
+                          <td className="p-3 font-bold text-[#0F2544]">{c.customerId}</td>
                           <td className="p-3 font-sans">
-                            <div className="text-white font-semibold">{c.fullName}</div>
-                            <div className="text-[11px] text-slate-400">{c.email}</div>
+                            <div className="text-[#0F2544] font-semibold">{c.fullName}</div>
+                            <div className="text-[11px] text-slate-500">{c.email}</div>
                           </td>
-                          <td className="p-3 text-white font-bold">{fmtUSD(c.financialOverview.totalBalanceUSD)}</td>
-                          <td className="p-3 text-emerald-400 font-bold">{fmtUSD(c.financialOverview.availableBalanceUSD)}</td>
-                          <td className="p-3 text-amber-400">{fmtUSD(c.financialOverview.activeInvestmentsUSD)}</td>
-                          <td className="p-3 text-rose-400">{fmtUSD(c.financialOverview.outstandingLoanBalanceUSD)}</td>
+                          <td className="p-3 text-[#0F2544] font-bold">{fmtUSD(c.financialOverview.totalBalanceUSD)}</td>
+                          <td className="p-3 text-emerald-700 font-bold">{fmtUSD(c.financialOverview.availableBalanceUSD)}</td>
+                          <td className="p-3 text-[#9A6B16]">{fmtUSD(c.financialOverview.activeInvestmentsUSD)}</td>
+                          <td className="p-3 text-rose-600">{fmtUSD(c.financialOverview.outstandingLoanBalanceUSD)}</td>
                           <td className="p-3">
                             <select
                               value={c.kycStatus}
                               onChange={(e) => handleUpdateKyc(c.customerId, e.target.value)}
-                              className="bg-slate-950 border border-slate-800 rounded px-2 py-1 text-[11px] text-white"
+                              className="bg-slate-50 border border-slate-200 rounded px-2 py-1 text-[11px] text-[#0F2544]"
                             >
                               <option value="UNVERIFIED">UNVERIFIED</option>
                               <option value="SUBMITTED">SUBMITTED</option>
@@ -955,10 +958,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                           </td>
                           <td className="p-3">
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                                 c.status === 'ACTIVE'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                  : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-rose-50 text-rose-700 border-rose-200'
                               }`}
                             >
                               {c.status}
@@ -969,14 +972,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => handleOpenStatement(c.customerId)}
-                                className="px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[11px] font-sans font-bold hover:bg-amber-500/25 cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-[#FAF8F4] text-[#9A6B16] border border-[#E5DEC9] text-[11px] font-sans font-bold hover:bg-amber-50 cursor-pointer"
                               >
                                 Statement
                               </button>
                               <button
                                 type="button"
                                 onClick={() => handleToggleClientStatus(c.customerId, c.status)}
-                                className="px-2.5 py-1 rounded bg-slate-800 text-slate-200 text-[11px] font-sans font-semibold hover:bg-slate-700 cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-white border border-slate-300 text-[#0F2544] text-[11px] font-sans font-semibold hover:bg-slate-50 cursor-pointer"
                               >
                                 {c.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
                               </button>
@@ -996,8 +999,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-xl font-bold text-white">Deposit Verification Queue</h2>
-                <p className="text-xs text-slate-400">
+                <h2 className="text-xl font-bold text-[#0F2544]">Deposit Verification Queue</h2>
+                <p className="text-xs text-slate-600">
                   Verify crypto transaction hashes or bank wire receipts before approving ledger credit.
                 </p>
               </div>
@@ -1009,8 +1012,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     onClick={() => setDepositFilter(f)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-mono cursor-pointer ${
                       depositFilter === f
-                        ? 'bg-amber-500 text-slate-950 font-bold'
-                        : 'bg-slate-900 text-slate-400 border border-slate-800'
+                        ? 'bg-blue-700 text-white font-bold'
+                        : 'bg-white text-[#0F2544] border border-slate-200'
                     }`}
                   >
                     {f}
@@ -1019,11 +1022,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Reference</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Rail &amp; Asset</th>
@@ -1033,7 +1036,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {deposits
                       .filter((d) => {
                         if (depositFilter === 'ALL') return true;
@@ -1042,29 +1045,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         return d.status !== 'CONFIRMED' && d.status !== 'REJECTED';
                       })
                       .map((d) => (
-                        <tr key={d.id} className="hover:bg-slate-800/40">
-                          <td className="p-3 text-white font-bold">{d.referenceNumber || d.id}</td>
-                          <td className="p-3 text-slate-300">
+                        <tr key={d.id} className="hover:bg-slate-50">
+                          <td className="p-3 text-[#0F2544] font-bold">{d.referenceNumber || d.id}</td>
+                          <td className="p-3 text-slate-700">
                             <div>{d.customerId}</div>
                             <div className="text-[10px] text-slate-500">{d.userEmail}</div>
                           </td>
-                          <td className="p-3 text-slate-300">
+                          <td className="p-3 text-slate-700">
                             <div>{d.method || 'CRYPTO'} · {d.currency}</div>
                             <div className="text-[10px] text-slate-500">{d.network}</div>
                           </td>
-                          <td className="p-3 text-white font-bold">{fmtUSD(d.intendedAmountUSD)}</td>
-                          <td className="p-3 text-amber-300 max-w-[190px] truncate">
+                          <td className="p-3 text-[#0F2544] font-bold">{fmtUSD(d.intendedAmountUSD)}</td>
+                          <td className="p-3 text-[#9A6B16] max-w-[190px] truncate">
                             <div>{d.txHash || 'Awaiting proof'}</div>
-                            {d.proofNote && <div className="text-[10px] text-slate-400 truncate">{d.proofNote}</div>}
+                            {d.proofNote && <div className="text-[10px] text-slate-500 truncate">{d.proofNote}</div>}
                           </td>
                           <td className="p-3">
                             <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase border ${
                                 d.status === 'CONFIRMED'
-                                  ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                   : d.status === 'REJECTED'
-                                  ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                                  : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                                  ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                  : 'bg-amber-50 text-amber-800 border-amber-200'
                               }`}
                             >
                               {d.status}
@@ -1077,7 +1080,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                   <button
                                     type="button"
                                     onClick={() => handleVerifyTxFormat(d)}
-                                    className="px-2 py-1 rounded bg-slate-800 text-slate-200 text-[11px] hover:bg-slate-700 cursor-pointer"
+                                    className="px-2 py-1 rounded bg-white border border-slate-300 text-[#0F2544] text-[11px] hover:bg-slate-50 cursor-pointer"
                                   >
                                     Verify Hash
                                   </button>
@@ -1085,7 +1088,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleApproveDeposit(d.id)}
-                                  className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px] hover:bg-emerald-400 cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold text-[11px] hover:bg-emerald-700 cursor-pointer"
                                 >
                                   Approve
                                 </button>
@@ -1100,7 +1103,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                     });
                                     setRejectReasonInput('Invalid transaction hash or unverified payment');
                                   }}
-                                  className="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
                                 >
                                   Reject
                                 </button>
@@ -1122,8 +1125,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         {activeTab === 'withdrawals' && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-xl font-bold text-white">Withdrawal Authorization Queue</h2>
-              <p className="text-xs text-slate-400">
+              <h2 className="text-xl font-bold text-[#0F2544]">Withdrawal Authorization Queue</h2>
+              <p className="text-xs text-slate-600">
                 Approve withdrawals, enter final settlement TX hash upon broadcast, or reject &amp; refund to client balance.
               </p>
             </div>
@@ -1131,29 +1134,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             {completeWithdrawalId && (
               <form
                 onSubmit={handleCompleteWithdrawal}
-                className="p-5 rounded-2xl border border-amber-500/30 bg-slate-900 space-y-3 max-w-lg"
+                className="p-5 rounded-2xl border border-[#E5DEC9] bg-white space-y-3 max-w-lg shadow-xs"
               >
-                <h3 className="text-sm font-bold text-white">Complete Withdrawal &amp; Record TX Reference</h3>
+                <h3 className="text-sm font-bold text-[#0F2544]">Complete Withdrawal &amp; Record TX Reference</h3>
                 <input
                   type="text"
                   required
                   value={actionTxHash}
                   onChange={(e) => setActionTxHash(e.target.value)}
                   placeholder="Enter blockchain TX hash or bank wire reference..."
-                  className="w-full min-h-[44px] px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-white"
+                  className={`w-full min-h-[44px] text-xs font-mono ${inputClass}`}
                 />
                 <div className="flex items-center gap-2">
                   <button
                     type="submit"
                     disabled={isProcessing}
-                    className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
                   >
                     Mark Completed
                   </button>
                   <button
                     type="button"
                     onClick={() => setCompleteWithdrawalId(null)}
-                    className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer"
+                    className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] text-xs cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1161,11 +1164,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </form>
             )}
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Reference</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Rail &amp; Destination</th>
@@ -1175,19 +1178,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {withdrawals.map((w) => (
-                      <tr key={w.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-white font-bold">{w.referenceNumber || w.id}</td>
-                        <td className="p-3 text-slate-300">{w.customerId}</td>
-                        <td className="p-3 text-slate-300 max-w-[200px] truncate">
+                      <tr key={w.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-[#0F2544] font-bold">{w.referenceNumber || w.id}</td>
+                        <td className="p-3 text-slate-700">{w.customerId}</td>
+                        <td className="p-3 text-slate-700 max-w-[200px] truncate">
                           <div>{w.currency} · {w.network}</div>
                           <div className="text-[10px] text-slate-500 truncate">{w.destinationAddress}</div>
                         </td>
-                        <td className="p-3 text-white">{fmtUSD(w.amountUSD)}</td>
-                        <td className="p-3 text-emerald-400 font-bold">{fmtUSD(w.netAmountUSD)}</td>
+                        <td className="p-3 text-[#0F2544]">{fmtUSD(w.amountUSD)}</td>
+                        <td className="p-3 text-emerald-700 font-bold">{fmtUSD(w.netAmountUSD)}</td>
                         <td className="p-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-amber-300">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FAF8F4] border border-[#E5DEC9] text-[#9A6B16]">
                             {w.status}
                           </span>
                         </td>
@@ -1197,7 +1200,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => handleApproveWithdrawal(w.id)}
-                                className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white font-bold text-[11px] cursor-pointer"
                               >
                                 Approve
                               </button>
@@ -1206,7 +1209,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => setCompleteWithdrawalId(w.id)}
-                                className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
                               >
                                 Complete TX
                               </button>
@@ -1223,7 +1226,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                   });
                                   setRejectReasonInput('Destination verification or compliance review incomplete');
                                 }}
-                                className="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
                               >
                                 Reject &amp; Refund
                               </button>
@@ -1243,14 +1246,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         {activeTab === 'transfers' && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-xl font-bold text-white">Internal Client-to-Client Transfers</h2>
-              <p className="text-xs text-slate-400">Audit all atomic peer transfers across platform accounts.</p>
+              <h2 className="text-xl font-bold text-[#0F2544]">Internal Client-to-Client Transfers</h2>
+              <p className="text-xs text-slate-600">Audit all atomic peer transfers across platform accounts.</p>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Reference</th>
                       <th className="p-3">Sender</th>
                       <th className="p-3">Recipient</th>
@@ -1259,15 +1262,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3">Date</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {transfers.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-white font-bold">{t.referenceNumber}</td>
-                        <td className="p-3 text-slate-300">{t.senderCustomerId} ({t.senderName})</td>
-                        <td className="p-3 text-amber-300">{t.recipientCustomerId} ({t.recipientName})</td>
-                        <td className="p-3 text-emerald-400 font-bold">{fmtUSD(t.amountUSD)}</td>
-                        <td className="p-3 font-sans text-slate-400">{t.note || '—'}</td>
-                        <td className="p-3 text-slate-400">{new Date(t.createdAt).toLocaleString()}</td>
+                      <tr key={t.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-[#0F2544] font-bold">{t.referenceNumber}</td>
+                        <td className="p-3 text-slate-700">{t.senderCustomerId} ({t.senderName})</td>
+                        <td className="p-3 text-[#9A6B16]">{t.recipientCustomerId} ({t.recipientName})</td>
+                        <td className="p-3 text-emerald-700 font-bold">{fmtUSD(t.amountUSD)}</td>
+                        <td className="p-3 font-sans text-slate-600">{t.note || '—'}</td>
+                        <td className="p-3 text-slate-500">{new Date(t.createdAt).toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1284,8 +1287,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Configurable Investment Plans</h2>
-                  <p className="text-xs text-slate-400">Create, edit, or suspend investment packages visible to clients.</p>
+                  <h2 className="text-xl font-bold text-[#0F2544]">Configurable Investment Plans</h2>
+                  <p className="text-xs text-slate-600">Create, edit, or suspend investment packages visible to clients.</p>
                 </div>
                 <button
                   type="button"
@@ -1304,7 +1307,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       status: 'ACTIVE',
                     })
                   }
-                  className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>New Investment Plan</span>
@@ -1312,8 +1315,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
 
               {editingPlan && (
-                <form onSubmit={handleSaveInvestmentPlan} className="p-6 rounded-2xl border border-amber-500/30 bg-slate-900 space-y-4">
-                  <h3 className="text-sm font-bold text-white">{editingPlan.id ? 'Edit Investment Plan' : 'Create Investment Plan'}</h3>
+                <form onSubmit={handleSaveInvestmentPlan} className="p-6 rounded-2xl border border-[#E5DEC9] bg-white space-y-4 shadow-xs">
+                  <h3 className="text-sm font-bold text-[#0F2544]">{editingPlan.id ? 'Edit Investment Plan' : 'Create Investment Plan'}</h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
                     <input
                       type="text"
@@ -1321,7 +1324,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Plan Name"
                       value={editingPlan.name}
                       onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                     <input
                       type="number"
@@ -1330,7 +1333,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Weekly Rate % (e.g. 2.0)"
                       value={editingPlan.weeklyRatePercent}
                       onChange={(e) => setEditingPlan({ ...editingPlan, weeklyRatePercent: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="text"
@@ -1338,7 +1341,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Durations in weeks (e.g. 12, 24)"
                       value={editingPlan.durationOptionsCsv}
                       onChange={(e) => setEditingPlan({ ...editingPlan, durationOptionsCsv: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="number"
@@ -1346,7 +1349,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Min USD"
                       value={editingPlan.minInvestmentUSD}
                       onChange={(e) => setEditingPlan({ ...editingPlan, minInvestmentUSD: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="number"
@@ -1354,12 +1357,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Max USD"
                       value={editingPlan.maxInvestmentUSD}
                       onChange={(e) => setEditingPlan({ ...editingPlan, maxInvestmentUSD: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <select
                       value={editingPlan.paymentFrequency}
                       onChange={(e) => setEditingPlan({ ...editingPlan, paymentFrequency: e.target.value as any })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     >
                       <option value="WEEKLY">WEEKLY</option>
                       <option value="MONTHLY">MONTHLY</option>
@@ -1372,17 +1375,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Description"
                       value={editingPlan.description}
                       onChange={(e) => setEditingPlan({ ...editingPlan, description: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                     <input
                       type="text"
                       placeholder="Risk Disclosure"
                       value={editingPlan.riskDisclosure}
                       onChange={(e) => setEditingPlan({ ...editingPlan, riskDisclosure: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center gap-4 text-xs">
+                  <div className="flex flex-wrap items-center gap-4 text-xs text-[#0F2544]">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1397,23 +1400,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         type="number"
                         value={editingPlan.earlyWithdrawalPenaltyPercent}
                         onChange={(e) => setEditingPlan({ ...editingPlan, earlyWithdrawalPenaltyPercent: e.target.value })}
-                        className="w-20 px-2 py-1 rounded bg-slate-950 border border-slate-800 text-white font-mono"
+                        className="w-20 px-2 py-1 rounded bg-slate-50 border border-slate-200 text-[#0F2544] font-mono"
                       />
                     </div>
                     <select
                       value={editingPlan.status}
                       onChange={(e) => setEditingPlan({ ...editingPlan, status: e.target.value as any })}
-                      className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-white"
+                      className="px-3 py-1.5 rounded bg-slate-50 border border-slate-200 text-[#0F2544]"
                     >
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="SUSPENDED">SUSPENDED</option>
                     </select>
                   </div>
                   <div className="flex gap-2">
-                    <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer">
+                    <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs cursor-pointer">
                       Save Plan
                     </button>
-                    <button type="button" onClick={() => setEditingPlan(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer">
+                    <button type="button" onClick={() => setEditingPlan(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] text-xs cursor-pointer">
                       Cancel
                     </button>
                   </div>
@@ -1422,26 +1425,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 {investmentPlans.map((plan) => (
-                  <div key={plan.id} className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-3">
+                  <div key={plan.id} className="p-5 rounded-2xl border border-slate-200 bg-white space-y-3 shadow-xs">
                     <div className="flex items-center justify-between gap-2">
-                      <h3 className="font-bold text-white text-sm">{plan.name}</h3>
+                      <h3 className="font-bold text-[#0F2544] text-sm">{plan.name}</h3>
                       <span
-                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
                           plan.status === 'ACTIVE'
-                            ? 'bg-emerald-500/15 text-emerald-400'
-                            : 'bg-rose-500/15 text-rose-400'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-rose-50 text-rose-700 border-rose-200'
                         }`}
                       >
                         {plan.status}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400">{plan.description}</p>
-                    <div className="font-mono text-xs text-slate-300 space-y-1">
+                    <p className="text-xs text-slate-600">{plan.description}</p>
+                    <div className="font-mono text-xs text-slate-700 space-y-1">
                       <div>Rate: {(plan.weeklyRate * 100).toFixed(2)}% / wk · {plan.paymentFrequency}</div>
                       <div>Range: {fmtUSD(plan.minInvestmentUSD)} – {fmtUSD(plan.maxInvestmentUSD)}</div>
                       <div>Terms: {plan.durationOptionsWeeks.join(', ')} wks</div>
                     </div>
-                    <div className="pt-2 border-t border-slate-800 flex items-center justify-between text-xs">
+                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
                       <button
                         type="button"
                         onClick={() =>
@@ -1460,14 +1463,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             status: plan.status,
                           })
                         }
-                        className="text-amber-400 hover:underline font-semibold cursor-pointer"
+                        className="text-blue-700 hover:underline font-semibold cursor-pointer"
                       >
                         Edit Plan
                       </button>
                       <button
                         type="button"
                         onClick={() => handleTogglePlanStatus(plan)}
-                        className="text-slate-300 hover:text-white cursor-pointer"
+                        className="text-slate-600 hover:text-[#0F2544] font-medium cursor-pointer"
                       >
                         {plan.status === 'ACTIVE' ? 'Suspend' : 'Activate'}
                       </button>
@@ -1480,21 +1483,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             {/* Client Investments Table */}
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-base font-bold text-white">Client Investment Positions ({investments.length})</h3>
+                <h3 className="text-base font-bold text-[#0F2544]">Client Investment Positions ({investments.length})</h3>
                 <button
                   type="button"
                   onClick={() => setConfirmAccrualOpen(true)}
-                  className="px-3.5 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5" />
                   <span>Execute Accrual Batch</span>
                 </button>
               </div>
-              <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+              <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs font-mono tabular-nums">
                     <thead>
-                      <tr className="border-b border-slate-800 text-slate-400">
+                      <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                         <th className="p-3">ID</th>
                         <th className="p-3">Client</th>
                         <th className="p-3">Plan</th>
@@ -1505,18 +1508,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         <th className="p-3">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-800">
+                    <tbody className="divide-y divide-slate-100">
                       {investments.map((inv) => (
-                        <tr key={inv.id} className="hover:bg-slate-800/40">
-                          <td className="p-3 text-white font-bold">{inv.id}</td>
-                          <td className="p-3 text-slate-300">{inv.customerId}</td>
-                          <td className="p-3 font-sans text-slate-200">{inv.planName || 'Core Term'}</td>
-                          <td className="p-3 text-white font-bold">{fmtUSD(inv.principalAmountUSD)}</td>
-                          <td className="p-3 text-amber-400">{(inv.weeklyRate * 100).toFixed(2)}%</td>
-                          <td className="p-3 text-emerald-400 font-bold">+{fmtUSD(inv.accumulatedEarningsUSD)}</td>
-                          <td className="p-3 text-slate-400">{new Date(inv.maturityDate).toLocaleDateString()}</td>
+                        <tr key={inv.id} className="hover:bg-slate-50">
+                          <td className="p-3 text-[#0F2544] font-bold">{inv.id}</td>
+                          <td className="p-3 text-slate-700">{inv.customerId}</td>
+                          <td className="p-3 font-sans text-[#0F2544]">{inv.planName || 'Core Term'}</td>
+                          <td className="p-3 text-[#0F2544] font-bold">{fmtUSD(inv.principalAmountUSD)}</td>
+                          <td className="p-3 text-[#9A6B16]">{(inv.weeklyRate * 100).toFixed(2)}%</td>
+                          <td className="p-3 text-emerald-700 font-bold">+{fmtUSD(inv.accumulatedEarningsUSD)}</td>
+                          <td className="p-3 text-slate-500">{new Date(inv.maturityDate).toLocaleDateString()}</td>
                           <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-emerald-400">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 border border-emerald-200 text-emerald-700">
                               {inv.status}
                             </span>
                           </td>
@@ -1536,8 +1539,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-xl font-bold text-white">Loan Offers &amp; Credit Underwriting</h2>
-                  <p className="text-xs text-slate-400">
+                  <h2 className="text-xl font-bold text-[#0F2544]">Loan Offers &amp; Credit Underwriting</h2>
+                  <p className="text-xs text-slate-600">
                     Configure loan products and approve, request info, reject, or disburse client applications.
                   </p>
                 </div>
@@ -1557,7 +1560,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       status: 'ACTIVE',
                     })
                   }
-                  className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>New Loan Offer</span>
@@ -1565,8 +1568,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
 
               {editingLoanOffer && (
-                <form onSubmit={handleSaveLoanOffer} className="p-6 rounded-2xl border border-amber-500/30 bg-slate-900 space-y-4 text-xs">
-                  <h3 className="text-sm font-bold text-white">{editingLoanOffer.id ? 'Edit Loan Offer' : 'Create Loan Offer'}</h3>
+                <form onSubmit={handleSaveLoanOffer} className="p-6 rounded-2xl border border-[#E5DEC9] bg-white space-y-4 text-xs shadow-xs">
+                  <h3 className="text-sm font-bold text-[#0F2544]">{editingLoanOffer.id ? 'Edit Loan Offer' : 'Create Loan Offer'}</h3>
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <input
                       type="text"
@@ -1574,7 +1577,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Offer Name"
                       value={editingLoanOffer.name}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, name: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                     <input
                       type="number"
@@ -1583,7 +1586,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Monthly Rate % (e.g. 1.5)"
                       value={editingLoanOffer.monthlyInterestRatePercent}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, monthlyInterestRatePercent: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="text"
@@ -1591,7 +1594,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Months options (e.g. 3, 6, 12)"
                       value={editingLoanOffer.durationOptionsCsv}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, durationOptionsCsv: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="number"
@@ -1599,7 +1602,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Min Loan USD"
                       value={editingLoanOffer.minLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, minLoanUSD: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <input
                       type="number"
@@ -1607,12 +1610,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Max Loan USD"
                       value={editingLoanOffer.maxLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, maxLoanUSD: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                      className={`${inputClass} font-mono`}
                     />
                     <select
                       value={editingLoanOffer.repaymentFrequency}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, repaymentFrequency: e.target.value as any })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     >
                       <option value="MONTHLY">MONTHLY</option>
                       <option value="BIWEEKLY">BIWEEKLY</option>
@@ -1624,17 +1627,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       placeholder="Description"
                       value={editingLoanOffer.description}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, description: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                     <input
                       type="text"
                       placeholder="Eligibility Note"
                       value={editingLoanOffer.eligibilityNote}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, eligibilityNote: e.target.value })}
-                      className="px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                      className={inputClass}
                     />
                   </div>
-                  <div className="flex flex-wrap items-center gap-4">
+                  <div className="flex flex-wrap items-center gap-4 text-[#0F2544]">
                     <label className="flex items-center gap-2 cursor-pointer">
                       <input
                         type="checkbox"
@@ -1646,17 +1649,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     <select
                       value={editingLoanOffer.status}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, status: e.target.value as any })}
-                      className="px-3 py-1.5 rounded bg-slate-950 border border-slate-800 text-white"
+                      className="px-3 py-1.5 rounded bg-slate-50 border border-slate-200 text-[#0F2544]"
                     >
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="SUSPENDED">SUSPENDED</option>
                     </select>
                   </div>
                   <div className="flex gap-2">
-                    <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer">
+                    <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer">
                       Save Loan Offer
                     </button>
-                    <button type="button" onClick={() => setEditingLoanOffer(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">
+                    <button type="button" onClick={() => setEditingLoanOffer(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] cursor-pointer">
                       Cancel
                     </button>
                   </div>
@@ -1665,13 +1668,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {loanOffers.map((o) => (
-                  <div key={o.id} className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-2">
+                  <div key={o.id} className="p-5 rounded-2xl border border-slate-200 bg-white space-y-2 shadow-xs">
                     <div className="flex items-center justify-between">
-                      <h3 className="font-bold text-white text-sm">{o.name}</h3>
-                      <span className="text-[11px] font-mono text-amber-400">{o.monthlyInterestRatePercent}% / mo</span>
+                      <h3 className="font-bold text-[#0F2544] text-sm">{o.name}</h3>
+                      <span className="text-[11px] font-mono text-[#9A6B16] font-bold">{o.monthlyInterestRatePercent}% / mo</span>
                     </div>
-                    <p className="text-xs text-slate-400">{o.description}</p>
-                    <div className="text-xs font-mono text-slate-300">
+                    <p className="text-xs text-slate-600">{o.description}</p>
+                    <div className="text-xs font-mono text-slate-700">
                       {fmtUSD(o.minLoanUSD)} – {fmtUSD(o.maxLoanUSD)} · {o.durationOptionsMonths.join('/')}m · {o.status}
                     </div>
                     <button
@@ -1691,7 +1694,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                           status: o.status,
                         })
                       }
-                      className="text-xs text-amber-400 hover:underline font-semibold cursor-pointer"
+                      className="text-xs text-blue-700 hover:underline font-semibold cursor-pointer"
                     >
                       Edit Offer
                     </button>
@@ -1701,15 +1704,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             </div>
 
             {/* Applications Table */}
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
-              <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">Loan Applications ({loans.length})</h3>
-                <span className="text-xs font-mono text-slate-400">{repayments.length} repayments logged</span>
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+              <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-[#0F2544]">Loan Applications ({loans.length})</h3>
+                <span className="text-xs font-mono text-slate-500">{repayments.length} repayments logged</span>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Ref</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Offer &amp; Term</th>
@@ -1720,25 +1723,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {loans.map((l) => (
-                      <tr key={l.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-white font-bold">{l.referenceNumber}</td>
-                        <td className="p-3 text-slate-300">{l.customerId}</td>
-                        <td className="p-3 font-sans text-slate-200">
+                      <tr key={l.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-[#0F2544] font-bold">{l.referenceNumber}</td>
+                        <td className="p-3 text-slate-700">{l.customerId}</td>
+                        <td className="p-3 font-sans text-[#0F2544]">
                           <div>{l.offerName}</div>
-                          <div className="text-[11px] text-slate-400">{l.durationMonths}m @ {l.monthlyInterestRatePercent}%/mo</div>
+                          <div className="text-[11px] text-slate-500">{l.durationMonths}m @ {l.monthlyInterestRatePercent}%/mo</div>
                         </td>
-                        <td className="p-3 text-white font-bold">{fmtUSD(l.principalAmountUSD)}</td>
-                        <td className="p-3 text-amber-400">{fmtUSD(l.outstandingBalanceUSD)}</td>
-                        <td className="p-3 font-sans text-slate-300 max-w-[200px]">
+                        <td className="p-3 text-[#0F2544] font-bold">{fmtUSD(l.principalAmountUSD)}</td>
+                        <td className="p-3 text-[#9A6B16] font-bold">{fmtUSD(l.outstandingBalanceUSD)}</td>
+                        <td className="p-3 font-sans text-slate-700 max-w-[200px]">
                           <div className="truncate">{l.purpose}</div>
                           {l.clientInfoResponse && (
-                            <div className="text-[11px] text-emerald-400 truncate">Reply: {l.clientInfoResponse}</div>
+                            <div className="text-[11px] text-emerald-700 truncate">Reply: {l.clientInfoResponse}</div>
                           )}
                         </td>
                         <td className="p-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-800 text-amber-300">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FAF8F4] border border-[#E5DEC9] text-[#9A6B16]">
                             {l.status}
                           </span>
                         </td>
@@ -1749,7 +1752,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                 <button
                                   type="button"
                                   onClick={() => handleLoanAction(l.id, 'approve')}
-                                  className="px-2.5 py-1 rounded bg-emerald-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
                                 >
                                   Approve
                                 </button>
@@ -1759,7 +1762,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                     setLoanInfoModal({ id: l.id, refNo: l.referenceNumber });
                                     setLoanInfoQuestion('Please provide additional income or collateral details.');
                                   }}
-                                  className="px-2.5 py-1 rounded bg-slate-800 text-slate-200 text-[11px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-white border border-slate-300 text-[#0F2544] text-[11px] cursor-pointer"
                                 >
                                   Req Info
                                 </button>
@@ -1774,7 +1777,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                     });
                                     setRejectReasonInput('Credit eligibility criteria not satisfied at this time');
                                   }}
-                                  className="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[11px] cursor-pointer"
+                                  className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
                                 >
                                   Reject
                                 </button>
@@ -1784,7 +1787,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               <button
                                 type="button"
                                 onClick={() => handleLoanAction(l.id, 'disburse')}
-                                className="px-2.5 py-1 rounded bg-amber-500 text-slate-950 font-bold text-[11px] cursor-pointer"
+                                className="px-2.5 py-1 rounded bg-blue-700 hover:bg-blue-800 text-white font-bold text-[11px] cursor-pointer"
                               >
                                 Disburse Funds
                               </button>
@@ -1805,8 +1808,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-white">Mining Validator Packages &amp; Logs</h2>
-                <p className="text-xs text-slate-400">Configure validator packages and monitor 24-hour mining logs.</p>
+                <h2 className="text-xl font-bold text-[#0F2544]">Mining Validator Packages &amp; Logs</h2>
+                <p className="text-xs text-slate-600">Configure validator packages and monitor 24-hour mining logs.</p>
               </div>
               <button
                 type="button"
@@ -1822,7 +1825,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     status: 'ACTIVE',
                   })
                 }
-                className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>Add Mining Package</span>
@@ -1830,7 +1833,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             </div>
 
             {editingMiningPkg && (
-              <form onSubmit={handleSaveMiningPackage} className="p-6 rounded-2xl border border-amber-500/30 bg-slate-900 space-y-4 text-xs">
+              <form onSubmit={handleSaveMiningPackage} className="p-6 rounded-2xl border border-[#E5DEC9] bg-white space-y-4 text-xs shadow-xs">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                   <input
                     type="text"
@@ -1838,7 +1841,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     placeholder="Package Name"
                     value={editingMiningPkg.name || ''}
                     onChange={(e) => setEditingMiningPkg({ ...editingMiningPkg, name: e.target.value })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                    className={inputClass}
                   />
                   <input
                     type="number"
@@ -1847,7 +1850,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     placeholder="Hashrate TH/s"
                     value={editingMiningPkg.hashRateTH ?? 1.45}
                     onChange={(e) => setEditingMiningPkg({ ...editingMiningPkg, hashRateTH: parseFloat(e.target.value) })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                    className={`${inputClass} font-mono`}
                   />
                   <input
                     type="number"
@@ -1856,7 +1859,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     placeholder="Multiplier (e.g. 1.5)"
                     value={editingMiningPkg.multiplier ?? 1}
                     onChange={(e) => setEditingMiningPkg({ ...editingMiningPkg, multiplier: parseFloat(e.target.value) })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                    className={`${inputClass} font-mono`}
                   />
                   <input
                     type="number"
@@ -1865,7 +1868,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     placeholder="Daily Cap USDT"
                     value={editingMiningPkg.dailyCapUSDT ?? 5}
                     onChange={(e) => setEditingMiningPkg({ ...editingMiningPkg, dailyCapUSDT: parseFloat(e.target.value) })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                    className={`${inputClass} font-mono`}
                   />
                 </div>
                 <input
@@ -1873,13 +1876,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   placeholder="Description"
                   value={editingMiningPkg.description || ''}
                   onChange={(e) => setEditingMiningPkg({ ...editingMiningPkg, description: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  className={`w-full ${inputClass}`}
                 />
                 <div className="flex gap-2">
-                  <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer">
+                  <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer">
                     Save Package
                   </button>
-                  <button type="button" onClick={() => setEditingMiningPkg(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">
+                  <button type="button" onClick={() => setEditingMiningPkg(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] cursor-pointer">
                     Cancel
                   </button>
                 </div>
@@ -1888,19 +1891,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {miningPackages.map((p) => (
-                <div key={p.id} className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-2">
+                <div key={p.id} className="p-5 rounded-2xl border border-slate-200 bg-white space-y-2 shadow-xs">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-white text-sm">{p.name}</h3>
-                    <span className="text-xs font-mono text-amber-400">{p.multiplier}x</span>
+                    <h3 className="font-bold text-[#0F2544] text-sm">{p.name}</h3>
+                    <span className="text-xs font-mono font-bold text-[#9A6B16]">{p.multiplier}x</span>
                   </div>
-                  <p className="text-xs text-slate-400">{p.description}</p>
-                  <div className="text-xs font-mono text-slate-300">
+                  <p className="text-xs text-slate-600">{p.description}</p>
+                  <div className="text-xs font-mono text-slate-700">
                     {p.hashRateTH} TH/s · Cap ${p.dailyCapUSDT} USDT · {p.status}
                   </div>
                   <button
                     type="button"
                     onClick={() => setEditingMiningPkg(p)}
-                    className="text-xs text-amber-400 hover:underline font-semibold cursor-pointer"
+                    className="text-xs text-blue-700 hover:underline font-semibold cursor-pointer"
                   >
                     Edit Package
                   </button>
@@ -1908,14 +1911,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               ))}
             </div>
 
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
-              <div className="p-4 border-b border-slate-800 text-sm font-bold text-white">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
+              <div className="p-4 border-b border-slate-200 text-sm font-bold text-[#0F2544]">
                 Client Mining Activity Logs ({miningLogs.length})
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Time</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Package</th>
@@ -1924,15 +1927,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">USDT Value</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {miningLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-slate-400">{new Date(log.completedAt).toLocaleString()}</td>
-                        <td className="p-3 text-white font-bold">{log.customerId}</td>
-                        <td className="p-3 font-sans text-slate-300">{log.packageName}</td>
-                        <td className="p-3 text-slate-300">{log.hashRateTH} TH/s</td>
-                        <td className="p-3 text-amber-400 font-bold">+{log.aethelEarned.toFixed(4)}</td>
-                        <td className="p-3 text-right text-emerald-400">+${log.usdtEquivalent.toFixed(2)}</td>
+                      <tr key={log.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-slate-500">{new Date(log.completedAt).toLocaleString()}</td>
+                        <td className="p-3 text-[#0F2544] font-bold">{log.customerId}</td>
+                        <td className="p-3 font-sans text-[#0F2544]">{log.packageName}</td>
+                        <td className="p-3 text-slate-700">{log.hashRateTH} TH/s</td>
+                        <td className="p-3 text-[#9A6B16] font-bold">+{log.aethelEarned.toFixed(4)}</td>
+                        <td className="p-3 text-right text-emerald-700 font-bold">+${log.usdtEquivalent.toFixed(2)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -1947,8 +1950,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-white">Platform Double-Entry Ledger ({filteredLedger.length})</h2>
-                <p className="text-xs text-slate-400">Real-time record of all account credits and debits.</p>
+                <h2 className="text-xl font-bold text-[#0F2544]">Platform Double-Entry Ledger ({filteredLedger.length})</h2>
+                <p className="text-xs text-slate-600">Real-time record of all account credits and debits.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -1956,12 +1959,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   placeholder="Search client or ref..."
                   value={ledgerSearch}
                   onChange={(e) => setLedgerSearch(e.target.value)}
-                  className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs text-[#0F2544]"
                 />
                 <select
                   value={ledgerTypeFilter}
                   onChange={(e) => setLedgerTypeFilter(e.target.value)}
-                  className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-800 text-xs text-white"
+                  className="px-3 py-2 rounded-lg bg-white border border-slate-200 text-xs text-[#0F2544]"
                 >
                   <option value="ALL">All Types</option>
                   <option value="DEPOSIT_CONFIRMED">DEPOSIT_CONFIRMED</option>
@@ -1975,11 +1978,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                 </select>
               </div>
             </div>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Date</th>
                       <th className="p-3">Client</th>
                       <th className="p-3">Type</th>
@@ -1988,17 +1991,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3 text-right">Bal After</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {filteredLedger.slice(0, 120).map((entry) => (
-                      <tr key={entry.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-slate-400">{new Date(entry.timestamp).toLocaleString()}</td>
-                        <td className="p-3 text-white font-bold">{entry.customerId}</td>
-                        <td className="p-3 text-amber-300">{entry.type}</td>
-                        <td className="p-3 font-sans text-slate-300">{entry.description}</td>
-                        <td className={`p-3 font-bold ${entry.amountUSD >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      <tr key={entry.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-slate-500">{new Date(entry.timestamp).toLocaleString()}</td>
+                        <td className="p-3 text-[#0F2544] font-bold">{entry.customerId}</td>
+                        <td className="p-3 text-[#9A6B16]">{entry.type}</td>
+                        <td className="p-3 font-sans text-slate-700">{entry.description}</td>
+                        <td className={`p-3 font-bold ${entry.amountUSD >= 0 ? 'text-emerald-700' : 'text-rose-600'}`}>
                           {entry.amountUSD >= 0 ? '+' : '-'}{fmtUSD(Math.abs(entry.amountUSD))}
                         </td>
-                        <td className="p-3 text-right text-slate-200">{fmtUSD(entry.balanceAfterUSD)}</td>
+                        <td className="p-3 text-right text-[#0F2544]">{fmtUSD(entry.balanceAfterUSD)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2010,17 +2013,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
         {/* 10. NOTIFICATIONS TAB */}
         {activeTab === 'notifications' && (
-          <form onSubmit={handleSendNotification} className="max-w-2xl p-6 rounded-2xl border border-slate-800 bg-slate-900 space-y-4 text-xs">
-            <h2 className="text-xl font-bold text-white">Client Notifications &amp; Broadcasts</h2>
-            <p className="text-slate-400">Send security, loan, treasury, or system alerts to a specific client or all accounts.</p>
+          <form onSubmit={handleSendNotification} className="max-w-2xl p-6 rounded-2xl border border-slate-200 bg-white space-y-4 text-xs shadow-xs">
+            <h2 className="text-xl font-bold text-[#0F2544]">Client Notifications &amp; Broadcasts</h2>
+            <p className="text-slate-600">Send security, loan, treasury, or system alerts to a specific client or all accounts.</p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-300 mb-1">Recipient</label>
+                <label className="block font-semibold text-slate-700 mb-1">Recipient</label>
                 <select
                   value={notifTarget}
                   onChange={(e) => setNotifTarget(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  className={`w-full ${inputClass}`}
                 >
                   <option value="ALL">All Registered Clients</option>
                   {clients.map((c) => (
@@ -2031,11 +2034,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Alert Category</label>
+                <label className="block font-semibold text-slate-700 mb-1">Alert Category</label>
                 <select
                   value={notifType}
                   onChange={(e) => setNotifType(e.target.value as any)}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                  className={`w-full ${inputClass}`}
                 >
                   <option value="SYSTEM">SYSTEM</option>
                   <option value="SECURITY">SECURITY</option>
@@ -2047,33 +2050,33 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">Title</label>
+              <label className="block font-semibold text-slate-700 mb-1">Title</label>
               <input
                 type="text"
                 required
                 value={notifTitle}
                 onChange={(e) => setNotifTitle(e.target.value)}
                 placeholder="e.g. Scheduled Treasury Settlement Notice"
-                className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                className={`w-full ${inputClass}`}
               />
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">Message Body</label>
+              <label className="block font-semibold text-slate-700 mb-1">Message Body</label>
               <textarea
                 rows={4}
                 required
                 value={notifBody}
                 onChange={(e) => setNotifBody(e.target.value)}
                 placeholder="Write clear client notification details..."
-                className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                className={`w-full ${inputClass}`}
               />
             </div>
 
             <button
               type="submit"
               disabled={isProcessing}
-              className="px-5 py-2.5 rounded-lg bg-amber-500 text-slate-950 font-bold flex items-center gap-2 cursor-pointer"
+              className="px-5 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold flex items-center gap-2 cursor-pointer"
             >
               <Send className="w-4 h-4" />
               <span>Dispatch Notification</span>
@@ -2086,8 +2089,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <div className="space-y-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-xl font-bold text-white">Custody Wallet Addresses</h2>
-                <p className="text-xs text-slate-400">Manage official BTC, ETH, and USDT client deposit channels.</p>
+                <h2 className="text-xl font-bold text-[#0F2544]">Custody Wallet Addresses</h2>
+                <p className="text-xs text-slate-600">Manage official BTC, ETH, and USDT client deposit channels.</p>
               </div>
               <button
                 type="button"
@@ -2102,7 +2105,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     requiredConfirmations: 12,
                   })
                 }
-                className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Add Wallet</span>
@@ -2110,13 +2113,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             </div>
 
             {editingWallet && (
-              <form onSubmit={handleSaveWallet} className="p-6 rounded-2xl border border-amber-500/30 bg-slate-900 space-y-4 max-w-xl text-xs">
-                <h3 className="text-sm font-bold text-white">{editingWallet.id ? 'Edit Wallet' : 'New Custody Wallet'}</h3>
+              <form onSubmit={handleSaveWallet} className="p-6 rounded-2xl border border-[#E5DEC9] bg-white space-y-4 max-w-xl text-xs shadow-xs">
+                <h3 className="text-sm font-bold text-[#0F2544]">{editingWallet.id ? 'Edit Wallet' : 'New Custody Wallet'}</h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
                     value={editingWallet.currency}
                     onChange={(e) => setEditingWallet({ ...editingWallet, currency: e.target.value as any })}
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                    className={inputClass}
                   >
                     <option value="USDT">USDT</option>
                     <option value="BTC">BTC</option>
@@ -2128,7 +2131,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     value={editingWallet.network || ''}
                     onChange={(e) => setEditingWallet({ ...editingWallet, network: e.target.value })}
                     placeholder="Network"
-                    className="px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                    className={inputClass}
                   />
                 </div>
                 <input
@@ -2137,13 +2140,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   value={editingWallet.address || ''}
                   onChange={(e) => setEditingWallet({ ...editingWallet, address: e.target.value })}
                   placeholder="Wallet Address"
-                  className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
                 <div className="flex gap-2">
-                  <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer">
+                  <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer">
                     Save Wallet
                   </button>
-                  <button type="button" onClick={() => setEditingWallet(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 cursor-pointer">
+                  <button type="button" onClick={() => setEditingWallet(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] cursor-pointer">
                     Cancel
                   </button>
                 </div>
@@ -2152,19 +2155,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {wallets.map((w) => (
-                <div key={w.id} className="p-6 rounded-2xl border border-slate-800 bg-slate-900 space-y-3">
+                <div key={w.id} className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3 shadow-xs">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-white">{w.currency} · {w.network}</span>
-                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${w.isActive ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
+                    <span className="font-bold text-[#0F2544]">{w.currency} · {w.network}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                        w.isActive ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'
+                      }`}
+                    >
                       {w.isActive ? 'ACTIVE' : 'DISABLED'}
                     </span>
                   </div>
-                  <div className="p-3 bg-slate-950 rounded-lg border border-slate-800 font-mono text-xs text-amber-300 break-all">
+                  <div className="p-3 bg-[#FAF8F4] rounded-lg border border-[#E5DEC9] font-mono text-xs text-[#0F2544] break-all">
                     {w.address}
                   </div>
-                  <div className="flex justify-between items-center text-xs text-slate-400 font-mono">
+                  <div className="flex justify-between items-center text-xs text-slate-600 font-mono">
                     <span>Min ${w.minDepositUSD} · {w.requiredConfirmations} confs</span>
-                    <button type="button" onClick={() => setEditingWallet(w)} className="text-amber-400 hover:underline font-sans font-semibold cursor-pointer">
+                    <button type="button" onClick={() => setEditingWallet(w)} className="text-blue-700 hover:underline font-sans font-semibold cursor-pointer">
                       Edit
                     </button>
                   </div>
@@ -2176,79 +2183,79 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
         {/* 12. SETTINGS & RATES TAB */}
         {activeTab === 'settings' && (
-          <form onSubmit={handleSaveSettings} className="max-w-3xl p-6 sm:p-8 rounded-2xl border border-slate-800 bg-slate-900 space-y-5 text-xs">
-            <h2 className="text-xl font-bold text-white">Platform Rates, Limits &amp; Disclosures</h2>
+          <form onSubmit={handleSaveSettings} className="max-w-3xl p-6 sm:p-8 rounded-2xl border border-slate-200 bg-white space-y-5 text-xs shadow-xs">
+            <h2 className="text-xl font-bold text-[#0F2544]">Platform Rates, Limits &amp; Disclosures</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-slate-300 mb-1">Default Weekly Rate (decimal, e.g. 0.02)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Default Weekly Rate (decimal, e.g. 0.02)</label>
                 <input
                   type="number"
                   step="0.0025"
                   value={settingsForm.weeklyReturnRate}
                   onChange={(e) => setSettingsForm({ ...settingsForm, weeklyReturnRate: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Default Loan Monthly Rate (%)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Default Loan Monthly Rate (%)</label>
                 <input
                   type="number"
                   step="0.05"
                   value={settingsForm.defaultLoanMonthlyRatePercent}
                   onChange={(e) => setSettingsForm({ ...settingsForm, defaultLoanMonthlyRatePercent: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Minimum Deposit (USD)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Minimum Deposit (USD)</label>
                 <input
                   type="number"
                   value={settingsForm.minDepositUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, minDepositUSD: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Minimum Withdrawal (USD)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Minimum Withdrawal (USD)</label>
                 <input
                   type="number"
                   value={settingsForm.minWithdrawalUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, minWithdrawalUSD: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Withdrawal Fee Rate (decimal, e.g. 0.01)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Withdrawal Fee Rate (decimal, e.g. 0.01)</label>
                 <input
                   type="number"
                   step="0.005"
                   value={settingsForm.withdrawalFeePercentage}
                   onChange={(e) => setSettingsForm({ ...settingsForm, withdrawalFeePercentage: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
               <div>
-                <label className="block text-slate-300 mb-1">Internal Transfer Daily Limit (USD)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Internal Transfer Daily Limit (USD)</label>
                 <input
                   type="number"
                   value={settingsForm.internalTransferDailyLimitUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, internalTransferDailyLimitUSD: e.target.value })}
-                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white font-mono"
+                  className={`w-full ${inputClass} font-mono`}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-slate-300 mb-1">Regulatory Banking Disclosure Notice</label>
+              <label className="block font-semibold text-slate-700 mb-1">Regulatory Banking Disclosure Notice</label>
               <textarea
                 rows={3}
                 value={settingsForm.bankingNotice}
                 onChange={(e) => setSettingsForm({ ...settingsForm, bankingNotice: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-800 text-white"
+                className={`w-full ${inputClass}`}
               />
             </div>
 
-            <div className="flex flex-wrap gap-6">
+            <div className="flex flex-wrap gap-6 text-[#0F2544]">
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
@@ -2270,7 +2277,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <button
               type="submit"
               disabled={isProcessing}
-              className="px-6 py-2.5 rounded-lg bg-amber-500 text-slate-950 font-bold cursor-pointer"
+              className="px-6 py-2.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer"
             >
               Save Platform Configuration
             </button>
@@ -2281,8 +2288,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         {activeTab === 'reports' && (
           <div className="space-y-6">
             <div>
-              <h2 className="text-xl font-bold text-white">Compliance Reports &amp; CSV Exports</h2>
-              <p className="text-xs text-slate-400">Export reconcilable ledger datasets for accounting and audit.</p>
+              <h2 className="text-xl font-bold text-[#0F2544]">Compliance Reports &amp; CSV Exports</h2>
+              <p className="text-xs text-slate-600">Export reconcilable ledger datasets for accounting and audit.</p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {(
@@ -2295,15 +2302,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   { key: 'ledger', title: 'Full Double-Entry Ledger', count: ledger.length },
                 ] as const
               ).map((r) => (
-                <div key={r.key} className="p-5 rounded-2xl border border-slate-800 bg-slate-900 space-y-3">
+                <div key={r.key} className="p-5 rounded-2xl border border-slate-200 bg-white space-y-3 shadow-xs">
                   <div className="flex items-center justify-between">
-                    <h3 className="font-bold text-white text-sm">{r.title}</h3>
-                    <span className="font-mono text-xs text-amber-400">{r.count} rows</span>
+                    <h3 className="font-bold text-[#0F2544] text-sm">{r.title}</h3>
+                    <span className="font-mono text-xs text-[#9A6B16] font-semibold">{r.count} rows</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => exportReportCsv(r.key)}
-                    className="w-full min-h-[40px] py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full min-h-[40px] py-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-[#0F2544] text-xs font-mono font-semibold flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
                     <span>Export CSV</span>
@@ -2317,12 +2324,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         {/* 14. AUDIT TRAIL TAB */}
         {activeTab === 'audit' && (
           <div className="space-y-4">
-            <h2 className="text-xl font-bold text-white">Platform Audit Trail</h2>
-            <div className="rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden">
+            <h2 className="text-xl font-bold text-[#0F2544]">Platform Audit Trail</h2>
+            <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs font-mono tabular-nums">
                   <thead>
-                    <tr className="border-b border-slate-800 text-slate-400">
+                    <tr className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                       <th className="p-3">Timestamp</th>
                       <th className="p-3">Actor</th>
                       <th className="p-3">Action</th>
@@ -2330,14 +2337,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <th className="p-3">Details</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800">
+                  <tbody className="divide-y divide-slate-100">
                     {auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-800/40">
-                        <td className="p-3 text-slate-400">{new Date(log.timestamp).toLocaleString()}</td>
-                        <td className="p-3 text-slate-200">{log.actorEmail}</td>
-                        <td className="p-3 text-emerald-400 font-bold">{log.action}</td>
-                        <td className="p-3 text-slate-300">{log.targetType}: {log.targetId}</td>
-                        <td className="p-3 font-sans text-slate-300">{log.details}</td>
+                      <tr key={log.id} className="hover:bg-slate-50">
+                        <td className="p-3 text-slate-500">{new Date(log.timestamp).toLocaleString()}</td>
+                        <td className="p-3 text-[#0F2544]">{log.actorEmail}</td>
+                        <td className="p-3 text-emerald-700 font-bold">{log.action}</td>
+                        <td className="p-3 text-slate-700">{log.targetType}: {log.targetId}</td>
+                        <td className="p-3 font-sans text-slate-700">{log.details}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -2350,32 +2357,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
       {/* INLINE MODAL: Reject Deposit / Withdrawal / Loan */}
       {rejectModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-500/30 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleConfirmReject}
-            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Reject {rejectModal.label}</h3>
-              <button type="button" onClick={() => setRejectModal(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <h3 className="text-base font-bold text-[#0F2544]">Reject {rejectModal.label}</h3>
+              <button type="button" onClick={() => setRejectModal(null)} className="text-slate-500 hover:text-[#0F2544] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block text-xs text-slate-300 mb-1">Reason for client notification</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason for client notification</label>
               <textarea
                 rows={3}
                 required
                 value={rejectReasonInput}
                 onChange={(e) => setRejectReasonInput(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+                className={`w-full text-xs ${inputClass}`}
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setRejectModal(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer">
+              <button type="button" onClick={() => setRejectModal(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] text-xs cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-rose-500 text-white font-bold text-xs cursor-pointer">
+              <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs cursor-pointer">
                 Confirm Reject
               </button>
             </div>
@@ -2385,32 +2392,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
       {/* INLINE MODAL: Request Additional Info on Loan */}
       {loanInfoModal && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-500/30 backdrop-blur-xs flex items-center justify-center p-4">
           <form
             onSubmit={handleSubmitLoanInfoRequest}
-            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl"
+            className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl"
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Request Info · {loanInfoModal.refNo}</h3>
-              <button type="button" onClick={() => setLoanInfoModal(null)} className="text-slate-400 hover:text-white cursor-pointer">
+              <h3 className="text-base font-bold text-[#0F2544]">Request Info · {loanInfoModal.refNo}</h3>
+              <button type="button" onClick={() => setLoanInfoModal(null)} className="text-slate-500 hover:text-[#0F2544] cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div>
-              <label className="block text-xs text-slate-300 mb-1">Underwriting Question / Document Request</label>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Underwriting Question / Document Request</label>
               <textarea
                 rows={3}
                 required
                 value={loanInfoQuestion}
                 onChange={(e) => setLoanInfoQuestion(e.target.value)}
-                className="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-800 text-xs text-white"
+                className={`w-full text-xs ${inputClass}`}
               />
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => setLoanInfoModal(null)} className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer">
+              <button type="button" onClick={() => setLoanInfoModal(null)} className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] text-xs cursor-pointer">
                 Cancel
               </button>
-              <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer">
+              <button type="submit" disabled={isProcessing} className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs cursor-pointer">
                 Send Request
               </button>
             </div>
@@ -2420,24 +2427,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
       {/* INLINE MODAL: Confirm Earnings Accrual Batch */}
       {confirmAccrualOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-4 shadow-2xl">
-            <h3 className="text-base font-bold text-white">Execute Earnings Accrual Batch?</h3>
-            <p className="text-xs text-slate-300 leading-relaxed">
+        <div className="fixed inset-0 z-50 bg-slate-500/30 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+            <h3 className="text-base font-bold text-[#0F2544]">Execute Earnings Accrual Batch?</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
               This will calculate and credit scheduled earnings across all active client investment positions using each plan&apos;s configured rate ({((settings?.weeklyReturnRate || 0.02) * 100).toFixed(2)}% default).
             </p>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmAccrualOpen(false)}
-                className="px-4 py-2 rounded-lg bg-slate-800 text-slate-300 text-xs cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-[#0F2544] text-xs cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={handleExecuteAccrualBatch}
-                className="px-4 py-2 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer"
+                className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs cursor-pointer"
               >
                 Run Accrual Batch
               </button>
@@ -2448,12 +2455,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
       {/* CLIENT STATEMENT MODAL */}
       {(statementData || loadingStatement) && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-800 bg-slate-900 p-6 space-y-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+        <div className="fixed inset-0 z-50 bg-slate-500/30 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 space-y-6 shadow-xl">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-4">
               <div>
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-amber-400" />
+                <h3 className="text-lg font-bold text-[#0F2544] flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#9A6B16]" />
                   <span>
                     {loadingStatement
                       ? 'Loading Client Statement...'
@@ -2461,7 +2468,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   </span>
                 </h3>
                 {statementData && (
-                  <p className="text-xs text-slate-400 font-mono">
+                  <p className="text-xs text-slate-600 font-mono">
                     {statementData.user.email} · KYC: {statementData.user.kycStatus} · Status: {statementData.user.status}
                   </p>
                 )}
@@ -2469,7 +2476,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               <button
                 type="button"
                 onClick={() => setStatementData(null)}
-                className="p-2 rounded-lg bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+                className="p-2 rounded-lg bg-slate-100 text-[#0F2544] hover:bg-slate-200 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2478,48 +2485,48 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             {statementData && (
               <div className="space-y-6">
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono tabular-nums text-xs">
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                    <div className="text-slate-400 font-sans">Available Balance</div>
-                    <div className="text-lg font-bold text-emerald-400">{fmtUSD(statementData.overview.availableBalanceUSD)}</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-slate-600 font-sans">Available Balance</div>
+                    <div className="text-lg font-bold text-emerald-700">{fmtUSD(statementData.overview.availableBalanceUSD)}</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                    <div className="text-slate-400 font-sans">Active Investments</div>
-                    <div className="text-lg font-bold text-amber-400">{fmtUSD(statementData.overview.activeInvestmentsUSD)}</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-slate-600 font-sans">Active Investments</div>
+                    <div className="text-lg font-bold text-[#9A6B16]">{fmtUSD(statementData.overview.activeInvestmentsUSD)}</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                    <div className="text-slate-400 font-sans">Outstanding Loans</div>
-                    <div className="text-lg font-bold text-rose-400">{fmtUSD(statementData.overview.outstandingLoanBalanceUSD)}</div>
+                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div className="text-slate-600 font-sans">Outstanding Loans</div>
+                    <div className="text-lg font-bold text-rose-600">{fmtUSD(statementData.overview.outstandingLoanBalanceUSD)}</div>
                   </div>
-                  <div className="p-3 rounded-xl bg-slate-950 border border-slate-800">
-                    <div className="text-slate-400 font-sans">Mining Balance</div>
-                    <div className="text-lg font-bold text-white">{statementData.overview.miningBalanceAethel.toFixed(2)} AETHEL</div>
+                  <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9]">
+                    <div className="text-slate-600 font-sans">Mining Balance</div>
+                    <div className="text-lg font-bold text-[#0F2544]">{statementData.overview.miningBalanceAethel.toFixed(2)} AETHEL</div>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center font-mono text-[11px]">
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Deposits: {statementData.deposits.length}</div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Investments: {statementData.investments.length}</div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Loans: {statementData.loans.length}</div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Transfers: {statementData.transfers.length}</div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Withdrawals: {statementData.withdrawals.length}</div>
-                  <div className="p-2 rounded bg-slate-950 border border-slate-800">Mining Logs: {statementData.miningLogs.length}</div>
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center font-mono text-[11px] text-[#0F2544]">
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Deposits: {statementData.deposits.length}</div>
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Investments: {statementData.investments.length}</div>
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Loans: {statementData.loans.length}</div>
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Transfers: {statementData.transfers.length}</div>
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Withdrawals: {statementData.withdrawals.length}</div>
+                  <div className="p-2 rounded bg-[#FAF8F4] border border-[#E5DEC9]">Mining Logs: {statementData.miningLogs.length}</div>
                 </div>
 
                 <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-slate-600 mb-2">
                     Recent Ledger Entries ({statementData.ledger.length})
                   </h4>
-                  <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-800 divide-y divide-slate-800 bg-slate-950 text-xs font-mono tabular-nums">
+                  <div className="max-h-64 overflow-y-auto rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50 text-xs font-mono tabular-nums">
                     {statementData.ledger.slice(0, 25).map((entry) => (
                       <div key={entry.id} className="p-3 flex items-center justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="font-sans text-slate-200 truncate">{entry.description}</div>
+                          <div className="font-sans text-[#0F2544] truncate">{entry.description}</div>
                           <div className="text-[10px] text-slate-500">
                             {new Date(entry.timestamp).toLocaleString()} · {entry.type}
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <div className={entry.amountUSD >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                          <div className={entry.amountUSD >= 0 ? 'text-emerald-700 font-bold' : 'text-rose-600 font-bold'}>
                             {entry.amountUSD >= 0 ? '+' : '-'}{fmtUSD(Math.abs(entry.amountUSD))}
                           </div>
                           <div className="text-[10px] text-slate-500">Bal {fmtUSD(entry.balanceAfterUSD)}</div>

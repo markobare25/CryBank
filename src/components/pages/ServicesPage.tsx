@@ -34,17 +34,17 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-12 lg:py-16 transition-colors">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-16">
+    <div className="min-h-screen bg-slate-50 text-[#0F2544] py-12 lg:py-16">
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-14">
         {/* Header */}
         <div className="max-w-3xl space-y-4">
-          <div className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+          <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
             Platform Financial Architecture
           </div>
-          <h1 className="text-4xl sm:text-5xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
             Digital Banking, Treasury &amp; Credit Solutions.
           </h1>
-          <p className="text-slate-600 dark:text-slate-300 text-base sm:text-lg leading-relaxed">
+          <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
             Unified infrastructure connecting multi-rail custody, configurable treasury terms, structured credit facilities, and AETHEL validator mining.
           </p>
         </div>
@@ -54,29 +54,29 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
           {services.map((srv) => (
             <div
               key={srv.num}
-              className="p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:border-amber-400 transition-colors space-y-6"
+              className="p-8 rounded-2xl border border-slate-200 bg-white hover:border-blue-300 transition-colors space-y-6"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
-                <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400">SERVICE {srv.num}</span>
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <span className="font-mono text-xs font-bold text-[#9A6B16]">SERVICE {srv.num}</span>
                 <span className="text-[11px] font-mono text-slate-400">Institutional Client Tier</span>
               </div>
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white">{srv.title}</h3>
-              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{srv.desc}</p>
+              <h3 className="text-xl font-bold text-[#0F2544]">{srv.title}</h3>
+              <p className="text-sm text-slate-600 leading-relaxed">{srv.desc}</p>
 
               <div className="space-y-2.5 pt-2">
                 {srv.features.map((f, i) => (
-                  <div key={i} className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                  <div key={i} className="flex items-center gap-2.5 text-xs text-slate-700">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#B4822B] shrink-0" />
                     <span>{f}</span>
                   </div>
                 ))}
               </div>
 
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center">
+              <div className="pt-4 border-t border-slate-100 flex justify-between items-center">
                 <button
                   type="button"
                   onClick={() => onNavigate('client-dashboard')}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline transition-colors cursor-pointer"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:underline transition-colors cursor-pointer"
                 >
                   <span>Access in Banking Portal</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -87,17 +87,17 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
         </div>
 
         {/* Advisory Consultation */}
-        <div className="p-6 sm:p-8 rounded-2xl border border-slate-800 bg-[#0B132B] text-white flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6 shadow-md">
+        <div className="p-6 sm:p-8 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6">
           <div className="space-y-2 max-w-xl">
-            <h3 className="text-xl font-bold text-white">Need Bespoke Treasury or Credit Structuring?</h3>
-            <p className="text-sm text-slate-300 leading-relaxed">
+            <h3 className="text-xl font-bold text-[#0F2544]">Need Bespoke Treasury or Credit Structuring?</h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
               Connect with our relationship officers to review allocation terms, multi-signatory custody controls, or custom credit lines.
             </p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('contact')}
-            className="w-full md:w-auto min-h-[44px] px-6 py-3 text-xs font-bold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-lg shadow-sm transition-all whitespace-nowrap cursor-pointer text-center"
+            className="w-full md:w-auto min-h-[44px] px-6 py-3 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer text-center"
           >
             Contact Client Desk
           </button>

@@ -12,7 +12,6 @@ import {
   Landmark,
   Calculator,
   AlertCircle,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   MessageSquare,
@@ -155,31 +154,31 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
     <div className="space-y-6">
       {/* Credit Summary */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding Loan Balance</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+        <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+          <div className="text-xs text-slate-600">Outstanding Loan Balance</div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
             {fmtUSD(overview.outstandingLoanBalanceUSD)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Across active disbursed loans</div>
+          <div className="text-[11px] text-slate-500 mt-1">Across active disbursed loans</div>
         </div>
-        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Available Repayment Liquidity</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+        <div className="p-5 rounded-2xl border border-slate-200 bg-white">
+          <div className="text-xs text-slate-600">Available Repayment Liquidity</div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
             {fmtUSD(overview.availableBalanceUSD)}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">Available balance for repayments</div>
+          <div className="text-[11px] text-slate-500 mt-1">Available balance for repayments</div>
         </div>
-        <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Total Repayments Made</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1">
+        <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4]">
+          <div className="text-xs text-slate-600">Total Repayments Made</div>
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
             {fmtUSD(repayments.reduce((s, r) => s + r.amountUSD, 0))}
           </div>
-          <div className="text-[11px] text-slate-400 mt-1">{repayments.length} posted repayment entry(s)</div>
+          <div className="text-[11px] text-slate-500 mt-1">{repayments.length} posted repayment entry(s)</div>
         </div>
       </div>
 
       {error && (
-        <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+        <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
           <AlertCircle className="w-4 h-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -189,8 +188,8 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-6 space-y-4">
           <div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white">Credit &amp; Loan Facilities</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <h2 className="text-base font-bold text-[#0F2544]">Credit &amp; Loan Facilities</h2>
+            <p className="text-xs text-slate-600">
               Select a loan facility to calculate amortization repayments and apply for underwriting review.
             </p>
           </div>
@@ -205,43 +204,43 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   onClick={() => handleSelectOffer(offer)}
                   className={`w-full text-left p-5 rounded-2xl border transition-all cursor-pointer space-y-3 ${
                     selected
-                      ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 shadow-sm'
-                      : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'
+                      ? 'border-blue-600 bg-[#FAF8F4] shadow-sm ring-1 ring-blue-600/20'
+                      : 'border-slate-200 bg-white hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">{offer.name}</h3>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{offer.description}</p>
+                      <h3 className="text-sm font-bold text-[#0F2544]">{offer.name}</h3>
+                      <p className="text-xs text-slate-600 mt-0.5">{offer.description}</p>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-base font-extrabold font-mono text-amber-600 dark:text-amber-400">
+                      <div className="text-base font-extrabold font-mono text-[#9A6B16]">
                         {offer.monthlyInterestRatePercent}% / mo
                       </div>
-                      <div className="text-[11px] font-mono text-slate-400">{offer.repaymentFrequency}</div>
+                      <div className="text-[11px] font-mono text-slate-500">{offer.repaymentFrequency}</div>
                     </div>
                   </div>
-                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                  <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 text-xs">
                     <div>
-                      <span className="text-[11px] text-slate-400 block">Min / Max</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="text-[11px] text-slate-500 block">Min / Max</span>
+                      <span className="font-mono font-semibold text-[#0F2544]">
                         {fmtUSD(offer.minLoanUSD)} – {fmtUSD(offer.maxLoanUSD)}
                       </span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-slate-400 block">Durations</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="text-[11px] text-slate-500 block">Durations</span>
+                      <span className="font-mono font-semibold text-[#0F2544]">
                         {offer.durationOptionsMonths.join(', ')} mo
                       </span>
                     </div>
                     <div>
-                      <span className="text-[11px] text-slate-400 block">KYC Rule</span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="text-[11px] text-slate-500 block">KYC Rule</span>
+                      <span className="font-mono font-semibold text-[#0F2544]">
                         {offer.requiresKycVerified ? 'Verified KYC' : 'Standard'}
                       </span>
                     </div>
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">{offer.eligibilityNote}</div>
+                  <div className="text-[11px] text-slate-600">{offer.eligibilityNote}</div>
                 </button>
               );
             })}
@@ -253,21 +252,21 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
           {currentOffer && quote && (
             <form
               onSubmit={handleSubmitLoan}
-              className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs space-y-4"
+              className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4"
             >
-              <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div className="flex items-center gap-2">
-                  <Calculator className="w-4 h-4 text-amber-500" />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  <Calculator className="w-4 h-4 text-[#9A6B16]" />
+                  <h3 className="text-sm font-bold text-[#0F2544]">
                     Loan Calculator &amp; Application
                   </h3>
                 </div>
-                <span className="text-[11px] font-mono text-slate-400">{currentOffer.name}</span>
+                <span className="text-[11px] font-mono text-slate-500">{currentOffer.name}</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Loan Amount (USD)
                   </label>
                   <input
@@ -277,11 +276,11 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                     step="50"
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
-                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 font-mono text-sm font-bold text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                    className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-sm font-bold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Repayment Period
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -292,8 +291,8 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                         onClick={() => setDurationMonths(m)}
                         className={`flex-1 min-h-[44px] px-2.5 rounded-xl border text-xs font-mono font-bold cursor-pointer ${
                           durationMonths === m
-                            ? 'border-amber-500 bg-amber-500 text-slate-950'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300'
+                            ? 'border-blue-700 bg-blue-700 text-white'
+                            : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
                         }`}
                       >
                         {m}m
@@ -304,28 +303,28 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
               </div>
 
               {/* Amortization Summary */}
-              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+              <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Monthly Repayment</span>
-                  <span className="font-mono font-extrabold text-slate-900 dark:text-white">
+                  <span className="text-slate-600">Monthly Repayment</span>
+                  <span className="font-mono font-extrabold text-[#0F2544]">
                     {fmtUSD(quote.monthlyRepaymentUSD)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Interest Rate</span>
-                  <span className="font-mono font-semibold text-amber-600 dark:text-amber-400">
+                  <span className="text-slate-600">Interest Rate</span>
+                  <span className="font-mono font-semibold text-[#9A6B16]">
                     {quote.monthlyInterestRatePercent}% / month ({quote.frequency})
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 dark:text-slate-400">Total Interest Payable</span>
-                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                  <span className="text-slate-600">Total Interest Payable</span>
+                  <span className="font-mono font-semibold text-[#0F2544]">
                     {fmtUSD(quote.totalInterestPayableUSD)}
                   </span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
-                  <span className="font-bold text-slate-700 dark:text-slate-200">Total Repayment Amount</span>
-                  <span className="font-mono font-extrabold text-slate-900 dark:text-white">
+                <div className="flex justify-between pt-2 border-t border-[#E5DEC9]">
+                  <span className="font-bold text-[#0F2544]">Total Repayment Amount</span>
+                  <span className="font-mono font-extrabold text-[#0F2544]">
                     {fmtUSD(quote.totalRepaymentUSD)}
                   </span>
                 </div>
@@ -335,15 +334,15 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowSchedule((prev) => !prev)}
-                  className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-semibold text-blue-700 flex items-center gap-1 cursor-pointer"
                 >
                   {showSchedule ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   <span>{showSchedule ? 'Hide' : 'Review'} Repayment Schedule ({quote.schedule.length} installments)</span>
                 </button>
                 {showSchedule && (
-                  <div className="mt-2 max-h-48 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-xl">
+                  <div className="mt-2 max-h-48 overflow-y-auto border border-slate-200 rounded-xl">
                     <table className="w-full text-[11px] font-mono">
-                      <thead className="bg-slate-100 dark:bg-slate-800 text-slate-500">
+                      <thead className="bg-[#FAF8F4] text-slate-600">
                         <tr>
                           <th className="p-2 text-left">#</th>
                           <th className="p-2 text-left">Due</th>
@@ -352,7 +351,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                           <th className="p-2 text-right">Total</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                      <tbody className="divide-y divide-slate-100 text-[#0F2544]">
                         {quote.schedule.map((row) => (
                           <tr key={row.installmentNumber}>
                             <td className="p-2">{row.installmentNumber}</td>
@@ -369,7 +368,7 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Purpose of Credit
                 </label>
                 <input
@@ -378,14 +377,14 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   value={purpose}
                   onChange={(e) => setPurpose(e.target.value)}
                   placeholder="Describe intended capital use..."
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full min-h-[44px] py-3 rounded-xl bg-slate-900 dark:bg-amber-500 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-40 text-white dark:text-slate-950 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Landmark className="w-4 h-4" />
                 <span>{submitting ? 'Submitting Application...' : 'Submit Loan Application'}</span>
@@ -396,8 +395,8 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       </div>
 
       {/* My Loan Applications & Active Loans */}
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
+        <h3 className="text-base font-bold text-[#0F2544]">
           Loan Applications &amp; Active Facilities ({loans.length})
         </h3>
         {loans.length === 0 ? (
@@ -409,31 +408,31 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
               return (
                 <div
                   key={loan.id}
-                  className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-3"
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-xs font-bold text-slate-500">{loan.referenceNumber}</span>
-                        <span className="text-sm font-bold text-slate-900 dark:text-white">{loan.offerName}</span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 font-bold text-slate-700 dark:text-slate-200">
+                        <span className="text-sm font-bold text-[#0F2544]">{loan.offerName}</span>
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-md border border-slate-200 bg-white font-bold text-[#0F2544]">
                           {loan.status}
                         </span>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{loan.purpose}</p>
+                      <p className="text-xs text-slate-600 mt-0.5">{loan.purpose}</p>
                     </div>
                     <div className="text-right font-mono">
-                      <div className="text-xs text-slate-400">Outstanding / Total</div>
-                      <div className="text-sm font-extrabold text-slate-900 dark:text-white">
+                      <div className="text-xs text-slate-500">Outstanding / Total</div>
+                      <div className="text-sm font-extrabold text-[#0F2544]">
                         {fmtUSD(loan.outstandingBalanceUSD)}{' '}
-                        <span className="text-xs font-normal text-slate-400">/ {fmtUSD(loan.totalRepaymentUSD)}</span>
+                        <span className="text-xs font-normal text-slate-500">/ {fmtUSD(loan.totalRepaymentUSD)}</span>
                       </div>
                     </div>
                   </div>
 
                   {loan.status === 'INFO_REQUESTED' && loan.additionalInfoRequested && (
-                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900 space-y-2 text-xs">
-                      <div className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
+                      <div className="font-bold text-amber-800 flex items-center gap-1.5">
                         <MessageSquare className="w-3.5 h-3.5" />
                         <span>Credit Underwriting Request: {loan.additionalInfoRequested}</span>
                       </div>
@@ -445,13 +444,13 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                             setInfoReplyByLoan((prev) => ({ ...prev, [loan.id]: e.target.value }))
                           }
                           placeholder="Provide supporting details for review..."
-                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 text-xs"
+                          className="flex-1 min-h-[40px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs text-[#0F2544]"
                         />
                         <button
                           type="button"
                           disabled={actionLoadingId === loan.id}
                           onClick={() => handleReplyInfo(loan.id)}
-                          className="min-h-[40px] px-4 rounded-lg bg-amber-500 text-slate-950 font-bold text-xs cursor-pointer"
+                          className="min-h-[40px] px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs cursor-pointer"
                         >
                           Submit Response
                         </button>
@@ -460,15 +459,15 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                   )}
 
                   {loan.status === 'REJECTED' && loan.rejectionReason && (
-                    <div className="text-xs text-rose-600 dark:text-rose-400">
+                    <div className="text-xs text-rose-700">
                       Reason: {loan.rejectionReason}
                     </div>
                   )}
 
                   {isActive && loan.outstandingBalanceUSD > 0 && (
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-700">
-                      <div className="text-xs font-mono text-slate-500">
-                        Scheduled Payment: <strong className="text-slate-900 dark:text-white">{fmtUSD(loan.monthlyRepaymentUSD)}</strong> · Paid so far: {fmtUSD(loan.totalPaidUSD)}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-200">
+                      <div className="text-xs font-mono text-slate-600">
+                        Scheduled Payment: <strong className="text-[#0F2544]">{fmtUSD(loan.monthlyRepaymentUSD)}</strong> · Paid so far: {fmtUSD(loan.totalPaidUSD)}
                       </div>
                       <div className="flex items-center gap-2">
                         <input
@@ -483,13 +482,13 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
                           onChange={(e) =>
                             setRepayAmountByLoan((prev) => ({ ...prev, [loan.id]: e.target.value }))
                           }
-                          className="w-32 min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs font-bold"
+                          className="w-32 min-h-[40px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs font-bold text-[#0F2544]"
                         />
                         <button
                           type="button"
                           disabled={actionLoadingId === loan.id}
                           onClick={() => handleRepay(loan)}
-                          className="min-h-[40px] px-4 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-[40px] px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <DollarSign className="w-3.5 h-3.5" />
                           <span>{actionLoadingId === loan.id ? 'Paying...' : 'Make Repayment'}</span>
@@ -505,30 +504,30 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       </div>
 
       {/* Repayment History Table */}
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
-        <h3 className="text-base font-bold text-slate-900 dark:text-white">Loan Repayment History</h3>
+      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
+        <h3 className="text-base font-bold text-[#0F2544]">Loan Repayment History</h3>
         {repayments.length === 0 ? (
           <p className="text-xs text-slate-400">No repayments recorded yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500">
+              <thead className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
                 <tr>
-                  <th className="py-2 text-left">Reference</th>
-                  <th className="py-2 text-left">Date</th>
-                  <th className="py-2 text-right">Amount Paid</th>
-                  <th className="py-2 text-right">Remaining Balance</th>
+                  <th className="py-2.5 px-3 text-left">Reference</th>
+                  <th className="py-2.5 px-3 text-left">Date</th>
+                  <th className="py-2.5 px-3 text-right">Amount Paid</th>
+                  <th className="py-2.5 px-3 text-right">Remaining Balance</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-mono">
+              <tbody className="divide-y divide-slate-100 font-mono text-[#0F2544]">
                 {repayments.map((r) => (
                   <tr key={r.id}>
-                    <td className="py-2.5 font-semibold">{r.referenceNumber}</td>
-                    <td className="py-2.5 text-slate-500">{new Date(r.createdAt).toLocaleString()}</td>
-                    <td className="py-2.5 text-right text-emerald-600 dark:text-emerald-400 font-bold">
+                    <td className="py-2.5 px-3 font-semibold">{r.referenceNumber}</td>
+                    <td className="py-2.5 px-3 text-slate-500">{new Date(r.createdAt).toLocaleString()}</td>
+                    <td className="py-2.5 px-3 text-right text-emerald-700 font-bold">
                       {fmtUSD(r.amountUSD)}
                     </td>
-                    <td className="py-2.5 text-right">{fmtUSD(r.remainingBalanceAfterUSD)}</td>
+                    <td className="py-2.5 px-3 text-right">{fmtUSD(r.remainingBalanceAfterUSD)}</td>
                   </tr>
                 ))}
               </tbody>

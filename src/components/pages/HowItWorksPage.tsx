@@ -75,17 +75,17 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
   ];
 
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors py-12 lg:py-16">
+    <div className="min-h-screen bg-white text-[#0F2544] py-12 lg:py-16">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Page Header */}
         <div className="text-center max-w-3xl mx-auto space-y-3">
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+          <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
             Operational Blueprint
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0F2544] tracking-tight">
             How Aethelgard Digital Banking Works
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
+          <p className="text-sm text-slate-600">
             A structured five-step workflow connecting multi-rail deposits, treasury investments, lending, transfers, and AETHEL mining.
           </p>
         </div>
@@ -101,39 +101,39 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
                 onClick={() => setActiveStep(idx)}
                 className={`p-6 sm:p-8 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between space-y-6 ${
                   isSelected
-                    ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 shadow-md ring-2 ring-amber-500/20'
-                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700 shadow-xs'
+                    ? 'border-blue-600 bg-[#FAF8F4] shadow-sm ring-1 ring-blue-600/20'
+                    : 'border-slate-200 bg-white hover:border-slate-300'
                 }`}
               >
                 <div className="space-y-4">
                   <div className="flex items-center justify-between">
-                    <span className="text-2xl font-black font-mono text-[#0B132B] dark:text-amber-400">
+                    <span className="text-2xl font-black font-mono text-[#0F2544]">
                       {step.num}
                     </span>
-                    <div className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400">
+                    <div className="p-2 rounded-xl bg-slate-50 border border-slate-200 text-[#9A6B16]">
                       <Icon className="w-5 h-5" />
                     </div>
                   </div>
 
-                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                  <h3 className="text-lg font-bold text-[#0F2544]">
                     {step.title}
                   </h3>
 
-                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
+                  <p className="text-xs text-slate-600 leading-relaxed font-medium">
                     {step.summary}
                   </p>
 
-                  <ul className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+                  <ul className="space-y-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
                     {step.details.map((detail, dIdx) => (
                       <li key={dIdx} className="flex items-start gap-2">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500 shrink-0 mt-1.5" />
+                        <span className="w-1.5 h-1.5 rounded-full bg-[#B4822B] shrink-0 mt-1.5" />
                         <span>{detail}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="pt-2 text-[11px] font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider flex items-center gap-1">
+                <div className="pt-2 text-[11px] font-bold text-[#9A6B16] uppercase tracking-wider flex items-center gap-1">
                   <span>Stage {idx + 1} of 5</span>
                 </div>
               </div>
@@ -142,18 +142,18 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
         </div>
 
         {/* Action Callout */}
-        <div className="p-8 sm:p-10 rounded-3xl border border-slate-800 bg-[#0B132B] text-white text-center space-y-4">
-          <h2 className="text-2xl font-bold text-white">
+        <div className="p-8 sm:p-10 rounded-3xl border border-[#E5DEC9] bg-[#FAF8F4] text-center space-y-4">
+          <h2 className="text-2xl font-bold text-[#0F2544]">
             Ready to Access the Banking Portal?
           </h2>
-          <p className="text-xs text-slate-300 max-w-md mx-auto">
+          <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
             Open your client dashboard for accounts, investments, credit calculators, transfers, or AETHEL mining.
           </p>
           <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-center gap-3 sm:gap-4 pt-2">
             <button
               type="button"
               onClick={() => onNavigate('client-dashboard')}
-              className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2 cursor-pointer"
             >
               <span>Open Banking Dashboard</span>
               <ArrowRight className="w-4 h-4" />
@@ -161,9 +161,9 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
             <button
               type="button"
               onClick={() => onNavigate('mining')}
-              className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl border border-slate-700 bg-slate-900 text-slate-200 font-bold text-xs hover:bg-slate-800 flex items-center justify-center gap-1.5 cursor-pointer"
+              className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl border border-slate-300 bg-white text-[#0F2544] font-bold text-xs hover:bg-slate-50 flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
+              <Zap className="w-3.5 h-3.5 text-[#9A6B16]" />
               <span>AETHEL Mining Operations</span>
             </button>
           </div>

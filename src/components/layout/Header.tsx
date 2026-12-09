@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { usePWA } from '../../context/PWAContext.tsx';
-import { useTheme } from '../../context/ThemeContext.tsx';
 import {
   ArrowRight,
   Zap,
@@ -16,8 +15,6 @@ import {
   LifeBuoy,
   Settings,
   Users,
-  Sun,
-  Moon,
   LayoutDashboard,
   ArrowDownLeft,
   ArrowUpRight,
@@ -55,7 +52,6 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { user, logout } = useAuth();
   const { isInstalled, triggerInstall } = usePWA();
-  const { theme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const handleLinkClick = (view: string) => {
@@ -70,58 +66,81 @@ export const Header: React.FC<HeaderProps> = ({
     : 'home';
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0B132B]/95 backdrop-blur-md transition-colors">
+    <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8 gap-3">
-        {/* Brand */}
+        {/* Clean Brand Wordmark */}
         <button
           onClick={() => handleLinkClick(homeTarget)}
-          className="text-left font-bold tracking-tight text-slate-900 dark:text-white text-lg sm:text-xl whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity flex items-center gap-2.5 cursor-pointer"
+          className="text-left font-bold tracking-tight text-[#0F2544] text-lg sm:text-xl whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity flex items-center gap-2.5 cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-lg bg-[#0B132B] dark:bg-amber-500 flex items-center justify-center text-amber-400 dark:text-[#0B132B] text-xs font-black border border-amber-500/40">
+          <div className="w-8 h-8 rounded-lg bg-[#FAF8F4] border border-[#D9C79E] flex items-center justify-center text-[#0F2544] text-sm font-extrabold">
             A
           </div>
-          <div className="flex flex-col leading-none">
-            <span>Aethelgard</span>
-            <span className="text-[10px] font-mono font-medium text-slate-500 dark:text-slate-400 tracking-wider uppercase">
-              Capital Digital
-            </span>
-          </div>
+          <span>Aethelgard</span>
         </button>
 
         {/* Public Desktop Nav */}
         {!user && (
-          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-600 dark:text-slate-300">
-            <button onClick={() => handleLinkClick('services')} className="hover:text-slate-900 dark:hover:text-white cursor-pointer">
+          <nav className="hidden md:flex items-center gap-7 text-xs font-semibold text-slate-600">
+            <button
+              onClick={() => handleLinkClick('services')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentView === 'services' ? 'text-blue-700' : 'hover:text-[#0F2544]'
+              }`}
+            >
               Services
             </button>
-            <button onClick={() => handleLinkClick('opportunities')} className="hover:text-slate-900 dark:hover:text-white cursor-pointer">
+            <button
+              onClick={() => handleLinkClick('opportunities')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentView === 'opportunities' ? 'text-blue-700' : 'hover:text-[#0F2544]'
+              }`}
+            >
               Investments &amp; Credit
             </button>
-            <button onClick={() => handleLinkClick('how-it-works')} className="hover:text-slate-900 dark:hover:text-white cursor-pointer">
+            <button
+              onClick={() => handleLinkClick('mining')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentView === 'mining' ? 'text-blue-700' : 'hover:text-[#0F2544]'
+              }`}
+            >
+              Mining
+            </button>
+            <button
+              onClick={() => handleLinkClick('how-it-works')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentView === 'how-it-works' ? 'text-blue-700' : 'hover:text-[#0F2544]'
+              }`}
+            >
               How It Works
             </button>
-            <button onClick={() => handleLinkClick('faq')} className="hover:text-slate-900 dark:hover:text-white cursor-pointer">
+            <button
+              onClick={() => handleLinkClick('faq')}
+              className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                currentView === 'faq' ? 'text-blue-700' : 'hover:text-[#0F2544]'
+              }`}
+            >
               FAQ
             </button>
           </nav>
         )}
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           {user && (
             <>
-              <span className="hidden sm:inline-block font-mono text-[11px] px-2.5 py-1 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 font-semibold">
+              <span className="hidden sm:inline-block font-mono text-[11px] px-2.5 py-1 rounded-md border border-slate-200 bg-[#FAF8F4] text-[#0F2544] font-semibold">
                 {user.customerId}
               </span>
               <button
                 type="button"
                 onClick={() => handleLinkClick('notifications')}
-                className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="relative min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[#0F2544] hover:bg-slate-100 transition-colors cursor-pointer"
                 aria-label="Notifications"
               >
                 <Bell className="w-4.5 h-4.5" />
                 {unreadNotificationsCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-sm bg-amber-500 text-slate-950 text-[10px] font-mono font-bold flex items-center justify-center">
+                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-sm bg-blue-700 text-white text-[10px] font-mono font-bold flex items-center justify-center">
                     {unreadNotificationsCount > 9 ? '9+' : unreadNotificationsCount}
                   </span>
                 )}
@@ -129,26 +148,17 @@ export const Header: React.FC<HeaderProps> = ({
             </>
           )}
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="min-w-[40px] min-h-[40px] hidden sm:flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-          </button>
-
           {!user && (
             <div className="hidden sm:flex items-center gap-2">
               <button
                 onClick={() => handleLinkClick('sign-in')}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold text-[#0F2544] hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Sign In
               </button>
               <button
                 onClick={() => handleLinkClick('sign-up')}
-                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold hover:opacity-90 cursor-pointer"
+                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               >
                 Open Account
               </button>
@@ -157,7 +167,7 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             onClick={() => setMenuOpen(!menuOpen)}
-            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-[#0F2544] hover:bg-slate-100 transition-colors cursor-pointer"
             aria-label="Toggle navigation menu"
             aria-expanded={menuOpen}
           >
@@ -168,17 +178,17 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Responsive Menu Drawer */}
       {menuOpen && (
-        <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B132B] px-4 pt-3 pb-6 space-y-2 shadow-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
+        <div className="border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-2 shadow-lg max-h-[calc(100vh-4rem)] overflow-y-auto">
           <div className="mx-auto max-w-7xl space-y-1.5">
             {user && (
-              <div className="px-3.5 py-2.5 mb-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
+              <div className="px-3.5 py-2.5 mb-2 rounded-xl bg-[#FAF8F4] border border-slate-200 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.fullName}</div>
-                  <div className="text-[11px] font-mono text-slate-400 truncate">
+                  <div className="text-xs font-bold text-[#0F2544] truncate">{user.fullName}</div>
+                  <div className="text-[11px] font-mono text-slate-500 truncate">
                     {user.customerId} · {user.email}
                   </div>
                 </div>
-                <span className="text-[10px] px-2 py-0.5 rounded-md border border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 font-mono font-bold shrink-0">
+                <span className="text-[10px] px-2 py-0.5 rounded-md border border-[#D9C79E] bg-white text-[#8A5A10] font-mono font-bold shrink-0">
                   {user.role}
                 </span>
               </div>
@@ -199,8 +209,8 @@ export const Header: React.FC<HeaderProps> = ({
                         onClick={() => handleLinkClick(item.id)}
                         className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer ${
                           active
-                            ? 'bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950'
-                            : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            ? 'bg-blue-700 text-white'
+                            : 'text-[#0F2544] hover:bg-slate-100'
                         }`}
                       >
                         <span className="flex items-center gap-2">
@@ -208,7 +218,11 @@ export const Header: React.FC<HeaderProps> = ({
                           <span>{item.label}</span>
                         </span>
                         {item.id === 'notifications' && unreadNotificationsCount > 0 ? (
-                          <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500 text-slate-950">
+                          <span
+                            className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${
+                              active ? 'bg-white text-blue-700' : 'bg-blue-700 text-white'
+                            }`}
+                          >
                             {unreadNotificationsCount}
                           </span>
                         ) : (
@@ -219,22 +233,22 @@ export const Header: React.FC<HeaderProps> = ({
                   })}
                 </div>
 
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <button
                     onClick={() => handleLinkClick('referrals')}
-                    className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-left cursor-pointer"
+                    className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#0F2544] hover:bg-slate-100 text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <Users className="w-4 h-4 text-amber-500" />
+                      <Users className="w-4 h-4 text-[#9A6B16]" />
                       <span>Referral Network</span>
                     </span>
-                    <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 font-bold">1.5% Comm.</span>
+                    <span className="text-[10px] font-mono text-[#9A6B16] font-bold">1.5% Comm.</span>
                   </button>
 
                   {user.role === 'ADMIN' && (
                     <button
                       onClick={() => handleLinkClick('admin-dashboard')}
-                      className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-950 text-left cursor-pointer"
+                      className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#8A5A10] bg-[#FAF8F4] border border-[#E5D7B8] hover:bg-[#F4EFE4] text-left cursor-pointer"
                     >
                       <span className="flex items-center gap-2">
                         <ShieldCheck className="w-4 h-4" />
@@ -262,8 +276,8 @@ export const Header: React.FC<HeaderProps> = ({
                     onClick={() => handleLinkClick(link.id)}
                     className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer ${
                       currentView === link.id
-                        ? 'bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950'
-                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                        ? 'bg-blue-700 text-white'
+                        : 'text-[#0F2544] hover:bg-slate-100'
                     }`}
                   >
                     <span>{link.label}</span>
@@ -273,7 +287,7 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
 
-            <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+            <div className="pt-2 border-t border-slate-100 space-y-1.5">
               {!isInstalled && (
                 <button
                   type="button"
@@ -281,26 +295,15 @@ export const Header: React.FC<HeaderProps> = ({
                     setMenuOpen(false);
                     triggerInstall();
                   }}
-                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-800 dark:text-amber-300 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-left cursor-pointer"
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#0F2544] bg-slate-50 border border-slate-200 text-left cursor-pointer"
                 >
                   <span className="flex items-center gap-2">
-                    <Smartphone className="w-4 h-4 text-amber-500" />
+                    <Smartphone className="w-4 h-4 text-blue-700" />
                     <span>Install Mobile App (PWA)</span>
                   </span>
                   <Download className="w-3.5 h-3.5" />
                 </button>
               )}
-
-              <button
-                type="button"
-                onClick={toggleTheme}
-                className="w-full min-h-[44px] sm:hidden flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-left cursor-pointer"
-              >
-                <span className="flex items-center gap-2">
-                  {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
-                  <span>{theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}</span>
-                </span>
-              </button>
 
               {user ? (
                 <button
@@ -308,7 +311,7 @@ export const Header: React.FC<HeaderProps> = ({
                     await logout();
                     handleLinkClick('home');
                   }}
-                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left cursor-pointer"
+                  className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 text-left cursor-pointer"
                 >
                   <span>Sign Out</span>
                   <LogOut className="w-3.5 h-3.5" />
@@ -317,13 +320,13 @@ export const Header: React.FC<HeaderProps> = ({
                 <div className="pt-2 flex flex-col gap-2 sm:hidden">
                   <button
                     onClick={() => handleLinkClick('sign-in')}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 text-center cursor-pointer"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold text-[#0F2544] text-center cursor-pointer"
                   >
                     Sign In
                   </button>
                   <button
                     onClick={() => handleLinkClick('sign-up')}
-                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold text-center cursor-pointer"
+                    className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold text-center cursor-pointer"
                   >
                     Open Digital Account
                   </button>

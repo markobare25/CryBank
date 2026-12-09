@@ -66,17 +66,17 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   });
 
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors py-12 lg:py-16">
+    <div className="min-h-screen bg-white text-[#0F2544] py-12 lg:py-16">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         {/* Header */}
         <div className="text-center space-y-3">
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+          <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
             Helpdesk &amp; Knowledge Base
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0F2544] tracking-tight">
             Frequently Asked Questions
           </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto">
+          <p className="text-sm text-slate-600 max-w-xl mx-auto">
             Guidance covering digital account custody, internal transfers, treasury investments, lending facilities, and AETHEL mining.
           </p>
         </div>
@@ -89,7 +89,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
             placeholder="Search questions or keywords..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full min-h-[44px] pl-10 pr-4 py-3 text-base sm:text-xs rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-amber-500"
+            className="w-full min-h-[44px] pl-10 pr-4 py-3 text-base sm:text-xs rounded-xl border border-slate-200 bg-slate-50 text-[#0F2544] placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 focus:bg-white"
           />
         </div>
 
@@ -102,8 +102,8 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
               onClick={() => setSelectedCategory(c.id)}
               className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
                 selectedCategory === c.id
-                  ? 'bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950 shadow-xs'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                  ? 'bg-blue-700 text-white shadow-xs'
+                  : 'bg-[#FAF8F4] border border-[#E5DEC9] text-[#0F2544] hover:bg-slate-100'
               }`}
             >
               {c.label}
@@ -114,7 +114,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
         {/* Accordion FAQ List */}
         <div className="space-y-3 pt-2">
           {filteredFaqs.length === 0 ? (
-            <div className="p-8 text-center rounded-2xl border border-slate-200 dark:border-slate-800 text-xs text-slate-400">
+            <div className="p-8 text-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
               No matching questions found for "{searchTerm}".
             </div>
           ) : (
@@ -123,20 +123,20 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
               return (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs"
+                  className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs"
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="w-full min-h-[44px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-[#0F2544] hover:bg-slate-50 transition-colors cursor-pointer"
                   >
                     <span>{faq.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-amber-500' : ''}`}
+                      className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-blue-700' : ''}`}
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-5 pb-5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-800/60 pt-3">
+                    <div className="px-5 pb-5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3 bg-[#FAF8F4]/50">
                       {faq.a}
                     </div>
                   )}
@@ -150,7 +150,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
           <button
             type="button"
             onClick={() => onNavigate('contact')}
-            className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+            className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
           >
             Need further assistance? Contact our Client Desk
           </button>

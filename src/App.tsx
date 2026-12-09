@@ -129,7 +129,7 @@ function MainApp() {
     currentView === 'admin-dashboard';
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-white text-[#0F2544]">
       <AppDownloadBanner />
       <Header
         currentView={currentView}
@@ -160,10 +160,10 @@ function MainApp() {
 
         {/* Session Loading Gate */}
         {isLoading && isAuthOrProtectedView && (
-          <div className="min-h-[70vh] flex items-center justify-center p-4">
-            <div className="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
-              <div className="w-8 h-8 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" />
-              <span className="text-xs font-medium">Restoring banking session...</span>
+          <div className="min-h-[70vh] flex items-center justify-center p-4 bg-slate-50">
+            <div className="flex flex-col items-center gap-3 text-slate-500">
+              <div className="w-8 h-8 rounded-full border-2 border-blue-700 border-t-transparent animate-spin" />
+              <span className="text-xs font-medium text-[#0F2544]">Restoring banking session...</span>
             </div>
           </div>
         )}
@@ -210,20 +210,20 @@ function MainApp() {
           user?.role === 'ADMIN' ? (
             <AdminDashboard onNavigate={handleNavigate} />
           ) : (
-            <div className="min-h-[70vh] flex items-center justify-center p-4">
-              <div className="p-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-center space-y-4 max-w-md shadow-md">
-                <div className="text-amber-600 dark:text-amber-400 font-bold text-xs uppercase tracking-wider">
+            <div className="min-h-[70vh] flex items-center justify-center p-4 bg-slate-50">
+              <div className="p-8 rounded-2xl border border-slate-200 bg-white text-center space-y-4 max-w-md shadow-sm">
+                <div className="text-[#9A6B16] font-bold text-xs uppercase tracking-wider">
                   Access Restricted
                 </div>
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+                <h2 className="text-xl font-bold text-[#0F2544]">
                   Administrative Clearance Required
                 </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
+                <p className="text-xs text-slate-600">
                   Please sign in with an authorized administrator account.
                 </p>
                 <button
                   onClick={() => handleNavigate('sign-in')}
-                  className="px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-bold text-xs hover:opacity-90 transition-colors cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs transition-colors cursor-pointer"
                 >
                   Go to Sign In
                 </button>

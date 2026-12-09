@@ -1,14 +1,17 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
-
 @layer base {
+  :root {
+    color-scheme: light;
+  }
   html,
   body {
     overflow-x: hidden;
     max-width: 100vw;
     touch-action: pan-x pan-y;
     -webkit-text-size-adjust: 100%;
+    background-color: #ffffff;
+    color: #0f2544;
   }
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -45,5 +48,8 @@
   .no-print {
     display: none !important;
   }
+  body {
+    background-color: #ffffff !important;
+    color: #0f2544 !important;
+  }
 }
-

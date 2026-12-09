@@ -13,6 +13,8 @@ import {
   Building2,
 } from 'lucide-react';
 import { TOKEN_PRICE_USDT } from '../../lib/fintechData.ts';
+import heroWealthImg from '../../assets/images/hero_fintech_wealth_1793984577656.jpg';
+import miningCoreImg from '../../assets/images/fintech_mining_core_1794218673627.jpg';
 
 interface HomePageProps {
   onNavigate: (view: string) => void;
@@ -45,81 +47,81 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   ];
 
   return (
-    <div className="min-h-screen bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors">
-      {/* 1. HERO SECTION */}
-      <section className="relative overflow-hidden bg-[#0B132B] text-white border-b border-slate-800 pt-14 pb-18 lg:pt-20 lg:pb-24">
+    <div className="min-h-screen bg-white text-[#0F2544]">
+      {/* 1. LIGHT INSTITUTIONAL HERO SECTION */}
+      <section className="border-b border-slate-200 bg-gradient-to-b from-[#FAF8F4] to-white pt-12 pb-16 lg:pt-18 lg:pb-22">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
-            <div className="text-xs font-mono font-bold uppercase tracking-widest text-amber-400">
+            <div className="text-xs font-mono font-bold uppercase tracking-widest text-[#9A6B16]">
               Aethelgard Capital · Digital Banking &amp; Treasury Portal
             </div>
 
-            <h1 className="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-[1.12]">
+            <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight leading-[1.12]">
               Modern Digital Banking,{' '}
-              <span className="text-amber-400">Treasury Yield,</span> &amp; Credit Infrastructure.
+              <span className="text-[#9A6B16]">Treasury Yield,</span> &amp; Credit Infrastructure.
             </h1>
 
-            <p className="text-base sm:text-lg text-slate-300 max-w-2xl leading-relaxed">
-              Manage multi-asset accounts, execute instant internal transfers, allocate capital into structured treasury terms, access transparent lending facilities, and run 24-hour AETHEL mining from one auditable ledger.
+            <p className="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
+              Manage multi-asset accounts, execute instant internal transfers, allocate capital into structured treasury terms, access transparent lending facilities, and operate 24-hour AETHEL mining from one auditable ledger.
             </p>
 
             <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-3 sm:gap-4 pt-2">
               <button
                 type="button"
                 onClick={() => onNavigate('client-dashboard')}
-                className="w-full sm:w-auto min-h-[44px] px-6 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition-all shadow-lg flex items-center justify-center gap-2 group cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-3.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-colors shadow-sm flex items-center justify-center gap-2 group cursor-pointer"
               >
                 <span>Open Banking Portal</span>
-                <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                <ArrowRight className="w-4 h-4 group-hover:translate-x-0.5 transition-transform" />
               </button>
 
               <button
                 type="button"
                 onClick={() => onNavigate('opportunities')}
-                className="w-full sm:w-auto min-h-[44px] px-6 py-3.5 rounded-xl border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-white font-bold text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-3.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2544] font-bold text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
-                <TrendingUp className="w-4 h-4 text-amber-400" />
+                <TrendingUp className="w-4 h-4 text-[#9A6B16]" />
                 <span>Explore Investment Plans</span>
               </button>
             </div>
 
-            <div className="pt-6 border-t border-slate-800 flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-slate-300 font-mono">
+            <div className="pt-6 border-t border-[#E5DEC9] flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-slate-600 font-mono">
               <div className="flex items-center gap-2">
-                <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                <ShieldCheck className="w-4 h-4 text-[#9A6B16] shrink-0" />
                 <span>Double-Entry Ledger Accounting</span>
               </div>
-              <span className="hidden sm:inline text-slate-600">·</span>
+              <span className="hidden sm:inline text-slate-300">·</span>
               <div className="flex items-center gap-2">
-                <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+                <Clock className="w-4 h-4 text-[#9A6B16] shrink-0" />
                 <span>24-Hour AETHEL Mining (${TOKEN_PRICE_USDT.toFixed(3)})</span>
               </div>
-              <span className="hidden sm:inline text-slate-600">·</span>
+              <span className="hidden sm:inline text-slate-300">·</span>
               <div className="flex items-center gap-2">
-                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <Lock className="w-4 h-4 text-[#9A6B16] shrink-0" />
                 <span>Verified Custody &amp; Wire Rails</span>
               </div>
             </div>
           </div>
 
           <div className="lg:col-span-5">
-            <div className="rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 shadow-2xl">
+            <div className="rounded-2xl overflow-hidden border border-slate-200 bg-white shadow-lg">
               <img
-                src="/src/assets/images/hero_fintech_wealth_1793984577656.jpg"
+                src={heroWealthImg}
                 alt="Aethelgard Capital Institutional Banking Architecture"
                 className="w-full h-72 sm:h-80 object-cover"
               />
-              <div className="p-5 bg-slate-900/95 border-t border-slate-800 grid grid-cols-3 gap-4 text-xs font-mono tabular-nums">
+              <div className="p-5 bg-[#FAF8F4] border-t border-slate-200 grid grid-cols-3 gap-4 text-xs font-mono tabular-nums">
                 <div>
-                  <div className="text-slate-400 text-[10px] uppercase">Treasury Terms</div>
-                  <div className="text-white font-bold mt-0.5">4 – 52 Weeks</div>
+                  <div className="text-slate-500 text-[10px] uppercase">Treasury Terms</div>
+                  <div className="text-[#0F2544] font-bold mt-0.5">4 – 52 Weeks</div>
                 </div>
                 <div>
-                  <div className="text-slate-400 text-[10px] uppercase">Credit Desk</div>
-                  <div className="text-amber-400 font-bold mt-0.5">From 1.15%/mo</div>
+                  <div className="text-slate-500 text-[10px] uppercase">Credit Desk</div>
+                  <div className="text-[#9A6B16] font-bold mt-0.5">From 1.15%/mo</div>
                 </div>
                 <div>
-                  <div className="text-slate-400 text-[10px] uppercase">Transfers</div>
-                  <div className="text-emerald-400 font-bold mt-0.5">Instant P2P</div>
+                  <div className="text-slate-500 text-[10px] uppercase">Transfers</div>
+                  <div className="text-emerald-700 font-bold mt-0.5">Instant P2P</div>
                 </div>
               </div>
             </div>
@@ -127,184 +129,99 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
-      {/* 2. CORE BANKING & WEALTH SUITE */}
-      <section className="py-18 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-12">
+      {/* 2. CORE BANKING & WEALTH SUITE (Asymmetric Institutional Grid) */}
+      <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-10">
           <div>
-            <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+            <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
               Unified Financial Architecture
             </span>
-            <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight mt-1">
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F2544] tracking-tight mt-1">
               Core Digital Banking Capabilities
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Every module reads and reconciles directly against your verified client ledger.
+            <p className="text-xs sm:text-sm text-slate-600 mt-1">
+              Every module reconciles directly against your double-entry client ledger.
             </p>
           </div>
 
           <button
             type="button"
-            onClick={() => onNavigate('client-dashboard')}
-            className="min-h-[44px] text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 self-start md:self-auto cursor-pointer"
+            onClick={() => onNavigate('services')}
+            className="min-h-[44px] text-xs font-bold text-blue-700 hover:underline flex items-center gap-1 self-start md:self-auto cursor-pointer"
           >
-            <span>Launch Client Portal</span>
+            <span>Explore Full Capabilities</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-5">
-          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400 w-fit">
-                <Wallet className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Multi-Rail Funding</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Verified crypto custody (BTC, ETH, USDT) and compliance-reviewed bank wire deposit requests.
-              </p>
-            </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-              Admin Verified Credit
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400 w-fit">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Treasury Investments</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Browse configurable packages, model non-guaranteed projections, and track maturity &amp; earned yield.
-              </p>
-            </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-              Transparent Term Rules
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400 w-fit">
-                <Landmark className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Credit &amp; Lending</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Calculate amortization schedules, apply for loans, submit underwriting info, and repay online.
-              </p>
-            </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-              Full Amortization Desk
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400 w-fit">
-                <ArrowLeftRight className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">Internal Transfers</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Look up recipient Account IDs (`CLT-XXXX`) or emails and settle zero-friction ledger transfers.
-              </p>
-            </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-              Atomic Idempotent Rail
-            </div>
-          </div>
-
-          <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs flex flex-col justify-between space-y-4">
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-[#0B132B] dark:text-amber-400 w-fit">
-                <Zap className="w-5 h-5" />
-              </div>
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white">AETHEL Mining</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Run 24-hour computational validator cycles with referral-tiered daily caps up to $500 USDT.
-              </p>
-            </div>
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800 font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
-              ${TOKEN_PRICE_USDT.toFixed(3)} USDT Index
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. HOW IT WORKS (5 steps) */}
-      <section className="py-18 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800">
-        <div className="text-center max-w-3xl mx-auto space-y-3 mb-14">
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
-            Operational Process
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-            How Aethelgard Operates
-          </h2>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            Built for private wealth clients, digital treasury managers, and credit applicants.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
           {[
             {
-              num: '01',
-              title: 'Open Account & Complete KYC',
-              desc: 'Register your digital banking profile, receive a unique Client ID (CLT-XXXX), and enable two-factor security controls.',
+              icon: Wallet,
+              title: 'Multi-Rail Funding',
+              desc: 'Verified crypto custody (BTC, ETH, USDT) and compliance-reviewed bank wire deposit requests with zero auto-credit risk.',
+              tag: 'Admin Verified Credit',
             },
             {
-              num: '02',
-              title: 'Fund via Custody or Wire Rail',
-              desc: 'Deposit via verified BTC, ETH, USDT custody addresses or submit a bank wire settlement request for compliance review.',
+              icon: TrendingUp,
+              title: 'Treasury Investments',
+              desc: 'Compare configurable packages, model non-guaranteed projections, and monitor actual credited interest per term.',
+              tag: 'Transparent Term Rules',
             },
             {
-              num: '03',
-              title: 'Allocate Treasury Investments',
-              desc: 'Compare administrator-configured plans, inspect non-guaranteed projected yields, and monitor real earnings per term.',
+              icon: Landmark,
+              title: 'Credit & Lending Desk',
+              desc: 'Calculate monthly amortization schedules, apply for credit lines, submit underwriting details, and repay online.',
+              tag: 'Full Amortization Desk',
             },
             {
-              num: '04',
-              title: 'Access Structured Credit Lines',
-              desc: 'Simulate monthly repayments with our amortization calculator, submit applications, and manage disbursements & repayments.',
+              icon: ArrowLeftRight,
+              title: 'Internal Ledger Transfers',
+              desc: 'Verify recipient Client IDs or emails and settle zero-fee account transfers with printable statement receipts.',
+              tag: 'Atomic Settlement Rail',
             },
-            {
-              num: '05',
-              title: 'Transfer, Mine & Export Statements',
-              desc: 'Send instant internal transfers, operate 24-hour AETHEL mining validators, and print verified ledger receipts anytime.',
-            },
-          ].map((s) => (
-            <div
-              key={s.num}
-              className="p-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 shadow-xs"
-            >
-              <div className="w-11 h-11 rounded-xl bg-[#0B132B] dark:bg-amber-500 text-amber-400 dark:text-slate-950 font-mono text-lg font-bold flex items-center justify-center">
-                {s.num}
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.title}
+                className="p-6 rounded-2xl border border-slate-200 bg-white flex flex-col justify-between space-y-5 hover:border-blue-300 transition-colors"
+              >
+                <div className="space-y-3">
+                  <div className="p-2.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] text-[#0F2544] w-fit">
+                    <Icon className="w-5 h-5 text-[#9A6B16]" />
+                  </div>
+                  <h3 className="font-bold text-base text-[#0F2544]">{item.title}</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">{item.desc}</p>
+                </div>
+                <div className="pt-3 border-t border-slate-100 font-mono text-[11px] font-bold text-[#9A6B16]">
+                  {item.tag}
+                </div>
               </div>
-              <h3 className="text-lg font-bold text-slate-900 dark:text-white">{s.title}</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{s.desc}</p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
-      {/* 4. MINING SPOTLIGHT */}
-      <section className="py-18 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800">
-        <div className="p-6 sm:p-12 rounded-3xl border border-slate-800 bg-[#0B132B] text-white flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-10">
+      {/* 3. AETHEL MINING & ONBOARDING SPOTLIGHT (Soft Ivory Surface) */}
+      <section className="py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200">
+        <div className="p-6 sm:p-10 rounded-3xl border border-[#E5DEC9] bg-[#FAF8F4] flex flex-col lg:flex-row items-center justify-between gap-8 lg:gap-10">
           <div className="space-y-5 max-w-xl w-full">
-            <div className="text-xs font-bold uppercase tracking-widest font-mono text-amber-400 flex items-center gap-2">
+            <div className="text-xs font-bold uppercase tracking-widest font-mono text-[#9A6B16] flex items-center gap-2">
               <Zap className="w-4 h-4" />
               <span>Computational Protocol Mining</span>
             </div>
-            <h2 className="text-2xl sm:text-4xl font-extrabold text-white tracking-tight">
-              AETHEL Mining at $0.056 USDT
+            <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F2544] tracking-tight">
+              AETHEL Mining at ${TOKEN_PRICE_USDT.toFixed(3)} USDT
             </h2>
-            <p className="text-sm text-slate-300 leading-relaxed">
-              Operate your 24-hour AETHEL validator node directly alongside your banking accounts. Daily caps scale from $5 USDT up to $500 USDT across verified referral tiers.
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Operate your 24-hour AETHEL validator node directly alongside your banking accounts. Daily caps scale from $5.00 USDT up to $500.00 USDT across verified referral tiers.
             </p>
-            <div className="flex flex-col sm:flex-row flex-wrap gap-3 sm:gap-4 pt-2">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-1">
               <button
                 type="button"
                 onClick={() => onNavigate('mining')}
-                className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs shadow-xs flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>Open Mining Operations</span>
                 <ArrowRight className="w-4 h-4" />
@@ -312,52 +229,50 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => onNavigate('referrals')}
-                className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl border border-slate-700 text-slate-200 font-bold text-xs hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] px-6 py-3 rounded-xl border border-slate-300 bg-white text-[#0F2544] font-bold text-xs hover:bg-slate-50 flex items-center justify-center cursor-pointer"
               >
                 <span>View Referral Tiers</span>
               </button>
             </div>
           </div>
 
-          <div className="w-full lg:w-96 rounded-2xl border border-slate-800 bg-slate-900 overflow-hidden shadow-lg">
+          <div className="w-full lg:w-96 rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
             <img
-              src="/src/assets/images/fintech_mining_core_1794218673627.jpg"
+              src={miningCoreImg}
               alt="AETHEL Validator Network"
               className="w-full h-44 object-cover"
             />
             <div className="p-5 space-y-2">
-              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-800">
-                <span className="text-slate-400">Validator Reference</span>
-                <span className="font-mono text-amber-400 font-bold">1.45 TH/s Base</span>
+              <div className="flex items-center justify-between text-xs pb-2 border-b border-slate-100">
+                <span className="text-slate-500">Validator Reference</span>
+                <span className="font-mono text-[#9A6B16] font-bold">1.45 TH/s Base</span>
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-slate-600">
                 24-Hour Cycle Governance: Automatically closes after 23:59:59 for manual cycle validation.
               </div>
             </div>
           </div>
         </div>
-      </section>
 
-      {/* 5. REGULATORY CLARITY NOTICE */}
-      <section className="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-b border-slate-200 dark:border-slate-800">
-        <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-col sm:flex-row items-start sm:items-center gap-4">
-          <Building2 className="w-6 h-6 text-amber-600 dark:text-amber-400 shrink-0" />
-          <div className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            <strong className="text-slate-900 dark:text-white">Platform Regulatory Notice:</strong> Aethelgard Capital Management Ltd. is an institutional digital asset management, treasury, credit, and computational mining software platform—not a chartered or licensed depository bank. Projected investment figures are illustrative and non-guaranteed.
+        {/* Concise Regulatory Clarity Strip */}
+        <div className="mt-8 p-5 rounded-2xl border border-slate-200 bg-slate-50 flex flex-col sm:flex-row items-start sm:items-center gap-4">
+          <Building2 className="w-5 h-5 text-[#9A6B16] shrink-0" />
+          <div className="text-xs text-slate-600 leading-relaxed">
+            <strong className="text-[#0F2544]">Platform Regulatory Notice:</strong> Aethelgard Capital Management Ltd. is an institutional digital asset management, treasury, credit, and computational mining software platform—not a chartered or licensed depository bank. Projected investment figures are illustrative and non-guaranteed.
           </div>
         </div>
       </section>
 
-      {/* 6. FAQ SECTION */}
-      <section className="py-18 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center space-y-3 mb-12">
-          <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wider">
+      {/* 4. FAQ SECTION */}
+      <section className="py-16 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="text-center space-y-2 mb-10">
+          <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
             Clear Guidance
           </span>
-          <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0F2544] tracking-tight">
             Frequently Asked Questions
           </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
+          <p className="text-xs sm:text-sm text-slate-600">
             Key details regarding account custody, treasury investments, loans, transfers, and AETHEL mining.
           </p>
         </div>
@@ -368,20 +283,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
             return (
               <div
                 key={idx}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-xs"
+                className="rounded-2xl border border-slate-200 bg-white overflow-hidden"
               >
                 <button
                   type="button"
                   onClick={() => setOpenFaq(isOpen ? null : idx)}
-                  className="w-full min-h-[44px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-slate-900 dark:text-white hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-[#0F2544] hover:bg-slate-50 transition-colors cursor-pointer"
                 >
                   <span>{faq.q}</span>
                   <ChevronDown
-                    className={`w-4 h-4 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-amber-500' : ''}`}
+                    className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${
+                      isOpen ? 'rotate-180 text-blue-700' : ''
+                    }`}
                   />
                 </button>
                 {isOpen && (
-                  <div className="px-5 pb-5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-800/60 pt-3">
+                  <div className="px-5 pb-5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3">
                     {faq.a}
                   </div>
                 )}

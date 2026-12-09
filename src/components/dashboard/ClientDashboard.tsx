@@ -304,18 +304,18 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen bg-slate-50 text-[#0F2544]">
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row">
-        {/* Persistent Desktop Bank Sidebar (Exact 12 Items) */}
-        <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B132B] min-h-[calc(100vh-4rem)] p-4 space-y-6">
-          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-1">
-            <div className="text-[11px] font-mono text-slate-400">Account Holder</div>
-            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">{user.fullName}</div>
+        {/* Persistent Desktop Bank Sidebar (12 Items) */}
+        <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-r border-slate-200 bg-white min-h-[calc(100vh-4rem)] p-4 space-y-6">
+          <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-1">
+            <div className="text-[11px] font-mono text-slate-500">Account Holder</div>
+            <div className="text-xs font-bold text-[#0F2544] truncate">{user.fullName}</div>
             <div className="flex items-center justify-between pt-1">
-              <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400">
+              <span className="font-mono text-[11px] font-bold text-[#9A6B16]">
                 {user.customerId}
               </span>
-              <span className="font-mono text-[10px] text-slate-500">KYC: {user.kycStatus}</span>
+              <span className="font-mono text-[10px] text-slate-600">KYC: {user.kycStatus}</span>
             </div>
           </div>
 
@@ -330,8 +330,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   onClick={() => switchTab(item.id)}
                   className={`w-full min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900'
+                      ? 'bg-blue-700 text-white shadow-xs'
+                      : 'text-[#0F2544] hover:bg-slate-100'
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
@@ -339,7 +339,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     <span>{item.label}</span>
                   </span>
                   {item.id === 'notifications' && unreadCount > 0 && (
-                    <span className="px-1.5 py-0.5 rounded-sm bg-amber-500 text-slate-950 font-mono text-[10px] font-bold">
+                    <span
+                      className={`px-1.5 py-0.5 rounded-sm font-mono text-[10px] font-bold ${
+                        isActive ? 'bg-white text-blue-700' : 'bg-[#FAF8F4] border border-[#E5DEC9] text-[#9A6B16]'
+                      }`}
+                    >
                       {unreadCount}
                     </span>
                   )}
@@ -348,14 +352,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             })}
           </nav>
 
-          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+          <div className="pt-3 border-t border-slate-200 space-y-1.5">
             <button
               type="button"
               onClick={() => onNavigate?.('referrals')}
-              className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 flex items-center justify-between cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-[#0F2544] hover:bg-slate-100 flex items-center justify-between cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <Users className="w-4 h-4 text-amber-500" />
+                <Users className="w-4 h-4 text-[#9A6B16]" />
                 <span>Referral Network</span>
               </span>
               <ChevronRight className="w-3.5 h-3.5 opacity-60" />
@@ -364,7 +368,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate?.('admin-dashboard')}
-                className="w-full px-3 py-2 rounded-xl text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 flex items-center justify-between cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#9A6B16] bg-[#FAF8F4] border border-[#E5DEC9] hover:bg-amber-50 flex items-center justify-between cursor-pointer"
               >
                 <span className="flex items-center gap-2">
                   <ShieldCheck className="w-4 h-4" />
@@ -389,8 +393,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   onClick={() => switchTab(item.id)}
                   className={`px-3 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-[#0B132B] dark:bg-amber-500 text-white dark:text-slate-950'
-                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300'
+                      ? 'bg-blue-700 text-white'
+                      : 'bg-white border border-slate-200 text-[#0F2544]'
                   }`}
                 >
                   {item.label}
@@ -401,30 +405,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           </div>
 
           {toast && (
-            <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
+            <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{toast}</span>
             </div>
           )}
 
           {loadError && (
-            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+            <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{loadError}</span>
             </div>
           )}
 
           {/* Header Bar */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-4">
             <div>
-              <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-[#0F2544] tracking-tight">
                 {SIDEBAR_ITEMS.find((i) => i.id === activeTab)?.label || 'Dashboard'}
               </h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-600">
                 Aethelgard Capital · Institutional Digital Asset &amp; Treasury Portal
               </p>
             </div>
-            <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+            <div className="text-[11px] font-mono text-slate-500">
               Ledger Status: {loading ? 'Syncing...' : 'Reconciled'}
             </div>
           </div>
@@ -432,42 +436,31 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           {/* 1. DASHBOARD */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
-              {/* Primary Hero Balance + Regulatory Clarity */}
-              <div className="p-6 rounded-2xl bg-[#0B132B] text-white border border-slate-800 shadow-lg flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              {/* Account Overview Banner (Clean Light Ivory & White, Non-Duplicative Primary Balances) */}
+              <div className="p-6 rounded-2xl bg-gradient-to-br from-[#FAF8F4] via-white to-slate-50 border border-[#E5DEC9] shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                 <div className="space-y-1.5">
-                  <div className="text-xs font-mono uppercase tracking-wider text-amber-400">
-                    Total Portfolio Balance (Cash + Active Investments + Mining)
+                  <div className="text-xs font-mono uppercase tracking-wider text-[#9A6B16] font-bold">
+                    Total Account Balance (Cash + Active Investments + Mining)
                   </div>
-                  <div className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums">
+                  <div className="text-3xl sm:text-4xl font-extrabold font-mono tabular-nums text-[#0F2544]">
                     {fmtUSD(displayedTotalBalanceUSD)}
                   </div>
-                  <p className="text-xs text-slate-300 max-w-xl">
+                  <p className="text-xs text-slate-600 max-w-xl">
                     Account {user.customerId} · Digital custody &amp; investment ledger (not a chartered depository bank).
                   </p>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                    <span className="text-slate-400 block text-[11px]">Available Cash</span>
-                    <span className="font-mono font-bold text-sm text-emerald-400">
+
+                <div className="flex flex-wrap sm:flex-nowrap items-stretch gap-3">
+                  <div className="p-4 rounded-xl bg-white border border-slate-200 min-w-[180px]">
+                    <span className="text-slate-600 block text-[11px] font-medium">Available Balance</span>
+                    <span className="font-mono font-extrabold text-xl text-emerald-700 tabular-nums mt-0.5 block">
                       {fmtUSD(overview.availableBalanceUSD)}
                     </span>
                   </div>
-                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                    <span className="text-slate-400 block text-[11px]">Investment Bal.</span>
-                    <span className="font-mono font-bold text-sm text-white">
+                  <div className="p-4 rounded-xl bg-white border border-slate-200 min-w-[180px]">
+                    <span className="text-slate-600 block text-[11px] font-medium">Investment Balance</span>
+                    <span className="font-mono font-extrabold text-xl text-[#0F2544] tabular-nums mt-0.5 block">
                       {fmtUSD(overview.activeInvestmentsUSD)}
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                    <span className="text-slate-400 block text-[11px]">Mining Balance</span>
-                    <span className="font-mono font-bold text-sm text-amber-400">
-                      {fmtUSD(liveMiningUSD)}
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-white/5 border border-white/10">
-                    <span className="text-slate-400 block text-[11px]">Loan Balance</span>
-                    <span className="font-mono font-bold text-sm text-rose-300">
-                      {fmtUSD(overview.outstandingLoanBalanceUSD)}
                     </span>
                   </div>
                 </div>
@@ -475,7 +468,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
               {/* Quick Actions (7 Functional Shortcuts) */}
               <div className="space-y-2.5">
-                <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-600">
                   Quick Banking Actions
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
@@ -494,9 +487,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         key={qa.id}
                         type="button"
                         onClick={() => switchTab(qa.id)}
-                        className="min-h-[56px] p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-amber-500 transition-all flex flex-col items-center justify-center gap-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 cursor-pointer"
+                        className="min-h-[58px] p-3 rounded-xl border border-slate-200 bg-white hover:border-blue-600 hover:bg-[#FAF8F4] transition-all flex flex-col items-center justify-center gap-1.5 text-xs font-bold text-[#0F2544] cursor-pointer"
                       >
-                        <Icon className="w-4 h-4 text-amber-500" />
+                        <Icon className="w-4 h-4 text-blue-700" />
                         <span>{qa.label}</span>
                       </button>
                     );
@@ -504,62 +497,52 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 </div>
               </div>
 
-              {/* Full 9-Metric Account Overview Grid */}
+              {/* Account Position Breakdown (Completes All 9 Distinct Metrics Without Repetition) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Total Account Balance</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums mt-1">
-                    {fmtUSD(displayedTotalBalanceUSD)}
-                  </div>
-                </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Available Balance</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-                    {fmtUSD(overview.availableBalanceUSD)}
-                  </div>
-                </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Investment Balance / Active Amount</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums mt-1">
+                <div className="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="text-xs text-slate-600">Active Investment Amount</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
                     {fmtUSD(overview.activeInvestmentsUSD)}{' '}
-                    <span className="text-xs font-normal text-slate-400">({activeInvestmentCount} active)</span>
+                    <span className="text-xs font-normal text-slate-500">({activeInvestmentCount} active)</span>
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Mining Balance</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-                    {liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} AETHEL{' '}
-                    <span className="text-xs font-normal text-slate-400">({fmtUSD(liveMiningUSD)})</span>
-                  </div>
-                </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Total Interest Earned</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                <div className="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="text-xs text-slate-600">Total Interest Earned</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
                     +{fmtUSD(overview.totalEarningsUSD)}
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Outstanding Loan Balance</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1">
+                <div className="p-4 rounded-xl border border-[#E5DEC9] bg-[#FAF8F4]">
+                  <div className="text-xs text-slate-600">Mining Balance</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-[#9A6B16] mt-1">
+                    {liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} AETHEL{' '}
+                    <span className="text-xs font-normal text-slate-600">({fmtUSD(liveMiningUSD)})</span>
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="text-xs text-slate-600">Outstanding Loan Balance</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-rose-600 mt-1">
                     {fmtUSD(overview.outstandingLoanBalanceUSD)}
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Total Deposits Confirmed</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums mt-1">
+                <div className="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="text-xs text-slate-600">Total Deposits Confirmed</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
                     {fmtUSD(overview.totalDepositsUSD)}
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Total Withdrawals Completed</div>
-                  <div className="text-xl font-extrabold font-mono tabular-nums mt-1">
+                <div className="p-4 rounded-xl border border-slate-200 bg-white">
+                  <div className="text-xs text-slate-600">Total Withdrawals Completed</div>
+                  <div className="text-xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
                     {fmtUSD(overview.totalWithdrawalsUSD)}
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-                  <div className="text-xs text-slate-500 dark:text-slate-400">Pending Inflows / Outflows</div>
-                  <div className="text-sm font-bold font-mono tabular-nums mt-2 text-slate-700 dark:text-slate-300">
-                    In: {fmtUSD(overview.pendingDepositsUSD)} · Out: {fmtUSD(overview.pendingWithdrawalsUSD)}
+                <div className="sm:col-span-2 lg:col-span-3 p-4 rounded-xl border border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-slate-600">Pending Inflows &amp; Outflows</span>
+                  <div className="text-sm font-bold font-mono tabular-nums text-[#0F2544]">
+                    Pending Deposits: <span className="text-emerald-700">{fmtUSD(overview.pendingDepositsUSD)}</span>
+                    <span className="mx-3 text-slate-300">|</span>
+                    Pending Withdrawals: <span className="text-[#9A6B16]">{fmtUSD(overview.pendingWithdrawalsUSD)}</span>
                   </div>
                 </div>
               </div>
@@ -576,13 +559,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               />
 
               {/* Recent Transactions */}
-              <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+              <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white">Recent Transactions</h3>
+                  <h3 className="text-base font-bold text-[#0F2544]">Recent Transactions</h3>
                   <button
                     type="button"
                     onClick={() => switchTab('transactions')}
-                    className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                    className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
                   >
                     View Full Ledger →
                   </button>
@@ -590,29 +573,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 {ledger.length === 0 ? (
                   <p className="text-xs text-slate-400 py-4">No ledger entries recorded yet.</p>
                 ) : (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                  <div className="divide-y divide-slate-100">
                     {ledger.slice(0, 6).map((item) => (
                       <div key={item.id} className="py-3 flex items-center justify-between gap-4 text-xs">
                         <div className="min-w-0">
-                          <div className="font-semibold text-slate-900 dark:text-white truncate">
+                          <div className="font-semibold text-[#0F2544] truncate">
                             {item.description}
                           </div>
-                          <div className="font-mono text-[11px] text-slate-400">
+                          <div className="font-mono text-[11px] text-slate-500">
                             {new Date(item.timestamp).toLocaleString()} · {item.type}
                           </div>
                         </div>
                         <div className="text-right font-mono shrink-0">
                           <div
                             className={`font-bold ${
-                              item.amountUSD >= 0
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
+                              item.amountUSD >= 0 ? 'text-emerald-700' : 'text-rose-600'
                             }`}
                           >
                             {item.amountUSD >= 0 ? '+' : '-'}
                             {fmtUSD(Math.abs(item.amountUSD))}
                           </div>
-                          <div className="text-[11px] text-slate-400">Bal {fmtUSD(item.balanceAfterUSD)}</div>
+                          <div className="text-[11px] text-slate-500">Bal {fmtUSD(item.balanceAfterUSD)}</div>
                         </div>
                       </div>
                     ))}
@@ -626,51 +607,51 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           {activeTab === 'accounts' && (
             <div className="space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+                <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono uppercase text-slate-400">Primary Cash Account</span>
-                    <span className="font-mono text-xs font-bold text-amber-600 dark:text-amber-400">
+                    <span className="text-xs font-mono uppercase text-slate-500">Primary Cash Account</span>
+                    <span className="font-mono text-xs font-bold text-[#9A6B16]">
                       {user.customerId}
                     </span>
                   </div>
-                  <div className="text-2xl font-extrabold font-mono tabular-nums">
+                  <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544]">
                     {fmtUSD(overview.availableBalanceUSD)}
                   </div>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Available for withdrawals, internal ledger transfers, investment allocation, and loan repayments.
                   </p>
                   <div className="flex gap-2 pt-2">
                     <button
                       type="button"
                       onClick={() => switchTab('deposit')}
-                      className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
                     >
                       Deposit
                     </button>
                     <button
                       type="button"
                       onClick={() => switchTab('transfer')}
-                      className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2544] text-xs font-bold cursor-pointer"
                     >
                       Transfer
                     </button>
                   </div>
                 </div>
 
-                <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+                <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-mono uppercase text-slate-400">Compliance &amp; KYC Tier</span>
-                    <span className="font-mono text-xs font-bold">{user.kycStatus}</span>
+                    <span className="text-xs font-mono uppercase text-slate-500">Compliance &amp; KYC Tier</span>
+                    <span className="font-mono text-xs font-bold text-[#0F2544]">{user.kycStatus}</span>
                   </div>
-                  <div className="text-lg font-bold text-slate-900 dark:text-white">{user.fullName}</div>
-                  <div className="text-xs font-mono text-slate-500">
+                  <div className="text-lg font-bold text-[#0F2544]">{user.fullName}</div>
+                  <div className="text-xs font-mono text-slate-600">
                     {user.email} · {user.country}
                   </div>
                   {user.kycStatus !== 'VERIFIED' && (
                     <button
                       type="button"
                       onClick={handleSubmitKyc}
-                      className="px-4 py-2 rounded-xl bg-amber-500 text-slate-950 text-xs font-bold cursor-pointer"
+                      className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
                     >
                       {user.kycStatus === 'SUBMITTED' ? 'KYC Under Review' : 'Submit KYC Verification'}
                     </button>
@@ -679,26 +660,26 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1">
-                  <div className="text-xs text-slate-500">Treasury Investments Sub-Account</div>
-                  <div className="text-xl font-extrabold font-mono">{fmtUSD(overview.activeInvestmentsUSD)}</div>
-                  <div className="text-[11px] text-emerald-600 dark:text-emerald-400">
+                <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <div className="text-xs text-slate-600">Treasury Investments Sub-Account</div>
+                  <div className="text-xl font-extrabold font-mono text-[#0F2544]">{fmtUSD(overview.activeInvestmentsUSD)}</div>
+                  <div className="text-[11px] text-emerald-700">
                     +{fmtUSD(overview.totalEarningsUSD)} earned
                   </div>
                 </div>
-                <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1">
-                  <div className="text-xs text-slate-500">Credit &amp; Loan Obligation</div>
-                  <div className="text-xl font-extrabold font-mono text-rose-600 dark:text-rose-400">
+                <div className="p-5 rounded-2xl border border-slate-200 bg-white space-y-1">
+                  <div className="text-xs text-slate-600">Credit &amp; Loan Obligation</div>
+                  <div className="text-xl font-extrabold font-mono text-rose-600">
                     {fmtUSD(overview.outstandingLoanBalanceUSD)}
                   </div>
-                  <div className="text-[11px] text-slate-400">{loans.length} credit record(s)</div>
+                  <div className="text-[11px] text-slate-500">{loans.length} credit record(s)</div>
                 </div>
-                <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-1">
-                  <div className="text-xs text-slate-500">AETHEL Computational Vault</div>
-                  <div className="text-xl font-extrabold font-mono text-amber-600 dark:text-amber-400">
+                <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] space-y-1">
+                  <div className="text-xs text-slate-600">AETHEL Computational Vault</div>
+                  <div className="text-xl font-extrabold font-mono text-[#9A6B16]">
                     {liveMiningAethel.toFixed(2)} AETHEL
                   </div>
-                  <div className="text-[11px] text-slate-400">Valued at {fmtUSD(liveMiningUSD)}</div>
+                  <div className="text-[11px] text-slate-600">Valued at {fmtUSD(liveMiningUSD)}</div>
                 </div>
               </div>
             </div>
@@ -784,13 +765,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
           {/* 10. NOTIFICATIONS */}
           {activeTab === 'notifications' && (
-            <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
+            <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                  <h2 className="text-base font-bold text-[#0F2544]">
                     Notifications &amp; Account Alerts ({unreadCount} unread)
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-slate-600">
                     Real-time alerts for deposits, withdrawals, transfers, loans, and interest settlements
                   </p>
                 </div>
@@ -798,9 +779,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <button
                     type="button"
                     onClick={handleEnableBrowserAlerts}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2544] text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
                   >
-                    <BellRing className="w-3.5 h-3.5 text-amber-500" />
+                    <BellRing className="w-3.5 h-3.5 text-[#9A6B16]" />
                     <span>Desktop Alerts</span>
                   </button>
                   <button
@@ -811,7 +792,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       await fetchAllData();
                       showToast('All notifications marked as read.');
                     }}
-                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 disabled:opacity-40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="min-h-[38px] px-3 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white disabled:opacity-40 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                   >
                     <CheckCheck className="w-3.5 h-3.5" />
                     <span>Mark All Read</span>
@@ -828,19 +809,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       key={n.id}
                       className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs ${
                         n.read
-                          ? 'border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-800/30 opacity-80'
-                          : 'border-amber-400/60 bg-amber-50/40 dark:bg-amber-950/20'
+                          ? 'border-slate-200 bg-slate-50/60 opacity-85'
+                          : 'border-[#E5DEC9] bg-[#FAF8F4]'
                       }`}
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-bold text-slate-900 dark:text-white">{n.title}</span>
-                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700">
+                          <span className="font-bold text-[#0F2544]">{n.title}</span>
+                          <span className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-slate-200 bg-white text-slate-600">
                             {n.type}
                           </span>
                         </div>
-                        <p className="text-slate-600 dark:text-slate-300">{n.message}</p>
-                        <div className="font-mono text-[11px] text-slate-400">
+                        <p className="text-slate-600">{n.message}</p>
+                        <div className="font-mono text-[11px] text-slate-500">
                           {new Date(n.timestamp).toLocaleString()}
                         </div>
                       </div>
@@ -851,7 +832,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             await api.markNotificationRead(n.id);
                             await fetchAllData();
                           }}
-                          className="self-start sm:self-center px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-[11px] font-bold cursor-pointer shrink-0"
+                          className="self-start sm:self-center px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[#0F2544] text-[11px] font-bold cursor-pointer shrink-0"
                         >
                           Mark Read
                         </button>
@@ -868,93 +849,93 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form
                 onSubmit={handleSaveProfile}
-                className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4"
+                className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 bg-white space-y-4"
               >
-                <h2 className="text-base font-bold text-slate-900 dark:text-white">
+                <h2 className="text-base font-bold text-[#0F2544]">
                   Account Profile &amp; Security Settings
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Full Legal Name</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Full Legal Name</label>
                     <input
                       type="text"
                       value={profileName}
                       onChange={(e) => setProfileName(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Phone Number</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
                     <input
                       type="text"
                       value={profilePhone}
                       onChange={(e) => setProfilePhone(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Country / Jurisdiction</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Country / Jurisdiction</label>
                     <input
                       type="text"
                       value={profileCountry}
                       onChange={(e) => setProfileCountry(e.target.value)}
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold mb-1">Registered Email</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email</label>
                     <input
                       type="text"
                       disabled
                       value={user.email}
-                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-xs text-slate-500"
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 text-xs text-slate-500"
                     />
                   </div>
                 </div>
 
-                <label className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 cursor-pointer text-xs">
+                <label className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer text-xs">
                   <div>
-                    <div className="font-bold">Two-Factor Authentication (2FA)</div>
-                    <div className="text-slate-500">Additional verification protection for sensitive transfers</div>
+                    <div className="font-bold text-[#0F2544]">Two-Factor Authentication (2FA)</div>
+                    <div className="text-slate-600">Additional verification protection for sensitive transfers</div>
                   </div>
                   <input
                     type="checkbox"
                     checked={twoFactorEnabled}
                     onChange={(e) => setTwoFactorEnabled(e.target.checked)}
-                    className="w-4 h-4 rounded text-amber-500"
+                    className="w-4 h-4 rounded text-blue-700"
                   />
                 </label>
 
                 <button
                   type="submit"
                   disabled={savingProfile}
-                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold cursor-pointer"
+                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
                 >
                   {savingProfile ? 'Saving Preferences...' : 'Save Account Preferences'}
                 </button>
               </form>
 
-              <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4 text-xs">
-                <h3 className="text-base font-bold">KYC &amp; Account Verification</h3>
-                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 space-y-1.5 font-mono">
+              <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 bg-white space-y-4 text-xs">
+                <h3 className="text-base font-bold text-[#0F2544]">KYC &amp; Account Verification</h3>
+                <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-1.5 font-mono text-[#0F2544]">
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Account ID</span>
+                    <span className="text-slate-600">Account ID</span>
                     <span className="font-bold">{user.customerId}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">KYC Status</span>
+                    <span className="text-slate-600">KYC Status</span>
                     <span className="font-bold">{user.kycStatus}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Account Status</span>
-                    <span className="font-bold text-emerald-600 dark:text-emerald-400">{user.status}</span>
+                    <span className="text-slate-600">Account Status</span>
+                    <span className="font-bold text-emerald-700">{user.status}</span>
                   </div>
                 </div>
                 {user.kycStatus !== 'VERIFIED' && (
                   <button
                     type="button"
                     onClick={handleSubmitKyc}
-                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-amber-500 text-slate-950 font-bold cursor-pointer"
+                    className="w-full min-h-[44px] py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer"
                   >
                     {user.kycStatus === 'SUBMITTED'
                       ? 'KYC Submitted — Pending Review'
@@ -968,14 +949,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           {/* 12. SUPPORT */}
           {activeTab === 'support' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-4">
-                <h2 className="text-base font-bold">Help &amp; Client Support Desk</h2>
+              <div className="lg:col-span-7 p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
+                <h2 className="text-base font-bold text-[#0F2544]">Help &amp; Client Support Desk</h2>
                 {supportSubmitted ? (
-                  <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-xs space-y-2">
-                    <div className="font-bold text-emerald-700 dark:text-emerald-300">
+                  <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-2">
+                    <div className="font-bold text-emerald-700">
                       Inquiry Logged for Client Relations
                     </div>
-                    <p>
+                    <p className="text-slate-700">
                       Our institutional support team responds to {user.email} or via {settings.supportEmail}.
                     </p>
                     <button
@@ -985,7 +966,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         setSupportSubject('');
                         setSupportMessage('');
                       }}
-                      className="px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 font-bold cursor-pointer"
+                      className="px-4 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white font-bold cursor-pointer"
                     >
                       Send Another Inquiry
                     </button>
@@ -1000,30 +981,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     className="space-y-4"
                   >
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Topic / Subject</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Topic / Subject</label>
                       <input
                         type="text"
                         required
                         value={supportSubject}
                         onChange={(e) => setSupportSubject(e.target.value)}
                         placeholder="e.g. Wire settlement confirmation, loan underwriting..."
-                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold mb-1">Details</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Details</label>
                       <textarea
                         rows={4}
                         required
                         value={supportMessage}
                         onChange={(e) => setSupportMessage(e.target.value)}
                         placeholder="Include any relevant DEP- / WTH- / LN- / TRF- reference..."
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs"
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
                       />
                     </div>
                     <button
                       type="submit"
-                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950 text-xs font-bold cursor-pointer"
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold cursor-pointer"
                     >
                       Submit Support Request
                     </button>
@@ -1031,22 +1012,22 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 )}
               </div>
 
-              <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3 text-xs">
-                <h3 className="text-base font-bold">Direct Governance Contacts</h3>
-                <p className="text-slate-500">Compliance &amp; Clearing: <strong className="font-mono">{settings.supportEmail}</strong></p>
-                <p className="text-slate-500">Jurisdiction: {settings.regulatoryJurisdiction}</p>
+              <div className="lg:col-span-5 p-6 rounded-2xl border border-slate-200 bg-white space-y-3 text-xs">
+                <h3 className="text-base font-bold text-[#0F2544]">Direct Governance Contacts</h3>
+                <p className="text-slate-600">Compliance &amp; Clearing: <strong className="font-mono text-[#0F2544]">{settings.supportEmail}</strong></p>
+                <p className="text-slate-600">Jurisdiction: {settings.regulatoryJurisdiction}</p>
                 <div className="pt-2 space-y-1.5">
                   <button
                     type="button"
                     onClick={() => onNavigate?.('faq')}
-                    className="block text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+                    className="block text-blue-700 font-semibold hover:underline cursor-pointer"
                   >
                     Read Platform FAQ →
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigate?.('legal-risk')}
-                    className="block text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
+                    className="block text-blue-700 font-semibold hover:underline cursor-pointer"
                   >
                     Review Risk &amp; Custody Disclosures →
                   </button>
