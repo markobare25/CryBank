@@ -347,7 +347,7 @@
     },
     "MiningActivityRecord": {
       "title": "MiningActivityRecord",
-      "description": "Completed 24-hour computational mining cycle log.",
+      "description": "Completed 24-hour computational mining cycle or administrative mining coin adjustment log.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "maxLength": 128 },
@@ -359,7 +359,14 @@
         "usdtEquivalent": { "type": "number" },
         "hashRateTH": { "type": "number" },
         "startedAt": { "type": "string", "maxLength": 64 },
-        "completedAt": { "type": "string", "format": "date-time" }
+        "completedAt": { "type": "string", "format": "date-time" },
+        "recordType": { "type": "string", "enum": ["MINING_CYCLE", "ADMIN_ADJUSTMENT"] },
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 300 },
+        "adjustedByEmail": { "type": "string", "maxLength": 160 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "balanceBeforeAethel": { "type": "number" },
+        "balanceAfterAethel": { "type": "number" }
       },
       "required": ["userId", "customerId", "packageName", "durationSeconds", "aethelEarned", "usdtEquivalent", "hashRateTH", "startedAt", "completedAt"]
     },
@@ -388,7 +395,8 @@
             "TRANSFER_OUT",
             "TRANSFER_IN",
             "MINING_CLAIM",
-            "FEE_CHARGED"
+            "FEE_CHARGED",
+            "ADMIN_BALANCE_ADJUSTMENT"
           ]
         },
         "amountUSD": { "type": "number" },
@@ -468,6 +476,44 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["weeklyReturnRate", "isReturnGuaranteed", "minDepositUSD", "minWithdrawalUSD", "withdrawalFeePercentage", "defaultTermDurationWeeks", "legalTermsApproved", "updatedAt"]
+    },
+    "SupportThread": {
+      "title": "SupportThread",
+      "description": "One-on-one client support conversation thread metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "clientEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "lastMessagePreview": { "type": "string", "maxLength": 240 },
+        "lastMessageSenderRole": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "unreadByAdminCount": { "type": "number" },
+        "unreadByClientCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "clientName", "clientEmail", "lastMessagePreview", "lastMessageSenderRole", "lastMessageAt", "unreadByAdminCount", "unreadByClientCount", "createdAt", "updatedAt"]
+    },
+    "SupportMessage": {
+      "title": "SupportMessage",
+      "description": "Individual live support chat message inside a client thread.",
+      "type": "object",
+      "properties": {
+        "threadId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderRole": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
+        "subject": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 2000 },
+        "readByAdmin": { "type": "boolean" },
+        "readByClient": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["threadId", "userId", "customerId", "senderId", "senderName", "senderRole", "body", "readByAdmin", "readByClient", "createdAt"]
     }
   },
   "firestore": {
@@ -546,6 +592,14 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/PlatformSettings" },
       "description": "Platform configuration parameters."
+    },
+    "/supportThreads/{userId}": {
+      "schema": { "$ref": "#/entities/SupportThread" },
+      "description": "One-on-one client customer support conversation threads."
+    },
+    "/supportThreads/{userId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/SupportMessage" },
+      "description": "Messages belonging to a specific client support thread."
     }
   }
 }

@@ -5,6 +5,11 @@ import {
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
+  GoogleAuthProvider,
+  signInWithPopup,
+  EmailAuthProvider,
+  reauthenticateWithCredential,
+  updatePassword,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -21,6 +26,8 @@ import {
   serverTimestamp,
   writeBatch,
   runTransaction,
+  onSnapshot,
+  orderBy,
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db, authPersistenceReady, handleFirestoreError, OperationType } from './firebase.ts';
@@ -50,6 +57,9 @@ import type {
   AdminPlatformOverview,
   CollateralMethod,
   CollateralAsset,
+  SupportThread,
+  SupportMessage,
+  AdminAuthStatus,
 } from '../types/index.ts';
 import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
@@ -87,7 +97,29 @@ import { localFallback } from './localFallback.ts';
 const TOKEN_KEY = 'aethelgard_auth_token';
 const AUTH_MODE_KEY = 'aethelgard_auth_mode';
 const VERIFIED_KYC_BACKUP_KEY = 'aethelgard_verified_kyc_v1';
-const ADMIN_EMAIL = 'markobare25@gmail.com';
+const AUTHORIZED_SUPER_ADMIN_EMAIL = 'markobare25@gmail.com';
+
+type SessionRevokedListener = (reason: string) => void;
+const sessionRevokedListeners = new Set<SessionRevokedListener>();
+
+export const onSessionRevoked = (listener: SessionRevokedListener) => {
+  sessionRevokedListeners.add(listener);
+  return () => {
+    sessionRevokedListeners.delete(listener);
+  };
+};
+
+function notifySessionRevoked(reason: string) {
+  authStorage.clearToken();
+  authStorage.clearMode();
+  sessionRevokedListeners.forEach((fn) => {
+    try {
+      fn(reason);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
 
 function readVerifiedBackup(uid: string): { isVerified?: boolean; kycDetails?: KycVerificationData; fullName?: string; country?: string } | null {
   try {
@@ -185,6 +217,18 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
+    if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
+      notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
+    } else if (
+      res.status === 401 &&
+      path !== '/api/auth/login' &&
+      path !== '/api/admin/auth/login' &&
+      path !== '/api/admin/auth/setup' &&
+      path !== '/api/admin/auth/change-password' &&
+      isServerSession()
+    ) {
+      notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
+    }
     if (!data?.error && (res.status === 404 || res.status === 405 || res.status >= 502)) {
       throw new BackendUnavailableError(res.status);
     }
@@ -410,16 +454,38 @@ export function mapFirebaseAuthError(err: any): string {
   }
 }
 
-function isBootstrappedAdmin(fbUser: FirebaseUser | null): boolean {
-  if (!fbUser) return false;
-  return fbUser.email?.toLowerCase() === ADMIN_EMAIL && fbUser.emailVerified === true;
-}
-
 async function resolveAdminFlag(fbUser: FirebaseUser): Promise<boolean> {
-  if (isBootstrappedAdmin(fbUser)) return true;
+  if ((fbUser.email || '').trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+    return false;
+  }
   try {
     const adminDoc = await getDoc(doc(db, 'admins', fbUser.uid));
-    return adminDoc.exists();
+    if (adminDoc.exists()) return true;
+  } catch {
+    // ignore read failure
+  }
+  return false;
+}
+
+async function verifyOrProvisionFirebaseAdmin(fbUser: FirebaseUser): Promise<boolean> {
+  if ((fbUser.email || '').trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+    return false;
+  }
+  if (await resolveAdminFlag(fbUser)) return true;
+  try {
+    const userSnap = await getDoc(doc(db, 'users', fbUser.uid));
+    if (userSnap.exists() && userSnap.data()?.role === 'ADMIN') return true;
+  } catch {
+    // ignore
+  }
+  // Server-authoritative check: only succeeds if Firestore rules recognize user as the bootstrapped Super Admin
+  try {
+    await setDoc(doc(db, 'admins', fbUser.uid), {
+      uid: fbUser.uid,
+      email: (fbUser.email || '').toLowerCase(),
+      createdAt: serverTimestamp(),
+    });
+    return true;
   } catch {
     return false;
   }
@@ -430,6 +496,8 @@ function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolea
   const kycStatus: User['kycStatus'] =
     data.kycStatus === 'VERIFIED' || backup?.isVerified ? 'VERIFIED' : data.kycStatus || 'UNVERIFIED';
   const isVerified = Boolean(data.isVerified || kycStatus === 'VERIFIED' || backup?.isVerified);
+  const emailLower = (data.email || '').trim().toLowerCase();
+  const isSuperAdmin = (isAdminFlag || data.role === 'ADMIN') && emailLower === AUTHORIZED_SUPER_ADMIN_EMAIL;
   return {
     id,
     customerId: data.customerId || generateCustomerId(id),
@@ -437,7 +505,7 @@ function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolea
     email: data.email || '',
     phone: data.phone || '',
     country: backup?.country || data.country || 'United Kingdom',
-    role: isAdminFlag || data.role === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+    role: isSuperAdmin ? 'ADMIN' : 'CLIENT',
     kycStatus,
     isVerified,
     kycDetails: data.kycDetails || backup?.kycDetails,
@@ -631,14 +699,14 @@ async function ensureUserProfile(
 }
 
 async function ensureAdminDefaults(fbUser: FirebaseUser): Promise<void> {
-  if (!isBootstrappedAdmin(fbUser)) return;
+  if (!(await resolveAdminFlag(fbUser))) return;
   try {
     const adminRef = doc(db, 'admins', fbUser.uid);
     const adminSnap = await getDoc(adminRef);
-    if (!adminSnap.exists()) {
+    if (!adminSnap.exists() && fbUser.email) {
       await setDoc(adminRef, {
         uid: fbUser.uid,
-        email: fbUser.email || ADMIN_EMAIL,
+        email: fbUser.email.toLowerCase(),
         createdAt: serverTimestamp(),
       });
     }
@@ -918,6 +986,40 @@ function mapLedger(id: string, d: Record<string, any>): LedgerEntry {
   };
 }
 
+function mapSupportThread(id: string, d: Record<string, any>): SupportThread {
+  return {
+    id,
+    userId: d.userId || id,
+    customerId: d.customerId || id,
+    clientName: d.clientName || 'Client Account',
+    clientEmail: d.clientEmail || '',
+    lastMessagePreview: d.lastMessagePreview || '',
+    lastMessageSenderRole: d.lastMessageSenderRole === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+    lastMessageAt: typeof d.lastMessageAt === 'string' ? d.lastMessageAt : toIso(d.updatedAt),
+    unreadByAdminCount: Number(d.unreadByAdminCount || 0),
+    unreadByClientCount: Number(d.unreadByClientCount || 0),
+    createdAt: toIso(d.createdAt),
+    updatedAt: toIso(d.updatedAt),
+  };
+}
+
+function mapSupportMessage(id: string, d: Record<string, any>): SupportMessage {
+  return {
+    id,
+    threadId: d.threadId || d.userId || '',
+    userId: d.userId || '',
+    customerId: d.customerId || '',
+    senderId: d.senderId || '',
+    senderName: d.senderName || 'Support',
+    senderRole: d.senderRole === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+    subject: d.subject,
+    body: d.body || '',
+    readByAdmin: Boolean(d.readByAdmin),
+    readByClient: Boolean(d.readByClient),
+    createdAt: toIso(d.createdAt),
+  };
+}
+
 function computeOverviewFromRecords(
   uid: string,
   rawUser: Record<string, any>,
@@ -1164,6 +1266,166 @@ export const api = {
       if (err?.message?.startsWith('{')) throw err;
       throw new Error(mapFirebaseAuthError(err));
     }
+  },
+
+  getAdminAuthStatus: async (): Promise<AdminAuthStatus> => {
+    try {
+      return await serverFetch<AdminAuthStatus>('/api/admin/auth/status');
+    } catch {
+      return {
+        email: AUTHORIZED_SUPER_ADMIN_EMAIL,
+        passwordConfigured: true,
+        envConfigured: false,
+      };
+    }
+  },
+
+  setupSuperAdmin: async (payload: { email: string; password: string }) => {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    if (cleanEmail !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      throw new Error('Only the designated Super Administrator account may be initialized.');
+    }
+    const res = await serverFetch<{ user: User; token: string; message: string }>(
+      '/api/admin/auth/setup',
+      {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail, password: payload.password }),
+      }
+    );
+    if (auth.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
+    authStorage.setMode('server');
+    authStorage.setToken(res.token);
+    return res;
+  },
+
+  changeAdminPassword: async (payload: { currentPassword: string; newPassword: string }) => {
+    const pwCheck = validateStrongPassword(payload.newPassword);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
+    }
+    if (isServerSession()) {
+      return await serverFetch<{ success: boolean; message: string }>(
+        '/api/admin/auth/change-password',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+    }
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      throw new Error('Active administrator session required.');
+    }
+    if (fbUser.email.trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      throw new Error('Only the Super Administrator can update these credentials.');
+    }
+    try {
+      const credential = EmailAuthProvider.credential(fbUser.email, payload.currentPassword);
+      await reauthenticateWithCredential(fbUser, credential);
+      await updatePassword(fbUser, payload.newPassword);
+      return { success: true, message: 'Super Administrator password updated securely.' };
+    } catch (err: any) {
+      throw new Error(mapFirebaseAuthError(err));
+    }
+  },
+
+  adminLogin: async (payload: { email: string; password: string }) => {
+    const cleanEmail = payload.email.trim();
+    if (!cleanEmail || !payload.password) {
+      throw new Error('Administrator email and password are required.');
+    }
+    if (cleanEmail.toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      throw new Error('Restricted access: only the authorized Super Administrator may sign in here.');
+    }
+
+    try {
+      const res = await serverFetch<{ user: User; token: string; message: string }>(
+        '/api/admin/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: cleanEmail, password: payload.password }),
+        }
+      );
+      if (res.user.role !== 'ADMIN' || res.user.email.toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+        throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
+      }
+      if (auth.currentUser) {
+        await signOut(auth).catch(() => {});
+      }
+      authStorage.setMode('server');
+      authStorage.setToken(res.token);
+      return res;
+    } catch (serverErr: any) {
+      if (
+        serverErr instanceof Error &&
+        (serverErr.message.includes('Administrator clearance required') ||
+          serverErr.message.includes('Restricted access'))
+      ) {
+        throw serverErr;
+      }
+
+      // Attempt Firebase Email/Password authentication if backend auth did not match or was unavailable
+      try {
+        await authPersistenceReady;
+        const cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
+        const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
+        const { user } = await ensureUserProfile(cred.user);
+        const effectiveAdmin =
+          (isFbAdmin || user.role === 'ADMIN') &&
+          user.email.trim().toLowerCase() === AUTHORIZED_SUPER_ADMIN_EMAIL;
+        if (!effectiveAdmin) {
+          await signOut(auth);
+          throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
+        }
+        if (user.status === 'SUSPENDED') {
+          await signOut(auth);
+          throw new Error('This administrator account has been suspended.');
+        }
+        const token = await cred.user.getIdToken();
+        authStorage.setMode('firebase');
+        authStorage.setToken(token);
+        return {
+          user: { ...user, role: 'ADMIN' as const },
+          token,
+          message: 'Administrator session established.',
+        };
+      } catch (fbErr: any) {
+        if (fbErr?.message?.includes('Administrator clearance required')) {
+          throw fbErr;
+        }
+        if (serverErr instanceof Error && !(serverErr instanceof BackendUnavailableError)) {
+          throw serverErr;
+        }
+        throw new Error('Invalid administrator email or password.');
+      }
+    }
+  },
+
+  adminLoginWithGoogle: async () => {
+    await authPersistenceReady;
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    if ((cred.user.email || '').trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      await signOut(auth);
+      throw new Error('Administrator clearance required. This Google account is not authorized as Super Administrator.');
+    }
+    const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
+    const { user } = await ensureUserProfile(cred.user);
+    if (!isFbAdmin && user.role !== 'ADMIN') {
+      await signOut(auth);
+      throw new Error('Administrator clearance required. This Google account is not authorized as an administrator.');
+    }
+    const token = await cred.user.getIdToken();
+    authStorage.setMode('firebase');
+    authStorage.setToken(token);
+    return {
+      user: { ...user, role: 'ADMIN' as const },
+      token,
+      message: 'Administrator session established.',
+    };
   },
 
   logout: async () => {
@@ -3153,11 +3415,211 @@ export const api = {
     return { overview, settings };
   },
 
+  // --- Live Customer Support Chat (Client) ---
+  getClientSupportMessages: async (
+    markRead = true
+  ): Promise<{ thread: SupportThread | null; messages: SupportMessage[] }> => {
+    if (isServerSession()) {
+      return await serverFetch(`/api/client/support/messages?markRead=${markRead ? 'true' : 'false'}`);
+    }
+    if (isLocalSession()) {
+      return await localFallback.getClientSupportMessages(authStorage.getToken(), markRead);
+    }
+    const fbUser = requireCurrentUser();
+    const threadRef = doc(db, 'supportThreads', fbUser.uid);
+    const [threadSnap, msgSnap] = await Promise.all([
+      getDoc(threadRef),
+      getDocs(
+        query(collection(db, 'supportThreads', fbUser.uid, 'messages'), orderBy('createdAt', 'asc'), limit(200))
+      ),
+    ]);
+    const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
+    const messages = msgSnap.docs.map((d) => mapSupportMessage(d.id, d.data()));
+    if (markRead && thread && thread.unreadByClientCount > 0) {
+      await updateDoc(threadRef, { unreadByClientCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
+      messages.forEach((m) => {
+        if (m.senderRole === 'ADMIN' && !m.readByClient) {
+          updateDoc(doc(db, 'supportThreads', fbUser.uid, 'messages', m.id), { readByClient: true }).catch(() => {});
+          m.readByClient = true;
+        }
+      });
+      thread.unreadByClientCount = 0;
+    }
+    return { thread, messages };
+  },
+
+  sendClientSupportMessage: async (
+    body: string,
+    subject?: string
+  ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
+    if (isServerSession()) {
+      return await serverFetch('/api/client/support/messages', {
+        method: 'POST',
+        body: JSON.stringify({ body, subject }),
+      });
+    }
+    if (isLocalSession()) {
+      return await localFallback.sendClientSupportMessage(authStorage.getToken(), body, subject);
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    if (user.status === 'SUSPENDED') {
+      throw new Error('This account has been restricted by compliance oversight.');
+    }
+    const cleanBody = body.trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a message.');
+    const cleanSubject = subject?.trim().slice(0, 160);
+    const nowIso = new Date().toISOString();
+    const threadRef = doc(db, 'supportThreads', fbUser.uid);
+    const existingSnap = await getDoc(threadRef);
+    const prevUnreadAdmin = existingSnap.exists() ? Number(existingSnap.data()?.unreadByAdminCount || 0) : 0;
+
+    await setDoc(
+      threadRef,
+      {
+        userId: fbUser.uid,
+        customerId: user.customerId,
+        clientName: user.fullName,
+        clientEmail: user.email,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'CLIENT',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: prevUnreadAdmin + 1,
+        unreadByClientCount: 0,
+        createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    const msgId = generateId('msg');
+    await setDoc(
+      doc(db, 'supportThreads', fbUser.uid, 'messages', msgId),
+      stripUndefined({
+        threadId: fbUser.uid,
+        userId: fbUser.uid,
+        customerId: user.customerId,
+        senderId: fbUser.uid,
+        senderName: user.fullName,
+        senderRole: 'CLIENT' as const,
+        subject: cleanSubject,
+        body: cleanBody,
+        readByAdmin: false,
+        readByClient: true,
+        createdAt: serverTimestamp(),
+      })
+    );
+
+    const thread: SupportThread = {
+      id: fbUser.uid,
+      userId: fbUser.uid,
+      customerId: user.customerId,
+      clientName: user.fullName,
+      clientEmail: user.email,
+      lastMessagePreview: cleanBody.slice(0, 180),
+      lastMessageSenderRole: 'CLIENT',
+      lastMessageAt: nowIso,
+      unreadByAdminCount: prevUnreadAdmin + 1,
+      unreadByClientCount: 0,
+      createdAt: existingSnap.exists() ? toIso(existingSnap.data()?.createdAt) : nowIso,
+      updatedAt: nowIso,
+    };
+    const message: SupportMessage = {
+      id: msgId,
+      threadId: fbUser.uid,
+      userId: fbUser.uid,
+      customerId: user.customerId,
+      senderId: fbUser.uid,
+      senderName: user.fullName,
+      senderRole: 'CLIENT',
+      subject: cleanSubject,
+      body: cleanBody,
+      readByAdmin: false,
+      readByClient: true,
+      createdAt: nowIso,
+    };
+    return { thread, message };
+  },
+
+  subscribeClientSupport: (
+    onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void
+  ): (() => void) => {
+    if (isServerSession() || isLocalSession() || !auth.currentUser) {
+      let stopped = false;
+      const run = () => {
+        if (stopped) return;
+        api
+          .getClientSupportMessages(true)
+          .then((res) => {
+            if (!stopped) onUpdate(res);
+          })
+          .catch(() => {});
+      };
+      run();
+      const timer = setInterval(run, 3000);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    }
+
+    const uid = auth.currentUser.uid;
+    let latestThread: SupportThread | null = null;
+    let latestMessages: SupportMessage[] = [];
+    const emit = () => onUpdate({ thread: latestThread, messages: latestMessages });
+
+    const unsubThread = onSnapshot(
+      doc(db, 'supportThreads', uid),
+      (snap) => {
+        latestThread = snap.exists() ? mapSupportThread(snap.id, snap.data()) : null;
+        emit();
+      },
+      () => {}
+    );
+    const unsubMsgs = onSnapshot(
+      query(collection(db, 'supportThreads', uid, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
+      (snap) => {
+        latestMessages = snap.docs.map((d) => mapSupportMessage(d.id, d.data()));
+        emit();
+      },
+      () => {}
+    );
+    return () => {
+      unsubThread();
+      unsubMsgs();
+    };
+  },
+
+  subscribeUserStatus: (
+    uid: string,
+    onBlockedOrDeleted: (reason: string) => void
+  ): (() => void) => {
+    if (!auth.currentUser || auth.currentUser.uid !== uid) {
+      return () => {};
+    }
+    let initialized = false;
+    return onSnapshot(
+      doc(db, 'users', uid),
+      (snap) => {
+        if (!snap.exists()) {
+          if (initialized) {
+            onBlockedOrDeleted('Your account has been closed by an administrator.');
+          }
+          return;
+        }
+        initialized = true;
+        if (snap.data()?.status === 'SUSPENDED') {
+          onBlockedOrDeleted('Your account has been restricted by compliance oversight.');
+        }
+      },
+      () => {}
+    );
+  },
+
   // --- Admin ---
   getAdminOverview: async (): Promise<{ overview: AdminPlatformOverview; settings: PlatformSettings }> => {
     if (isServerSession()) return await serverFetch('/api/admin/overview');
     requireCurrentUser();
-    const [{ clients }, { deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, settings] =
+    const [{ clients }, { deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, { threads }, settings] =
       await Promise.all([
         api.getClients(),
         api.getAllDeposits(),
@@ -3165,6 +3627,7 @@ export const api = {
         api.getAllWithdrawals(),
         api.getAllLoans(),
         api.getAllTransfers(),
+        api.getAdminSupportThreads().catch(() => ({ threads: [] as SupportThread[] })),
         fetchPlatformSettings(),
       ]);
 
@@ -3174,11 +3637,21 @@ export const api = {
     const pendingWithdrawals = withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
     const completedWithdrawals = withdrawals.filter((w) => w.status === 'COMPLETED');
     const activeLoans = loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
+    const verifiedClients = clients.filter((c) => c.kycStatus === 'VERIFIED').length;
+    const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
+    const totalPlatformBalancesUSD = round2(
+      clients.reduce((sum, c) => sum + (c.financialOverview?.availableBalanceUSD || 0), 0)
+    );
+    const unreadSupportMessagesCount = threads.reduce((sum, t) => sum + (t.unreadByAdminCount || 0), 0);
 
     return {
       overview: {
         totalRegisteredClients: clients.length,
-        verifiedClients: clients.filter((c) => c.kycStatus === 'VERIFIED').length,
+        verifiedClients,
+        unverifiedClients: clients.length - verifiedClients,
+        blockedAccounts,
+        totalPlatformBalancesUSD,
+        unreadSupportMessagesCount,
         totalConfirmedDepositsUSD: round2(confirmedDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
         pendingDepositsCount: pendingDeposits.length,
         pendingDepositsUSD: round2(pendingDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
@@ -3210,37 +3683,39 @@ export const api = {
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'users'), limit(200)));
     return {
-      clients: snap.docs.map((docSnap) => {
-        const d = docSnap.data();
-        const user = mapDocToUser(docSnap.id, d, d.role === 'ADMIN');
-        const avail = typeof d.sampleBalanceUSDT === 'number' ? d.sampleBalanceUSDT : 0;
-        const invested = typeof d.investedBalanceUSDT === 'number' ? d.investedBalanceUSDT : 0;
-        const aethel = typeof d.aethelBalance === 'number' ? d.aethelBalance : 0;
-        return {
-          ...user,
-          financialOverview: {
-            totalBalanceUSD: round2(avail + invested + aethel * TOKEN_PRICE_USDT),
-            availableBalanceUSD: round2(avail),
-            totalInvestedUSD: round2(invested),
-            activeInvestmentsUSD: round2(invested),
-            completedInvestmentsUSD: 0,
-            totalEarningsUSD: 0,
-            miningBalanceAethel: round2(aethel),
-            miningBalanceUSD: round2(aethel * TOKEN_PRICE_USDT),
-            outstandingLoanBalanceUSD: 0,
-            totalDepositsUSD: 0,
-            totalWithdrawalsUSD: 0,
-            totalTransfersInUSD: 0,
-            totalTransfersOutUSD: 0,
-            pendingDepositsUSD: 0,
-            pendingWithdrawalsUSD: 0,
-            weeklyProjectedEarningsUSD: round2(invested * 0.02),
-            monthlyActivity: [],
-            balanceHistory: [],
-            investmentPerformance: [],
-          },
-        };
-      }),
+      clients: snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          const user = mapDocToUser(docSnap.id, d, d.role === 'ADMIN');
+          const avail = typeof d.sampleBalanceUSDT === 'number' ? d.sampleBalanceUSDT : 0;
+          const invested = typeof d.investedBalanceUSDT === 'number' ? d.investedBalanceUSDT : 0;
+          const aethel = typeof d.aethelBalance === 'number' ? d.aethelBalance : 0;
+          return {
+            ...user,
+            financialOverview: {
+              totalBalanceUSD: round2(avail + invested + aethel * TOKEN_PRICE_USDT),
+              availableBalanceUSD: round2(avail),
+              totalInvestedUSD: round2(invested),
+              activeInvestmentsUSD: round2(invested),
+              completedInvestmentsUSD: 0,
+              totalEarningsUSD: 0,
+              miningBalanceAethel: round4(aethel),
+              miningBalanceUSD: round2(aethel * TOKEN_PRICE_USDT),
+              outstandingLoanBalanceUSD: 0,
+              totalDepositsUSD: 0,
+              totalWithdrawalsUSD: 0,
+              totalTransfersInUSD: 0,
+              totalTransfersOutUSD: 0,
+              pendingDepositsUSD: 0,
+              pendingWithdrawalsUSD: 0,
+              weeklyProjectedEarningsUSD: round2(invested * 0.02),
+              monthlyActivity: [],
+              balanceHistory: [],
+              investmentPerformance: [],
+            },
+          };
+        })
+        .filter((u) => u.role === 'CLIENT'),
     };
   },
 
@@ -3262,13 +3737,14 @@ export const api = {
     const { clients } = await api.getClients();
     const target = clients.find((c) => c.customerId === customerId);
     if (!target) throw new Error('Client not found.');
-    const [{ deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }] =
+    const [{ deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, { logs }] =
       await Promise.all([
         api.getAllDeposits(),
         api.getAllInvestments(),
         api.getAllWithdrawals(),
         api.getAllLoans(),
         api.getAllTransfers(),
+        api.getAllMiningLogs(),
       ]);
     return {
       user: target,
@@ -3280,7 +3756,7 @@ export const api = {
       loans: loans.filter((l) => l.customerId === customerId),
       repayments: repayments.filter((r) => r.customerId === customerId),
       transfers: transfers.filter((t) => t.senderCustomerId === customerId || t.recipientCustomerId === customerId),
-      miningLogs: [],
+      miningLogs: logs.filter((m) => m.customerId === customerId),
     };
   },
 
@@ -4033,11 +4509,13 @@ export const api = {
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'miningLogs'), limit(150)));
     return {
-      logs: snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<MiningActivityRecord, 'id' | 'completedAt'>),
-        completedAt: toIso(d.data().completedAt),
-      })),
+      logs: snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MiningActivityRecord, 'id' | 'completedAt'>),
+          completedAt: toIso(d.data().completedAt),
+        }))
+        .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()),
     };
   },
 
@@ -4202,6 +4680,523 @@ export const api = {
           };
         })
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()),
+    };
+  },
+
+  deleteClient: async (customerId: string) => {
+    if (isServerSession()) {
+      return await serverFetch<{ deletedCustomerId: string; email: string; message: string }>(
+        `/api/admin/clients/${customerId}`,
+        { method: 'DELETE' }
+      );
+    }
+    const { fbUser, user: adminUser } = await getCurrentUserProfile();
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
+    if (!target) throw new Error('Client account not found.');
+    const targetData = target.data();
+    if (targetData.role === 'ADMIN') throw new Error('Administrator accounts cannot be deleted.');
+
+    await deleteDoc(target.ref);
+    if (targetData.customerId) {
+      await deleteDoc(doc(db, 'accountDirectory', targetData.customerId)).catch(() => {});
+    }
+    if (targetData.email) {
+      await deleteDoc(doc(db, 'accountDirectory', emailToDirectoryKey(targetData.email))).catch(() => {});
+    }
+    await deleteDoc(doc(db, 'supportThreads', target.id)).catch(() => {});
+    await setDoc(doc(db, 'auditLogs', generateId('aud')), {
+      actorId: fbUser.uid,
+      actorEmail: adminUser.email,
+      actorRole: 'ADMIN',
+      action: 'CLIENT_DELETED',
+      targetType: 'CLIENT',
+      targetId: targetData.customerId || target.id,
+      details: `Administrator permanently deleted client account ${targetData.fullName || ''} (${targetData.email || ''}).`,
+      createdAt: serverTimestamp(),
+    });
+    return {
+      deletedCustomerId: targetData.customerId || target.id,
+      email: targetData.email || '',
+      message: 'Client account permanently deleted.',
+    };
+  },
+
+  adjustClientBalance: async (payload: {
+    customerId: string;
+    amountUSD: number;
+    description: string;
+  }) => {
+    if (isServerSession()) {
+      return await serverFetch<{
+        user: User;
+        ledgerEntry: LedgerEntry;
+        referenceNumber: string;
+        previousBalanceUSD: number;
+        newBalanceUSD: number;
+        message: string;
+      }>(`/api/admin/clients/${payload.customerId}/balance-adjust`, {
+        method: 'POST',
+        body: JSON.stringify({ amountUSD: payload.amountUSD, description: payload.description }),
+      });
+    }
+    const { fbUser, user: adminUser } = await getCurrentUserProfile();
+    const amount = round2(payload.amountUSD);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Adjustment amount must be a valid positive number.');
+    }
+    const cleanDesc = (payload.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('A transaction description (at least 3 characters) is required.');
+    }
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targetDoc = usersSnap.docs.find(
+      (d) => d.data().customerId === payload.customerId || d.id === payload.customerId
+    );
+    if (!targetDoc) throw new Error('Client account not found.');
+    const targetData = targetDoc.data();
+    const prevBal = round2(Number(targetData.sampleBalanceUSDT || 0));
+    const newBal = round2(prevBal + amount);
+    const referenceNumber = generateRef('ADJ');
+    const ledId = generateId('led');
+    const nowIso = new Date().toISOString();
+
+    const batch = writeBatch(db);
+    batch.update(targetDoc.ref, {
+      sampleBalanceUSDT: newBal,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'ledger', ledId), {
+      userId: targetDoc.id,
+      customerId: targetData.customerId,
+      type: 'ADMIN_BALANCE_ADJUSTMENT',
+      amountUSD: amount,
+      referenceId: referenceNumber,
+      description: `${cleanDesc} (Ref: ${referenceNumber} · Admin: ${adminUser.email})`,
+      balanceAfterUSD: newBal,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'notifications', generateId('notif')), {
+      userId: targetDoc.id,
+      customerId: targetData.customerId,
+      title: 'Balance Credit Applied',
+      message: `$${amount.toLocaleString()} USD added to your main balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      type: 'SYSTEM',
+      read: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'auditLogs', generateId('aud')), {
+      actorId: fbUser.uid,
+      actorEmail: adminUser.email,
+      actorRole: 'ADMIN',
+      action: 'BALANCE_ADJUSTED',
+      targetType: 'CLIENT',
+      targetId: targetData.customerId,
+      details: `Added $${amount.toFixed(2)} USD (${referenceNumber}). Previous: $${prevBal.toFixed(2)} -> New: $${newBal.toFixed(2)}. Description: ${cleanDesc}.`,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+
+    return {
+      user: mapDocToUser(targetDoc.id, { ...targetData, sampleBalanceUSDT: newBal }, false),
+      ledgerEntry: {
+        id: ledId,
+        customerId: targetData.customerId,
+        type: 'ADMIN_BALANCE_ADJUSTMENT' as const,
+        amountUSD: amount,
+        referenceId: referenceNumber,
+        description: `${cleanDesc} (Ref: ${referenceNumber} · Admin: ${adminUser.email})`,
+        balanceAfterUSD: newBal,
+        timestamp: nowIso,
+      },
+      referenceNumber,
+      previousBalanceUSD: prevBal,
+      newBalanceUSD: newBal,
+      message: `Added $${amount.toLocaleString()} USD (${referenceNumber}).`,
+    };
+  },
+
+  adjustClientMiningBalance: async (payload: {
+    customerId: string;
+    amountAethel: number;
+    description: string;
+    idempotencyKey?: string;
+  }) => {
+    const idemKey = payload.idempotencyKey || generateId('mna');
+    if (isServerSession()) {
+      return await serverFetch<{
+        user: User;
+        miningLog: MiningActivityRecord;
+        mining: PersistentMiningStatus;
+        referenceNumber: string;
+        previousBalanceAethel: number;
+        newBalanceAethel: number;
+        message: string;
+      }>(`/api/admin/clients/${payload.customerId}/mining-adjust`, {
+        method: 'POST',
+        body: JSON.stringify({
+          amountAethel: payload.amountAethel,
+          description: payload.description,
+          idempotencyKey: idemKey,
+        }),
+      });
+    }
+
+    const { fbUser, user: adminUser } = await getCurrentUserProfile();
+    if (adminUser.role !== 'ADMIN' || adminUser.email.trim().toLowerCase() !== AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      throw new Error('Super Administrator authorization required for mining coin adjustments.');
+    }
+    const amount = round4(payload.amountAethel);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
+    }
+    const cleanDesc = (payload.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('An adjustment description (at least 3 characters) is required.');
+    }
+
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targetDoc = usersSnap.docs.find(
+      (d) => d.data().customerId === payload.customerId || d.id === payload.customerId
+    );
+    if (!targetDoc) throw new Error('Client account not found.');
+
+    const safeIdemId = `mlog_${idemKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || generateId('mna')}`;
+    const logRef = doc(db, 'miningLogs', safeIdemId);
+    const referenceNumber = generateRef('MNA');
+    const nowIso = new Date().toISOString();
+    const settings = await fetchPlatformSettings();
+    const usdtEq = round2(amount * (settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT));
+
+    const txResult = await runTransaction(db, async (tx) => {
+      const [freshUserSnap, existingLogSnap] = await Promise.all([
+        tx.get(targetDoc.ref),
+        tx.get(logRef),
+      ]);
+      if (existingLogSnap.exists()) {
+        throw new Error('Duplicate mining coin adjustment prevented: this adjustment was already processed.');
+      }
+      if (!freshUserSnap.exists()) {
+        throw new Error('Client account not found.');
+      }
+      const d = freshUserSnap.data();
+      const prevBal = round4(typeof d.aethelBalance === 'number' ? d.aethelBalance : 0);
+      const newBal = round4(prevBal + amount);
+
+      tx.update(targetDoc.ref, {
+        aethelBalance: newBal,
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(logRef, {
+        userId: targetDoc.id,
+        customerId: d.customerId,
+        packageId: 'admin-mining-credit',
+        packageName: 'Admin Mining Coin Credit',
+        durationSeconds: 0,
+        aethelEarned: amount,
+        usdtEquivalent: usdtEq,
+        hashRateTH: 0,
+        startedAt: nowIso,
+        completedAt: serverTimestamp(),
+        recordType: 'ADMIN_ADJUSTMENT',
+        referenceNumber,
+        description: cleanDesc,
+        adjustedByEmail: adminUser.email,
+        idempotencyKey: idemKey,
+        balanceBeforeAethel: prevBal,
+        balanceAfterAethel: newBal,
+      });
+      tx.set(doc(db, 'notifications', generateId('notif')), {
+        userId: targetDoc.id,
+        customerId: d.customerId,
+        title: 'Mining Coin Credit Applied',
+        message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+        type: 'MINING',
+        read: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      tx.set(doc(db, 'auditLogs', generateId('aud')), {
+        actorId: fbUser.uid,
+        actorEmail: adminUser.email,
+        actorRole: 'ADMIN',
+        action: 'MINING_BALANCE_ADJUSTED',
+        targetType: 'CLIENT',
+        targetId: d.customerId,
+        details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} AETHEL. Description: ${cleanDesc}.`,
+        createdAt: serverTimestamp(),
+      });
+
+      return { d, prevBal, newBal };
+    });
+
+    return {
+      user: mapDocToUser(targetDoc.id, { ...txResult.d, aethelBalance: txResult.newBal }, false),
+      miningLog: {
+        id: safeIdemId,
+        customerId: txResult.d.customerId,
+        packageId: 'admin-mining-credit',
+        packageName: 'Admin Mining Coin Credit',
+        durationSeconds: 0,
+        aethelEarned: amount,
+        usdtEquivalent: usdtEq,
+        hashRateTH: 0,
+        startedAt: nowIso,
+        completedAt: nowIso,
+        recordType: 'ADMIN_ADJUSTMENT' as const,
+        referenceNumber,
+        description: cleanDesc,
+        adjustedByEmail: adminUser.email,
+        idempotencyKey: idemKey,
+        balanceBeforeAethel: txResult.prevBal,
+        balanceAfterAethel: txResult.newBal,
+      },
+      mining: {
+        aethelBalance: txResult.newBal,
+        miningActive: Boolean(txResult.d.miningActive),
+        miningStartedAt: toMillisOrNull(txResult.d.miningStartedAt),
+        miningLastCheckpointAt: toMillisOrNull(txResult.d.miningLastCheckpointAt),
+        miningPackageId: txResult.d.miningPackageId || 'mp-standard',
+        hashRateTH: BASE_HASH_RATE_TH,
+        ratePerSecond: AETHEL_PER_SECOND,
+        referralsCount: Math.max(0, Math.floor(txResult.d.referralsCount || 0)),
+        serverNowMs: Date.now(),
+      },
+      referenceNumber,
+      previousBalanceAethel: txResult.prevBal,
+      newBalanceAethel: txResult.newBal,
+      message: `Credited +${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL (${referenceNumber}).`,
+    };
+  },
+
+  getAdminSupportThreads: async (): Promise<{ threads: SupportThread[] }> => {
+    if (isServerSession()) return await serverFetch('/api/admin/support/threads');
+    requireCurrentUser();
+    const snap = await getDocs(query(collection(db, 'supportThreads'), limit(200)));
+    return {
+      threads: snap.docs
+        .map((d) => mapSupportThread(d.id, d.data()))
+        .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()),
+    };
+  },
+
+  getAdminSupportMessages: async (
+    clientIdentifier: string,
+    markRead = true
+  ): Promise<{ thread: SupportThread | null; messages: SupportMessage[]; client: User | null }> => {
+    if (isServerSession()) {
+      return await serverFetch(
+        `/api/admin/support/threads/${clientIdentifier}/messages?markRead=${markRead ? 'true' : 'false'}`
+      );
+    }
+    requireCurrentUser();
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targetDoc = usersSnap.docs.find(
+      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
+    );
+    const threadUid = targetDoc ? targetDoc.id : clientIdentifier;
+    const threadRef = doc(db, 'supportThreads', threadUid);
+    const [threadSnap, msgSnap] = await Promise.all([
+      getDoc(threadRef),
+      getDocs(
+        query(collection(db, 'supportThreads', threadUid, 'messages'), orderBy('createdAt', 'asc'), limit(200))
+      ),
+    ]);
+    const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
+    const messages = msgSnap.docs.map((d) => mapSupportMessage(d.id, d.data()));
+    if (markRead && thread && thread.unreadByAdminCount > 0) {
+      await updateDoc(threadRef, { unreadByAdminCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
+      messages.forEach((m) => {
+        if (m.senderRole === 'CLIENT' && !m.readByAdmin) {
+          updateDoc(doc(db, 'supportThreads', threadUid, 'messages', m.id), { readByAdmin: true }).catch(() => {});
+          m.readByAdmin = true;
+        }
+      });
+      thread.unreadByAdminCount = 0;
+    }
+    return {
+      thread,
+      messages,
+      client: targetDoc ? mapDocToUser(targetDoc.id, targetDoc.data(), false) : null,
+    };
+  },
+
+  markSupportThreadReadByAdmin: async (clientIdentifier: string) => {
+    if (isServerSession()) {
+      return await serverFetch<{ thread: SupportThread | null }>(
+        `/api/admin/support/threads/${clientIdentifier}/read`,
+        { method: 'POST' }
+      );
+    }
+    requireCurrentUser();
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targetDoc = usersSnap.docs.find(
+      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
+    );
+    const threadUid = targetDoc ? targetDoc.id : clientIdentifier;
+    const threadRef = doc(db, 'supportThreads', threadUid);
+    await updateDoc(threadRef, { unreadByAdminCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
+    const snap = await getDoc(threadRef);
+    return { thread: snap.exists() ? mapSupportThread(snap.id, snap.data()) : null };
+  },
+
+  sendAdminSupportReply: async (
+    clientIdentifier: string,
+    body: string
+  ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
+    if (isServerSession()) {
+      return await serverFetch(`/api/admin/support/threads/${clientIdentifier}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      });
+    }
+    const { fbUser, user: adminUser } = await getCurrentUserProfile();
+    const cleanBody = body.trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a reply message.');
+    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
+    const targetDoc = usersSnap.docs.find(
+      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
+    );
+    if (!targetDoc) throw new Error('Client account not found.');
+    const targetData = targetDoc.data();
+    const threadUid = targetDoc.id;
+    const nowIso = new Date().toISOString();
+    const threadRef = doc(db, 'supportThreads', threadUid);
+    const existingSnap = await getDoc(threadRef);
+    const prevUnreadClient = existingSnap.exists() ? Number(existingSnap.data()?.unreadByClientCount || 0) : 0;
+
+    await setDoc(
+      threadRef,
+      {
+        userId: threadUid,
+        customerId: targetData.customerId,
+        clientName: targetData.fullName || 'Client Account',
+        clientEmail: targetData.email || '',
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'ADMIN',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: 0,
+        unreadByClientCount: prevUnreadClient + 1,
+        createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+
+    const msgId = generateId('msg');
+    await setDoc(doc(db, 'supportThreads', threadUid, 'messages', msgId), {
+      threadId: threadUid,
+      userId: threadUid,
+      customerId: targetData.customerId,
+      senderId: fbUser.uid,
+      senderName: adminUser.fullName || 'Aethelgard Support',
+      senderRole: 'ADMIN',
+      body: cleanBody,
+      readByAdmin: true,
+      readByClient: false,
+      createdAt: serverTimestamp(),
+    });
+
+    await setDoc(doc(db, 'notifications', generateId('notif')), {
+      userId: threadUid,
+      customerId: targetData.customerId,
+      title: 'Support Desk Reply',
+      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      type: 'SYSTEM',
+      read: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+
+    return {
+      thread: {
+        id: threadUid,
+        userId: threadUid,
+        customerId: targetData.customerId,
+        clientName: targetData.fullName || 'Client Account',
+        clientEmail: targetData.email || '',
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'ADMIN',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: 0,
+        unreadByClientCount: prevUnreadClient + 1,
+        createdAt: existingSnap.exists() ? toIso(existingSnap.data()?.createdAt) : nowIso,
+        updatedAt: nowIso,
+      },
+      message: {
+        id: msgId,
+        threadId: threadUid,
+        userId: threadUid,
+        customerId: targetData.customerId,
+        senderId: fbUser.uid,
+        senderName: adminUser.fullName || 'Aethelgard Support',
+        senderRole: 'ADMIN',
+        body: cleanBody,
+        readByAdmin: true,
+        readByClient: false,
+        createdAt: nowIso,
+      },
+    };
+  },
+
+  subscribeAdminSupport: (
+    selectedThreadId: string | null,
+    onThreads: (threads: SupportThread[]) => void,
+    onMessages: (messages: SupportMessage[]) => void
+  ): (() => void) => {
+    if (isServerSession() || isLocalSession() || !auth.currentUser) {
+      let stopped = false;
+      const poll = () => {
+        if (stopped) return;
+        api
+          .getAdminSupportThreads()
+          .then((res) => {
+            if (!stopped) onThreads(res.threads);
+          })
+          .catch(() => {});
+        if (selectedThreadId) {
+          api
+            .getAdminSupportMessages(selectedThreadId, true)
+            .then((res) => {
+              if (!stopped) onMessages(res.messages);
+            })
+            .catch(() => {});
+        }
+      };
+      poll();
+      const timer = setInterval(poll, 3000);
+      return () => {
+        stopped = true;
+        clearInterval(timer);
+      };
+    }
+
+    const unsubThreads = onSnapshot(
+      query(collection(db, 'supportThreads'), limit(200)),
+      (snap) => {
+        const list = snap.docs
+          .map((d) => mapSupportThread(d.id, d.data()))
+          .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+        onThreads(list);
+      },
+      () => {}
+    );
+
+    let unsubMsgs = () => {};
+    if (selectedThreadId) {
+      unsubMsgs = onSnapshot(
+        query(collection(db, 'supportThreads', selectedThreadId, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
+        (snap) => {
+          onMessages(snap.docs.map((d) => mapSupportMessage(d.id, d.data())));
+        },
+        () => {}
+      );
+    }
+
+    return () => {
+      unsubThreads();
+      unsubMsgs();
     };
   },
 };

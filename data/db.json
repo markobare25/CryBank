@@ -3,17 +3,18 @@
     {
       "id": "usr-admin-01",
       "customerId": "ADM-001",
-      "fullName": "Marcus Vance, CIO",
-      "email": "admin@aethelgard.com",
-      "phone": "+44 20 7946 0912",
+      "fullName": "Super Administrator",
+      "email": "markobare25@gmail.com",
+      "phone": "",
       "country": "United Kingdom",
       "role": "ADMIN",
       "kycStatus": "VERIFIED",
       "status": "ACTIVE",
       "twoFactorEnabled": true,
       "createdAt": "2026-01-10T08:00:00.000Z",
-      "salt": "3b2d976cafa4f96670c9145588579838",
-      "passwordHash": "11a204bab1938f6967cb5a1d15e3232dccaa9e0c19486d6f39cdb2b18b4f9876248cb23f550817a9613cb95754598a152b84f133eff0bd869f6e5210582a47a7",
+      "salt": "",
+      "passwordHash": "",
+      "passwordUnclaimed": true,
       "isVerified": true
     },
     {

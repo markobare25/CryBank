@@ -23,6 +23,7 @@ import { AboutPage } from './components/pages/AboutPage.tsx';
 import { ContactPage } from './components/pages/ContactPage.tsx';
 import { ClientDashboard } from './components/dashboard/ClientDashboard.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
+import { AdminLoginPage } from './components/admin/AdminLoginPage.tsx';
 import {
   getDefaultFintechState,
   type UserFintechState,
@@ -48,14 +49,33 @@ const CLIENT_DASHBOARD_VIEWS = [
   'history',
 ];
 
+const isAdminPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'));
+
 function MainApp() {
-  const { user, isLoading } = useAuth();
-  const [currentView, setCurrentView] = useState<string>('home');
+  const { user, isLoading, blockedNotice } = useAuth();
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminPath());
+  const [currentView, setCurrentView] = useState<string>(() => (isAdminPath() ? 'admin-dashboard' : 'home'));
   const [fintechState, setFintechState] = useState<UserFintechState>(() => getDefaultFintechState());
   const [persistentMining, setPersistentMining] = useState<PersistentMiningStatus | null>(null);
   const [miningReceivedAtMs, setMiningReceivedAtMs] = useState<number>(() => Date.now());
   const [cloudLoaded, setCloudLoaded] = useState<boolean>(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const admin = isAdminPath();
+      setIsAdminRoute(admin);
+      if (admin) {
+        setCurrentView('admin-dashboard');
+      } else {
+        setCurrentView('home');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const applyMiningStatus = useCallback((mining: PersistentMiningStatus, receivedAtMs = Date.now()) => {
     setPersistentMining(mining);
@@ -156,6 +176,7 @@ function MainApp() {
   }, [user?.id, persistentMining?.miningActive, applyMiningStatus]);
 
   useEffect(() => {
+    if (isAdminRoute) return;
     if (
       !isLoading &&
       user &&
@@ -166,9 +187,36 @@ function MainApp() {
     ) {
       setCurrentView(user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     }
-  }, [isLoading, user, currentView]);
+  }, [isLoading, user, currentView, isAdminRoute]);
+
+  useEffect(() => {
+    if (!isAdminRoute && !isLoading && !user && blockedNotice) {
+      setCurrentView('sign-in');
+    }
+  }, [isAdminRoute, isLoading, user, blockedNotice]);
+
+  const exitAdminRoute = useCallback(() => {
+    if (typeof window !== 'undefined' && isAdminPath()) {
+      window.history.pushState({}, '', '/');
+    }
+    setIsAdminRoute(false);
+    setCurrentView(user?.role === 'CLIENT' ? 'client-dashboard' : 'home');
+  }, [user?.role]);
 
   const handleNavigate = (view: string) => {
+    if (view === 'admin-dashboard') {
+      if (typeof window !== 'undefined' && !isAdminPath()) {
+        window.history.pushState({}, '', '/admin');
+      }
+      setIsAdminRoute(true);
+      setCurrentView('admin-dashboard');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (isAdminRoute && typeof window !== 'undefined') {
+      window.history.pushState({}, '', '/');
+      setIsAdminRoute(false);
+    }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -222,6 +270,23 @@ function MainApp() {
     ...CLIENT_DASHBOARD_VIEWS,
   ]);
   const resolvedView = knownViews.has(effectiveView) ? effectiveView : user ? 'client-dashboard' : 'home';
+
+  if (isAdminRoute || resolvedView === 'admin-dashboard') {
+    if (isLoading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-4 bg-[#F3F2F8]">
+          <div className="flex flex-col items-center gap-3 text-[#6B7280]">
+            <div className="w-8 h-8 rounded-full border-2 border-[#D81B60] border-t-transparent animate-spin" />
+            <span className="text-xs font-semibold text-[#1A1D26]">Verifying session...</span>
+          </div>
+        </div>
+      );
+    }
+    if (!user || user.role !== 'ADMIN') {
+      return <AdminLoginPage onExitToSite={exitAdminRoute} />;
+    }
+    return <AdminDashboard onNavigate={handleNavigate} />;
+  }
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F3F2F8] text-[#1A1D26]">

@@ -23,6 +23,8 @@ import type {
   NotificationItem,
   CollateralDepositPrefill,
   PersistentMiningStatus,
+  SupportThread,
+  SupportMessage,
 } from '../../types/index.ts';
 import {
   LayoutDashboard,
@@ -178,13 +180,17 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(Boolean(user?.twoFactorEnabled));
   const [savingProfile, setSavingProfile] = useState(false);
 
-  // Support ticket state
+  // Live Customer Support Chat state
+  const [supportThread, setSupportThread] = useState<SupportThread | null>(null);
+  const [supportMessages, setSupportMessages] = useState<SupportMessage[]>([]);
+  const [supportUnreadCount, setSupportUnreadCount] = useState(0);
   const [supportSubject, setSupportSubject] = useState('');
-  const [supportMessage, setSupportMessage] = useState('');
-  const [supportSubmitted, setSupportSubmitted] = useState(false);
+  const [supportInput, setSupportInput] = useState('');
+  const [sendingSupport, setSendingSupport] = useState(false);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   const prevNotifIdsRef = useRef<Set<string>>(new Set());
+  const supportListEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setActiveTab(normalizeTab(initialTab));
@@ -246,6 +252,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         api.getNotifications(),
       ]);
 
+      api
+        .getMiningState()
+        .then((miningRes) => {
+          if (miningRes?.mining) {
+            onMiningStatusChange?.(miningRes.mining, Date.now());
+          }
+        })
+        .catch(() => {});
+
       setOverview(ovRes.overview);
       setSettings(ovRes.settings);
       setWallets(walRes.wallets);
@@ -260,6 +275,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setTransfers(trfRes.transfers);
       setLedger(ledRes.ledger);
       setNotifications(notifRes.notifications);
+
+      api
+        .getClientSupportMessages(false)
+        .then((supRes) => {
+          if (supRes.thread) {
+            setSupportThread(supRes.thread);
+            setSupportUnreadCount(supRes.thread.unreadByClientCount || 0);
+          }
+          if (supRes.messages.length > 0) {
+            setSupportMessages(supRes.messages);
+          }
+        })
+        .catch(() => {});
 
       const unread = notifRes.notifications.filter((n) => !n.read);
       onUnreadCountChange?.(unread.length);
@@ -281,11 +309,71 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [user, onUnreadCountChange]);
+  }, [user, onUnreadCountChange, onMiningStatusChange]);
 
   useEffect(() => {
     fetchAllData();
   }, [fetchAllData]);
+
+  // Keep client balances, ledger, and notifications synced immediately when admin applies credits
+  useEffect(() => {
+    if (!user) return;
+    const syncNow = () => {
+      fetchAllData();
+    };
+    const interval = setInterval(syncNow, 10000);
+    window.addEventListener('focus', syncNow);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', syncNow);
+    };
+  }, [user?.id, fetchAllData]);
+
+  // Real-time 2-way customer support chat subscription
+  useEffect(() => {
+    if (!user) return;
+    if (activeTab === 'support') {
+      const unsub = api.subscribeClientSupport(({ thread, messages }) => {
+        setSupportThread(thread);
+        setSupportMessages(messages);
+        if (thread && thread.unreadByClientCount > 0) {
+          api.getClientSupportMessages(true).then((res) => {
+            setSupportThread(res.thread);
+            setSupportMessages(res.messages);
+            setSupportUnreadCount(0);
+          }).catch(() => {});
+        } else {
+          setSupportUnreadCount(0);
+        }
+      });
+      return unsub;
+    }
+
+    let cancelled = false;
+    const pollUnread = () => {
+      api
+        .getClientSupportMessages(false)
+        .then((res) => {
+          if (cancelled) return;
+          setSupportThread(res.thread);
+          setSupportMessages(res.messages);
+          setSupportUnreadCount(res.thread?.unreadByClientCount || 0);
+        })
+        .catch(() => {});
+    };
+    pollUnread();
+    const timer = setInterval(pollUnread, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [user?.id, activeTab]);
+
+  useEffect(() => {
+    if (activeTab === 'support') {
+      supportListEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [supportMessages.length, activeTab]);
 
   const switchTab = (tabId: string) => {
     setActiveTab(tabId);
@@ -443,6 +531,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       {unreadCount}
                     </span>
                   )}
+                  {item.id === 'support' && supportUnreadCount > 0 && (
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full font-mono text-[10px] font-bold ${
+                        isActive ? 'bg-white text-[#D81B60]' : 'bg-[#FCE4EC] text-[#D81B60]'
+                      }`}
+                    >
+                      {supportUnreadCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -495,10 +592,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <button
                     type="button"
                     onClick={() => switchTab('support')}
-                    className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 cursor-pointer"
+                    className="relative w-9 h-9 rounded-full flex items-center justify-center hover:bg-white/15 cursor-pointer"
                     aria-label="Support"
                   >
                     <Headphones className="w-4.5 h-4.5" />
+                    {supportUnreadCount > 0 && (
+                      <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#FA6800] ring-2 ring-white" />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -607,10 +707,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <button
                           type="button"
                           onClick={() => switchTab('support')}
-                          className="w-10 h-10 rounded-full flex items-center justify-center text-white/95 hover:bg-white/15 transition-colors cursor-pointer"
+                          className="relative w-10 h-10 rounded-full flex items-center justify-center text-white/95 hover:bg-white/15 transition-colors cursor-pointer"
                           aria-label="Support"
                         >
                           <Headphones className="w-5 h-5" />
+                          {supportUnreadCount > 0 && (
+                            <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#FA6800] ring-2 ring-white" />
+                          )}
                         </button>
                         <button
                           type="button"
@@ -1401,95 +1504,171 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   </div>
                 )}
 
-                {/* 12. SUPPORT */}
+                {/* 12. SUPPORT (LIVE 1-ON-1 CHAT) */}
                 {activeTab === 'support' && (
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                    <div className="lg:col-span-7 aeth-card p-5 sm:p-6 space-y-4">
-                      <h2 className="text-base font-bold text-[#1A1D26]">Client Support</h2>
-                      {supportSubmitted ? (
-                        <div className="p-4 rounded-2xl bg-emerald-50 text-xs space-y-2">
-                          <div className="font-bold text-emerald-700">Support Request Sent</div>
-                          <p className="text-[#6B7280]">
-                            We will reply to {user.email} or via {settings.supportEmail}.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSupportSubmitted(false);
-                              setSupportSubject('');
-                              setSupportMessage('');
-                            }}
-                            className="px-4 py-2 rounded-xl bg-[#FA6800] text-white font-bold cursor-pointer"
-                          >
-                            New Request
-                          </button>
+                    <div className="lg:col-span-8 aeth-card overflow-hidden flex flex-col min-h-[540px] max-h-[700px]">
+                      <div className="px-5 py-4 border-b border-slate-100 bg-white flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-2xl aeth-gradient text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <Headphones className="w-5 h-5" />
+                          </div>
+                          <div className="min-w-0">
+                            <h2 className="text-sm sm:text-base font-bold text-[#1A1D26] truncate">
+                              Live Customer Support
+                            </h2>
+                            <p className="text-[11px] text-[#6B7280] font-mono truncate">
+                              Account {user.customerId} · {supportThread ? `${supportMessages.length} messages` : 'Direct Desk'}
+                            </p>
+                          </div>
                         </div>
-                      ) : (
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            setSupportSubmitted(true);
-                            showToast('Support inquiry recorded.');
-                          }}
-                          className="space-y-4"
-                        >
-                          <div>
-                            <label className="block text-xs font-semibold text-[#6B7280] mb-1">
-                              Subject
-                            </label>
-                            <input
-                              type="text"
-                              required
-                              value={supportSubject}
-                              onChange={(e) => setSupportSubject(e.target.value)}
-                              placeholder="Deposit, loan, or account inquiry"
-                              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
-                            />
+                        <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold shrink-0">
+                          Live Desk
+                        </span>
+                      </div>
+
+                      <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-[#F3F2F8]/60">
+                        {supportMessages.length === 0 ? (
+                          <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4 space-y-2">
+                            <div className="w-12 h-12 rounded-2xl bg-white text-[#D81B60] flex items-center justify-center shadow-xs">
+                              <Headphones className="w-6 h-6" />
+                            </div>
+                            <p className="text-sm font-bold text-[#1A1D26]">Start a conversation</p>
+                            <p className="text-xs text-[#6B7280] max-w-sm">
+                              Send a message below and our support specialists will respond directly in this chat.
+                            </p>
                           </div>
-                          <div>
-                            <label className="block text-xs font-semibold text-[#6B7280] mb-1">
-                              Message
-                            </label>
-                            <textarea
-                              rows={4}
-                              required
-                              value={supportMessage}
-                              onChange={(e) => setSupportMessage(e.target.value)}
-                              placeholder="Include your reference ID if applicable..."
-                              className="w-full px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
-                            />
-                          </div>
+                        ) : (
+                          supportMessages.map((msg) => {
+                            const isClient = msg.senderRole === 'CLIENT';
+                            return (
+                              <div
+                                key={msg.id}
+                                className={`flex flex-col ${isClient ? 'items-end' : 'items-start'}`}
+                              >
+                                <div className="flex items-center gap-2 mb-1 px-1 text-[10px] text-[#6B7280]">
+                                  <span className="font-bold text-[#1A1D26]">
+                                    {isClient ? 'You' : msg.senderName || 'Aethelgard Support'}
+                                  </span>
+                                  <span className="font-mono">
+                                    {new Date(msg.createdAt).toLocaleString()}
+                                  </span>
+                                </div>
+                                <div
+                                  className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-3 text-xs leading-relaxed shadow-xs ${
+                                    isClient
+                                      ? 'aeth-gradient text-white rounded-br-xs'
+                                      : 'bg-white text-[#1A1D26] border border-slate-100 rounded-bl-xs'
+                                  }`}
+                                >
+                                  {msg.subject && (
+                                    <div
+                                      className={`text-[11px] font-bold mb-1 ${
+                                        isClient ? 'text-white/90' : 'text-[#D81B60]'
+                                      }`}
+                                    >
+                                      Subject: {msg.subject}
+                                    </div>
+                                  )}
+                                  <div className="whitespace-pre-wrap break-words">{msg.body}</div>
+                                </div>
+                                {isClient && (
+                                  <span className="mt-1 px-1 text-[10px] text-[#6B7280] font-mono">
+                                    {msg.readByAdmin ? 'Read by support' : 'Sent'}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })
+                        )}
+                        <div ref={supportListEndRef} />
+                      </div>
+
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          const clean = supportInput.trim();
+                          if (!clean || sendingSupport) return;
+                          setSendingSupport(true);
+                          try {
+                            const res = await api.sendClientSupportMessage(
+                              clean,
+                              supportMessages.length === 0 ? supportSubject.trim() || undefined : undefined
+                            );
+                            setSupportThread(res.thread);
+                            setSupportMessages((prev) =>
+                              prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+                            );
+                            setSupportInput('');
+                            setSupportSubject('');
+                          } catch (err: any) {
+                            showToast(err?.message || 'Unable to send message.', 'error');
+                          } finally {
+                            setSendingSupport(false);
+                          }
+                        }}
+                        className="p-4 bg-white border-t border-slate-100 space-y-2.5"
+                      >
+                        {supportMessages.length === 0 && (
+                          <input
+                            type="text"
+                            value={supportSubject}
+                            onChange={(e) => setSupportSubject(e.target.value)}
+                            placeholder="Optional topic (e.g. Deposit, Verification, Balance)"
+                            className="w-full min-h-[40px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] placeholder-[#6B7280]/70 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
+                          />
+                        )}
+                        <div className="flex items-end gap-2">
+                          <textarea
+                            rows={2}
+                            required
+                            value={supportInput}
+                            onChange={(e) => setSupportInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault();
+                                e.currentTarget.form?.requestSubmit();
+                              }
+                            }}
+                            placeholder="Write your message to Aethelgard Support..."
+                            className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] placeholder-[#6B7280]/70 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30 resize-none"
+                          />
                           <button
                             type="submit"
-                            className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold cursor-pointer"
+                            disabled={sendingSupport || !supportInput.trim()}
+                            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
                           >
-                            Send Message
+                            <Send className="w-3.5 h-3.5" />
+                            <span>{sendingSupport ? 'Sending...' : 'Send'}</span>
                           </button>
-                        </form>
-                      )}
+                        </div>
+                      </form>
                     </div>
 
-                    <div className="lg:col-span-5 aeth-card p-5 sm:p-6 space-y-3 text-xs">
-                      <h3 className="text-base font-bold text-[#1A1D26]">Direct Contact</h3>
-                      <p className="text-[#6B7280]">
-                        Support Email: <strong className="font-mono text-[#1A1D26]">{settings.supportEmail}</strong>
-                      </p>
-                      <p className="text-[#6B7280]">Jurisdiction: {settings.regulatoryJurisdiction}</p>
-                      <div className="pt-2 space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => onNavigate?.('faq')}
-                          className="block text-[#FA6800] font-semibold hover:underline cursor-pointer"
-                        >
-                          FAQ →
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => onNavigate?.('legal-risk')}
-                          className="block text-[#FA6800] font-semibold hover:underline cursor-pointer"
-                        >
-                          Risk Disclosures →
-                        </button>
+                    <div className="lg:col-span-4 space-y-4">
+                      <div className="aeth-card p-5 sm:p-6 space-y-3 text-xs">
+                        <h3 className="text-base font-bold text-[#1A1D26]">Direct Contact</h3>
+                        <p className="text-[#6B7280]">
+                          Support Email:{' '}
+                          <strong className="font-mono text-[#1A1D26]">{settings.supportEmail}</strong>
+                        </p>
+                        <p className="text-[#6B7280]">Jurisdiction: {settings.regulatoryJurisdiction}</p>
+                        <div className="pt-2 space-y-2 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => onNavigate?.('faq')}
+                            className="block text-[#FA6800] font-semibold hover:underline cursor-pointer"
+                          >
+                            FAQ →
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onNavigate?.('legal-risk')}
+                            className="block text-[#FA6800] font-semibold hover:underline cursor-pointer"
+                          >
+                            Risk Disclosures →
+                          </button>
+                        </div>
                       </div>
                     </div>
                   </div>

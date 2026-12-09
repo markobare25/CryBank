@@ -22,6 +22,8 @@ import type {
   CollateralMethod,
   CollateralAsset,
   LoanLimitAssessment,
+  SupportThread,
+  SupportMessage,
 } from '../types/index.ts';
 import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
@@ -68,6 +70,8 @@ interface LocalDbSchema {
   miningLogs: (MiningActivityRecord & { userId: string })[];
   ledger: (LedgerEntry & { userId: string })[];
   notifications: (NotificationItem & { userId: string })[];
+  supportThreads: SupportThread[];
+  supportMessages: SupportMessage[];
 }
 
 function generateId(prefix: string): string {
@@ -140,6 +144,8 @@ async function loadDb(): Promise<LocalDbSchema> {
           miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
           ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
+          supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
         };
       }
     }
@@ -221,6 +227,8 @@ async function loadDb(): Promise<LocalDbSchema> {
       },
     ],
     notifications: [],
+    supportThreads: [],
+    supportMessages: [],
   };
   saveDb(initial);
   return initial;
@@ -245,6 +253,9 @@ async function requireUser(db: LocalDbSchema, token: string | null): Promise<Loc
   const [, userId, customerId] = token.split(':');
   const user = db.users.find((u) => u.id === userId && u.customerId === customerId);
   if (!user) throw new Error('Session expired. Please sign in again.');
+  if (user.status === 'SUSPENDED') {
+    throw new Error('This account has been restricted by compliance oversight.');
+  }
   return user;
 }
 
@@ -1354,7 +1365,7 @@ export const localFallback = {
         .filter((i) => i.userId === record.id && (i.status === 'MATURED' || i.status === 'EARLY_WITHDRAWN'))
         .reduce((sum, i) => sum + i.principalAmountUSD, 0)
     );
-    const aethel = round2(record.fintechState.aethelBalance || 0);
+    const aethel = round4(record.fintechState.aethelBalance || 0);
     const miningUSD = round2(aethel * TOKEN_PRICE_USDT);
     const outstandingLoans = round2(
       db.loans
@@ -1404,5 +1415,86 @@ export const localFallback = {
       },
       settings,
     };
+  },
+
+  getClientSupportMessages: async (
+    token: string | null,
+    markRead = true
+  ): Promise<{ thread: SupportThread | null; messages: SupportMessage[] }> => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const thread = db.supportThreads.find((t) => t.customerId === record.customerId) || null;
+    const messages = db.supportMessages
+      .filter((m) => m.customerId === record.customerId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    if (markRead && thread) {
+      let changed = false;
+      messages.forEach((m) => {
+        if (m.senderRole === 'ADMIN' && !m.readByClient) {
+          m.readByClient = true;
+          changed = true;
+        }
+      });
+      if (thread.unreadByClientCount > 0) {
+        thread.unreadByClientCount = 0;
+        changed = true;
+      }
+      if (changed) saveDb(db);
+    }
+    return { thread, messages };
+  },
+
+  sendClientSupportMessage: async (
+    token: string | null,
+    body: string,
+    subject?: string
+  ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const cleanBody = body.trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a message.');
+    const now = new Date().toISOString();
+    let thread = db.supportThreads.find((t) => t.customerId === record.customerId);
+    if (!thread) {
+      thread = {
+        id: record.customerId,
+        userId: record.id,
+        customerId: record.customerId,
+        clientName: record.fullName,
+        clientEmail: record.email,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'CLIENT',
+        lastMessageAt: now,
+        unreadByAdminCount: 1,
+        unreadByClientCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      db.supportThreads.push(thread);
+    } else {
+      thread.lastMessagePreview = cleanBody.slice(0, 180);
+      thread.lastMessageSenderRole = 'CLIENT';
+      thread.lastMessageAt = now;
+      thread.unreadByAdminCount = (thread.unreadByAdminCount || 0) + 1;
+      thread.unreadByClientCount = 0;
+      thread.updatedAt = now;
+    }
+    const message: SupportMessage = {
+      id: generateId('msg'),
+      threadId: thread.id,
+      userId: record.id,
+      customerId: record.customerId,
+      senderId: record.id,
+      senderName: record.fullName,
+      senderRole: 'CLIENT',
+      ...(subject?.trim() ? { subject: subject.trim().slice(0, 160) } : {}),
+      body: cleanBody,
+      readByAdmin: false,
+      readByClient: true,
+      createdAt: now,
+    };
+    db.supportMessages.push(message);
+    saveDb(db);
+    return { thread, message };
   },
 };

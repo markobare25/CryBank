@@ -376,6 +376,13 @@ export interface MiningActivityRecord {
   hashRateTH: number;
   startedAt: string;
   completedAt: string;
+  recordType?: 'MINING_CYCLE' | 'ADMIN_ADJUSTMENT';
+  referenceNumber?: string;
+  description?: string;
+  adjustedByEmail?: string;
+  idempotencyKey?: string;
+  balanceBeforeAethel?: number;
+  balanceAfterAethel?: number;
 }
 
 export type LedgerTransactionType =
@@ -394,7 +401,8 @@ export type LedgerTransactionType =
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
   | 'MINING_CLAIM'
-  | 'FEE_CHARGED';
+  | 'FEE_CHARGED'
+  | 'ADMIN_BALANCE_ADJUSTMENT';
 
 export interface LedgerEntry {
   id: string;
@@ -506,6 +514,10 @@ export interface AuditLogItem {
 export interface AdminPlatformOverview {
   totalRegisteredClients: number;
   verifiedClients: number;
+  unverifiedClients?: number;
+  blockedAccounts?: number;
+  totalPlatformBalancesUSD?: number;
+  unreadSupportMessagesCount?: number;
   totalConfirmedDepositsUSD: number;
   pendingDepositsCount: number;
   pendingDepositsUSD: number;
@@ -524,6 +536,36 @@ export interface AdminPlatformOverview {
   totalMiningAethelCirculating: number;
   rejectedTransactionsCount: number;
   ledgerReconciliationStatus: 'BALANCED' | 'DISCREPANCY';
+}
+
+export interface SupportThread {
+  id: string;
+  userId: string;
+  customerId: string;
+  clientName: string;
+  clientEmail: string;
+  lastMessagePreview: string;
+  lastMessageSenderRole: Role;
+  lastMessageAt: string;
+  unreadByAdminCount: number;
+  unreadByClientCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SupportMessage {
+  id: string;
+  threadId: string;
+  userId: string;
+  customerId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: Role;
+  subject?: string;
+  body: string;
+  readByAdmin: boolean;
+  readByClient: boolean;
+  createdAt: string;
 }
 
 export interface MiningState {
@@ -550,6 +592,12 @@ export interface PersistentMiningStatus {
   ratePerSecond: number;
   referralsCount: number;
   serverNowMs: number;
+}
+
+export interface AdminAuthStatus {
+  email: string;
+  passwordConfigured: boolean;
+  envConfigured: boolean;
 }
 
 export interface InvitedFriend {

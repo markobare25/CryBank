@@ -30,6 +30,9 @@ import type {
   InvestmentPerformancePoint,
   CollateralMethod,
   CollateralAsset,
+  SupportThread,
+  SupportMessage,
+  AdminAuthStatus,
 } from '../types/index.ts';
 import { validateStrongPassword } from '../lib/countries.ts';
 import {
@@ -75,8 +78,16 @@ interface FintechSnapshot {
   miningPackageId?: string;
 }
 
+type StoredUserRecord = User & {
+  passwordHash: string;
+  salt: string;
+  passwordUnclaimed?: boolean;
+  passwordRotated?: boolean;
+  fintechState?: FintechSnapshot;
+};
+
 interface DatabaseSchema {
-  users: (User & { passwordHash: string; salt: string; fintechState?: FintechSnapshot })[];
+  users: StoredUserRecord[];
   wallets: CryptoWallet[];
   deposits: DepositRequest[];
   investmentPlans: InvestmentPlan[];
@@ -93,10 +104,23 @@ interface DatabaseSchema {
   settings: PlatformSettings;
   notifications: NotificationItem[];
   auditLogs: AuditLogItem[];
+  supportThreads: SupportThread[];
+  supportMessages: SupportMessage[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const LEGACY_SEED_ADMIN_EMAIL = 'admin@aethelgard.com';
+
+export function getConfiguredSuperAdminEmail(): string {
+  return (process.env.ADMIN_EMAIL || 'markobare25@gmail.com').trim().toLowerCase();
+}
+
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const aBuf = crypto.createHash('sha256').update(a).digest();
+  const bBuf = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(aBuf, bBuf);
+}
 
 function hashPassword(password: string, salt: string): string {
   return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
@@ -258,12 +282,40 @@ class StorageEngine {
 
     if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0) {
       let migrated = false;
-      const cleanUsers = parsed.users.map((u) => {
+      const superAdminEmail = getConfiguredSuperAdminEmail();
+      const cleanUsers: StoredUserRecord[] = parsed.users.map((u) => {
         const { fintechState, ...rest } = u;
+        let nextRecord: StoredUserRecord = { ...rest };
         const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
         if (rest.isVerified !== normalizedVerified) {
           migrated = true;
         }
+        nextRecord.isVerified = normalizedVerified;
+
+        // Migrate legacy default admin seed to configured Super Admin without hardcoded credentials
+        if (
+          nextRecord.role === 'ADMIN' &&
+          nextRecord.email.trim().toLowerCase() === LEGACY_SEED_ADMIN_EMAIL
+        ) {
+          nextRecord = {
+            ...nextRecord,
+            fullName: 'Super Administrator',
+            email: superAdminEmail,
+            phone: '',
+            salt: '',
+            passwordHash: '',
+            passwordUnclaimed: true,
+            passwordRotated: false,
+          };
+          migrated = true;
+        } else if (
+          nextRecord.role === 'ADMIN' &&
+          nextRecord.email.trim().toLowerCase() !== superAdminEmail
+        ) {
+          nextRecord.role = 'CLIENT';
+          migrated = true;
+        }
+
         const cleanSnapshot: FintechSnapshot | undefined = fintechState
           ? {
               sampleBalanceUSDT: fintechState.sampleBalanceUSDT ?? 0,
@@ -281,11 +333,31 @@ class StorageEngine {
             }
           : undefined;
         return {
-          ...rest,
-          isVerified: normalizedVerified,
+          ...nextRecord,
           ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}),
         };
       });
+
+      if (!cleanUsers.some((u) => u.role === 'ADMIN' && u.email.toLowerCase() === superAdminEmail)) {
+        cleanUsers.unshift({
+          id: 'usr-admin-01',
+          customerId: 'ADM-001',
+          fullName: 'Super Administrator',
+          email: superAdminEmail,
+          phone: '',
+          country: 'United Kingdom',
+          role: 'ADMIN',
+          kycStatus: 'VERIFIED',
+          isVerified: true,
+          status: 'ACTIVE',
+          twoFactorEnabled: true,
+          createdAt: '2026-01-10T08:00:00.000Z',
+          salt: '',
+          passwordHash: '',
+          passwordUnclaimed: true,
+        });
+        migrated = true;
+      }
 
       // Ensure a secondary verified client account exists for transfer demos if absent
       if (!cleanUsers.some((u) => u.customerId === 'CLT-8922')) {
@@ -417,6 +489,8 @@ class StorageEngine {
         settings: mergedSettings,
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+        supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
+        supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
       };
 
       if (
@@ -432,19 +506,18 @@ class StorageEngine {
       return db;
     }
 
-    const adminSalt = generateSalt();
-    const adminHash = hashPassword('AdminPass123!', adminSalt);
+    const superAdminEmail = getConfiguredSuperAdminEmail();
     const clientSalt = generateSalt();
     const clientHash = hashPassword('Password123!', clientSalt);
     const secondSalt = generateSalt();
     const secondHash = hashPassword('Password123!', secondSalt);
 
-    const adminUser: DatabaseSchema['users'][0] = {
+    const adminUser: StoredUserRecord = {
       id: 'usr-admin-01',
       customerId: 'ADM-001',
-      fullName: 'Marcus Vance, CIO',
-      email: 'admin@aethelgard.com',
-      phone: '+44 20 7946 0912',
+      fullName: 'Super Administrator',
+      email: superAdminEmail,
+      phone: '',
       country: 'United Kingdom',
       role: 'ADMIN',
       kycStatus: 'VERIFIED',
@@ -452,8 +525,9 @@ class StorageEngine {
       status: 'ACTIVE',
       twoFactorEnabled: true,
       createdAt: '2026-01-10T08:00:00.000Z',
-      salt: adminSalt,
-      passwordHash: adminHash,
+      salt: '',
+      passwordHash: '',
+      passwordUnclaimed: true,
     };
 
     const clientUser: DatabaseSchema['users'][0] = {
@@ -674,6 +748,8 @@ class StorageEngine {
       settings: DEFAULT_SETTINGS,
       notifications: seedNotifications,
       auditLogs: seedAuditLogs,
+      supportThreads: [],
+      supportMessages: [],
     };
 
     this.saveData(initialDb);
@@ -691,9 +767,58 @@ class StorageEngine {
     }
   }
 
-  private sanitizeUser(u: DatabaseSchema['users'][0]): User {
-    const { passwordHash: _, salt: __, fintechState: ___, ...clean } = u;
+  private sanitizeUser(u: StoredUserRecord): User {
+    const {
+      passwordHash: _,
+      salt: __,
+      fintechState: ___,
+      passwordUnclaimed: ____,
+      passwordRotated: _____,
+      ...clean
+    } = u;
     return clean;
+  }
+
+  public getSuperAdminEmail(): string {
+    return getConfiguredSuperAdminEmail();
+  }
+
+  private getSuperAdminRecord(): StoredUserRecord | undefined {
+    const superEmail = getConfiguredSuperAdminEmail();
+    return this.data.users.find(
+      (u) => u.role === 'ADMIN' && u.email.toLowerCase() === superEmail
+    );
+  }
+
+  public getAdminAuthStatus(): AdminAuthStatus {
+    const superEmail = getConfiguredSuperAdminEmail();
+    const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length > 0);
+    const adminRecord = this.getSuperAdminRecord();
+    const hasDbPassword = Boolean(
+      adminRecord?.passwordHash && adminRecord?.salt && !adminRecord?.passwordUnclaimed
+    );
+    return {
+      email: superEmail,
+      passwordConfigured: envConfigured || hasDbPassword,
+      envConfigured,
+    };
+  }
+
+  private verifySuperAdminPassword(adminRecord: StoredUserRecord | undefined, password: string): boolean {
+    const envPassword = process.env.ADMIN_PASSWORD;
+    // If admin explicitly set or rotated password in DB, enforce DB hash so old env passwords fail immediately
+    if (adminRecord?.passwordRotated && adminRecord.passwordHash && adminRecord.salt) {
+      const computed = hashPassword(password, adminRecord.salt);
+      return timingSafeTextEqual(computed, adminRecord.passwordHash);
+    }
+    if (envPassword && envPassword.length > 0) {
+      return timingSafeTextEqual(password, envPassword);
+    }
+    if (adminRecord && !adminRecord.passwordUnclaimed && adminRecord.passwordHash && adminRecord.salt) {
+      const computed = hashPassword(password, adminRecord.salt);
+      return timingSafeTextEqual(computed, adminRecord.passwordHash);
+    }
+    return false;
   }
 
   // --- Auth & Users ---
@@ -779,7 +904,7 @@ class StorageEngine {
 
   public loginUser(email: string, password: string): { user: User; token: string } {
     const userRecord = this.findUserByEmail(email.trim());
-    if (!userRecord) {
+    if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash || !userRecord.salt) {
       throw new Error('Incorrect email or password.');
     }
     if (userRecord.status === 'SUSPENDED') {
@@ -787,7 +912,7 @@ class StorageEngine {
     }
 
     const computed = hashPassword(password, userRecord.salt);
-    if (computed !== userRecord.passwordHash) {
+    if (!timingSafeTextEqual(computed, userRecord.passwordHash)) {
       throw new Error('Incorrect email or password.');
     }
 
@@ -806,30 +931,219 @@ class StorageEngine {
     return { user: cleanUser, token };
   }
 
+  public setupSuperAdminPassword(email: string, password: string): { user: User; token: string } {
+    const cleanEmail = email.trim().toLowerCase();
+    const superEmail = getConfiguredSuperAdminEmail();
+    if (!timingSafeTextEqual(cleanEmail, superEmail)) {
+      const err = new Error('Only the designated Super Administrator account may be initialized.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const status = this.getAdminAuthStatus();
+    if (status.passwordConfigured) {
+      const err = new Error('Super Administrator credentials are already configured. Please sign in.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const pwCheck = validateStrongPassword(password);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'Password does not meet security requirements.');
+    }
+
+    const salt = generateSalt();
+    const passwordHash = hashPassword(password, salt);
+    let adminRecord = this.getSuperAdminRecord();
+    if (!adminRecord) {
+      adminRecord = {
+        id: 'usr-admin-01',
+        customerId: 'ADM-001',
+        fullName: 'Super Administrator',
+        email: superEmail,
+        phone: '',
+        country: 'United Kingdom',
+        role: 'ADMIN',
+        kycStatus: 'VERIFIED',
+        isVerified: true,
+        status: 'ACTIVE',
+        twoFactorEnabled: true,
+        createdAt: new Date().toISOString(),
+        salt,
+        passwordHash,
+        passwordUnclaimed: false,
+        passwordRotated: true,
+      };
+      this.data.users.unshift(adminRecord);
+    } else {
+      adminRecord.salt = salt;
+      adminRecord.passwordHash = passwordHash;
+      adminRecord.passwordUnclaimed = false;
+      adminRecord.passwordRotated = true;
+    }
+
+    this.logAudit({
+      actorId: adminRecord.id,
+      actorEmail: adminRecord.email,
+      actorRole: 'ADMIN',
+      action: 'ADMIN_PASSWORD_INITIALIZED',
+      targetType: 'AUTH',
+      targetId: adminRecord.customerId,
+      details: 'Super Administrator credentials initialized via /admin setup.',
+    });
+    this.saveData();
+
+    const cleanUser = this.sanitizeUser(adminRecord);
+    return { user: cleanUser, token: this.generateSessionToken(cleanUser) };
+  }
+
+  public loginAdmin(email: string, password: string): { user: User; token: string } {
+    const cleanEmail = email.trim().toLowerCase();
+    const superEmail = getConfiguredSuperAdminEmail();
+
+    if (!timingSafeTextEqual(cleanEmail, superEmail)) {
+      const userRecord = this.findUserByEmail(cleanEmail);
+      if (userRecord && userRecord.role === 'CLIENT') {
+        const err = new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
+        (err as Error & { statusCode?: number }).statusCode = 403;
+        throw err;
+      }
+      const err = new Error('Restricted access: only the authorized Super Administrator may sign in here.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const authStatus = this.getAdminAuthStatus();
+    if (!authStatus.passwordConfigured) {
+      throw new Error('Super Administrator password is not configured yet. Complete initial setup first.');
+    }
+
+    let adminRecord = this.getSuperAdminRecord();
+    if (!this.verifySuperAdminPassword(adminRecord, password)) {
+      throw new Error('Invalid administrator email or password.');
+    }
+
+    if (!adminRecord) {
+      adminRecord = {
+        id: 'usr-admin-env',
+        customerId: 'ADM-001',
+        fullName: 'Super Administrator',
+        email: superEmail,
+        phone: '',
+        country: 'United Kingdom',
+        role: 'ADMIN',
+        kycStatus: 'VERIFIED',
+        isVerified: true,
+        status: 'ACTIVE',
+        twoFactorEnabled: true,
+        createdAt: new Date().toISOString(),
+        salt: '',
+        passwordHash: '',
+        passwordUnclaimed: false,
+      };
+      this.data.users.unshift(adminRecord);
+    }
+
+    if (adminRecord.status === 'SUSPENDED') {
+      throw new Error('This administrator account has been suspended.');
+    }
+
+    this.logAudit({
+      actorId: adminRecord.id,
+      actorEmail: adminRecord.email,
+      actorRole: 'ADMIN',
+      action: 'ADMIN_LOGIN',
+      targetType: 'AUTH',
+      targetId: adminRecord.customerId,
+      details: 'Super Administrator authenticated via /admin portal.',
+    });
+    this.saveData();
+
+    const cleanUser = this.sanitizeUser(adminRecord);
+    const token = this.generateSessionToken(cleanUser);
+    return { user: cleanUser, token };
+  }
+
+  public changeAdminPassword(
+    actor: User,
+    currentPassword: string,
+    newPassword: string
+  ): { success: true } {
+    const superEmail = getConfiguredSuperAdminEmail();
+    if (actor.role !== 'ADMIN' || !timingSafeTextEqual(actor.email.trim().toLowerCase(), superEmail)) {
+      const err = new Error('Only the Super Administrator can change administrator credentials.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const adminRecord = this.getSuperAdminRecord();
+    if (!this.verifySuperAdminPassword(adminRecord, currentPassword)) {
+      const err = new Error('Current password is incorrect.');
+      (err as Error & { statusCode?: number }).statusCode = 401;
+      throw err;
+    }
+
+    const pwCheck = validateStrongPassword(newPassword);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
+    }
+    if (currentPassword === newPassword) {
+      throw new Error('New password must be different from your current password.');
+    }
+
+    const salt = generateSalt();
+    const passwordHash = hashPassword(newPassword, salt);
+    if (adminRecord) {
+      adminRecord.salt = salt;
+      adminRecord.passwordHash = passwordHash;
+      adminRecord.passwordUnclaimed = false;
+      adminRecord.passwordRotated = true;
+    }
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: 'ADMIN',
+      action: 'ADMIN_PASSWORD_CHANGED',
+      targetType: 'AUTH',
+      targetId: actor.customerId,
+      details: 'Super Administrator password updated securely.',
+    });
+    this.saveData();
+    return { success: true };
+  }
+
   public generateSessionToken(user: User): string {
     const payload = `${user.id}:${user.customerId}:${user.role}:${Date.now()}`;
     const sign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
     return Buffer.from(`${payload}:${sign}`).toString('base64');
   }
 
-  public verifySessionToken(token: string): User | null {
+  public verifySessionWithStatus(token: string): { user: User | null; blocked: boolean } {
     try {
       const decoded = Buffer.from(token, 'base64').toString('utf-8');
       const parts = decoded.split(':');
-      if (parts.length < 5) return null;
+      if (parts.length < 5) return { user: null, blocked: false };
       const [userId, customerId, role, timestamp, sign] = parts;
 
       const payload = `${userId}:${customerId}:${role}:${timestamp}`;
       const expectedSign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
-      if (sign !== expectedSign) return null;
+      if (sign !== expectedSign) return { user: null, blocked: false };
 
       const userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
-      if (!userRecord) return null;
+      if (!userRecord) return { user: null, blocked: false };
+      if (userRecord.status === 'SUSPENDED') {
+        return { user: null, blocked: true };
+      }
 
-      return this.sanitizeUser(userRecord);
+      return { user: this.sanitizeUser(userRecord), blocked: false };
     } catch {
-      return null;
+      return { user: null, blocked: false };
     }
+  }
+
+  public verifySessionToken(token: string): User | null {
+    return this.verifySessionWithStatus(token).user;
   }
 
   public updateClientProfile(
@@ -1016,6 +1330,473 @@ class StorageEngine {
 
     this.saveData();
     return this.sanitizeUser(user);
+  }
+
+  public deleteClient(customerId: string, actor: User): { deletedCustomerId: string; email: string } {
+    const idx = this.data.users.findIndex(
+      (u) => u.customerId.toUpperCase() === customerId.trim().toUpperCase() || u.id === customerId
+    );
+    if (idx < 0) throw new Error('Client account not found.');
+    const target = this.data.users[idx];
+    if (target.role === 'ADMIN') {
+      throw new Error('Administrator accounts cannot be deleted through client management.');
+    }
+
+    this.data.users.splice(idx, 1);
+    this.data.notifications = this.data.notifications.filter((n) => n.customerId !== target.customerId);
+    this.data.withdrawalMethods = this.data.withdrawalMethods.filter((m) => m.customerId !== target.customerId);
+    this.data.supportThreads = this.data.supportThreads.filter((t) => t.customerId !== target.customerId);
+    this.data.supportMessages = this.data.supportMessages.filter((m) => m.customerId !== target.customerId);
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'CLIENT_DELETED',
+      targetType: 'CLIENT',
+      targetId: target.customerId,
+      details: `Administrator permanently deleted client account ${target.fullName} (${target.email}).`,
+    });
+
+    this.saveData();
+    return { deletedCustomerId: target.customerId, email: target.email };
+  }
+
+  public adjustClientBalance(params: {
+    customerId: string;
+    amountUSD: number;
+    description: string;
+    actor: User;
+  }): {
+    user: User;
+    ledgerEntry: LedgerEntry;
+    referenceNumber: string;
+    previousBalanceUSD: number;
+    newBalanceUSD: number;
+  } {
+    const user = this.findUserByCustomerId(params.customerId);
+    if (!user || user.role !== 'CLIENT') {
+      throw new Error('Client account not found.');
+    }
+    const amount = round2(params.amountUSD);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Adjustment amount must be a valid positive number.');
+    }
+    const cleanDesc = (params.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('A transaction description (at least 3 characters) is required.');
+    }
+
+    const overview = this.getClientFinancialOverview(user.customerId, false);
+    const previousBalanceUSD = overview.availableBalanceUSD;
+    const newBalanceUSD = round2(previousBalanceUSD + amount);
+    const now = new Date().toISOString();
+    const referenceNumber = generateRef('ADJ');
+
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId: user.customerId,
+      type: 'ADMIN_BALANCE_ADJUSTMENT',
+      amountUSD: amount,
+      referenceId: referenceNumber,
+      description: `${cleanDesc} (Ref: ${referenceNumber} · Admin: ${params.actor.email})`,
+      balanceAfterUSD: newBalanceUSD,
+      timestamp: now,
+    };
+
+    this.data.ledger.push(ledgerEntry);
+    if (!user.fintechState) {
+      user.fintechState = {
+        sampleBalanceUSDT: newBalanceUSD,
+        investedBalanceUSDT: overview.activeInvestmentsUSD,
+        aethelBalance: overview.miningBalanceAethel,
+        referralsCount: 0,
+      };
+    } else {
+      user.fintechState.sampleBalanceUSDT = newBalanceUSD;
+    }
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Balance Credit Applied',
+      message: `$${amount.toLocaleString()} USD has been added to your main balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      type: 'SYSTEM',
+    });
+
+    this.logAudit({
+      actorId: params.actor.id,
+      actorEmail: params.actor.email,
+      actorRole: params.actor.role,
+      action: 'BALANCE_ADJUSTED',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `Added $${amount.toFixed(2)} USD (${referenceNumber}). Previous: $${previousBalanceUSD.toFixed(2)} -> New: $${newBalanceUSD.toFixed(2)}. Description: ${cleanDesc}.`,
+    });
+
+    this.saveData();
+    return {
+      user: this.sanitizeUser(user),
+      ledgerEntry,
+      referenceNumber,
+      previousBalanceUSD,
+      newBalanceUSD,
+    };
+  }
+
+  public adjustClientMiningBalance(params: {
+    customerId: string;
+    amountAethel: number;
+    description: string;
+    idempotencyKey?: string;
+    actor: User;
+  }): {
+    user: User;
+    miningLog: MiningActivityRecord;
+    mining: PersistentMiningStatus;
+    referenceNumber: string;
+    previousBalanceAethel: number;
+    newBalanceAethel: number;
+  } {
+    const superEmail = getConfiguredSuperAdminEmail();
+    if (
+      params.actor.role !== 'ADMIN' ||
+      !timingSafeTextEqual(params.actor.email.trim().toLowerCase(), superEmail)
+    ) {
+      const err = new Error('Super Administrator authorization required for mining coin adjustments.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
+    }
+
+    const user = this.findUserByCustomerId(params.customerId);
+    if (!user || user.role !== 'CLIENT') {
+      throw new Error('Client account not found.');
+    }
+
+    const amount = round4(params.amountAethel);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
+    }
+
+    const cleanDesc = (params.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('An adjustment description (at least 3 characters) is required.');
+    }
+
+    const cleanIdem = (params.idempotencyKey || '').trim().slice(0, 128);
+    if (
+      cleanIdem &&
+      this.data.miningLogs.some((m) => m.idempotencyKey && m.idempotencyKey === cleanIdem)
+    ) {
+      const err = new Error('Duplicate mining coin adjustment prevented: this adjustment was already processed.');
+      (err as Error & { statusCode?: number }).statusCode = 409;
+      throw err;
+    }
+
+    // Settle active mining checkpoints first without altering main USD ledger/balances
+    this.syncMiningSessionInternal(user.customerId, false);
+
+    const previousBalanceAethel = round4(user.fintechState?.aethelBalance ?? 0);
+    const newBalanceAethel = round4(previousBalanceAethel + amount);
+
+    if (!user.fintechState) {
+      const overview = this.getClientFinancialOverview(user.customerId, false);
+      user.fintechState = {
+        sampleBalanceUSDT: overview.availableBalanceUSD,
+        investedBalanceUSDT: overview.activeInvestmentsUSD,
+        aethelBalance: newBalanceAethel,
+        referralsCount: 0,
+        miningActive: false,
+        miningStartedAt: null,
+        miningLastCheckpointAt: null,
+        miningPackageId: 'mp-standard',
+      };
+    } else {
+      user.fintechState.aethelBalance = newBalanceAethel;
+    }
+
+    const now = new Date().toISOString();
+    const referenceNumber = generateRef('MNA');
+    const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
+    const usdtEq = round2(amount * tokenPrice);
+
+    const miningLog: MiningActivityRecord = {
+      id: generateId('mlog'),
+      customerId: user.customerId,
+      packageId: 'admin-mining-credit',
+      packageName: 'Admin Mining Coin Credit',
+      durationSeconds: 0,
+      aethelEarned: amount,
+      usdtEquivalent: usdtEq,
+      hashRateTH: 0,
+      startedAt: now,
+      completedAt: now,
+      recordType: 'ADMIN_ADJUSTMENT',
+      referenceNumber,
+      description: cleanDesc,
+      adjustedByEmail: params.actor.email,
+      ...(cleanIdem ? { idempotencyKey: cleanIdem } : {}),
+      balanceBeforeAethel: previousBalanceAethel,
+      balanceAfterAethel: newBalanceAethel,
+    };
+
+    this.data.miningLogs.push(miningLog);
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Mining Coin Credit Applied',
+      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      type: 'MINING',
+    });
+
+    this.logAudit({
+      actorId: params.actor.id,
+      actorEmail: params.actor.email,
+      actorRole: params.actor.role,
+      action: 'MINING_BALANCE_ADJUSTED',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} AETHEL. Description: ${cleanDesc}.`,
+    });
+
+    this.saveData();
+    return {
+      user: this.sanitizeUser(user),
+      miningLog,
+      mining: this.buildPersistentMiningStatus(user, Date.now()),
+      referenceNumber,
+      previousBalanceAethel,
+      newBalanceAethel,
+    };
+  }
+
+  // --- Live Customer Support Chat ---
+
+  public getAdminSupportThreads(): SupportThread[] {
+    return [...this.data.supportThreads].sort(
+      (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+    );
+  }
+
+  public getClientSupportConversation(
+    customerId: string,
+    markRead = true
+  ): { thread: SupportThread | null; messages: SupportMessage[] } {
+    const thread = this.data.supportThreads.find((t) => t.customerId === customerId) || null;
+    const messages = this.data.supportMessages
+      .filter((m) => m.customerId === customerId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    if (markRead && thread) {
+      let changed = false;
+      for (const m of messages) {
+        if (m.senderRole === 'ADMIN' && !m.readByClient) {
+          m.readByClient = true;
+          changed = true;
+        }
+      }
+      if (thread.unreadByClientCount > 0) {
+        thread.unreadByClientCount = 0;
+        changed = true;
+      }
+      if (changed) this.saveData();
+    }
+
+    return { thread, messages };
+  }
+
+  public sendClientSupportMessage(
+    customerId: string,
+    body: string,
+    subject?: string
+  ): { thread: SupportThread; message: SupportMessage } {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client account not found.');
+    if (user.status === 'SUSPENDED') throw new Error('Account is restricted.');
+
+    const cleanBody = (body || '').trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a message.');
+    const cleanSubject = subject?.trim().slice(0, 160) || undefined;
+    const now = new Date().toISOString();
+
+    let thread = this.data.supportThreads.find((t) => t.customerId === user.customerId);
+    if (!thread) {
+      thread = {
+        id: user.customerId,
+        userId: user.id,
+        customerId: user.customerId,
+        clientName: user.fullName,
+        clientEmail: user.email,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'CLIENT',
+        lastMessageAt: now,
+        unreadByAdminCount: 1,
+        unreadByClientCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.supportThreads.push(thread);
+    } else {
+      thread.clientName = user.fullName;
+      thread.clientEmail = user.email;
+      thread.lastMessagePreview = cleanBody.slice(0, 180);
+      thread.lastMessageSenderRole = 'CLIENT';
+      thread.lastMessageAt = now;
+      thread.unreadByAdminCount = (thread.unreadByAdminCount || 0) + 1;
+      thread.unreadByClientCount = 0;
+      thread.updatedAt = now;
+    }
+
+    const message: SupportMessage = {
+      id: generateId('msg'),
+      threadId: thread.id,
+      userId: user.id,
+      customerId: user.customerId,
+      senderId: user.id,
+      senderName: user.fullName,
+      senderRole: 'CLIENT',
+      ...(cleanSubject ? { subject: cleanSubject } : {}),
+      body: cleanBody,
+      readByAdmin: false,
+      readByClient: true,
+      createdAt: now,
+    };
+
+    this.data.supportMessages.push(message);
+    this.saveData();
+    return { thread, message };
+  }
+
+  public getAdminSupportConversation(
+    customerId: string,
+    markRead = true
+  ): { thread: SupportThread | null; messages: SupportMessage[]; client: User | null } {
+    const user = this.findUserByCustomerId(customerId);
+    const thread = this.data.supportThreads.find((t) => t.customerId === customerId) || null;
+    const messages = this.data.supportMessages
+      .filter((m) => m.customerId === customerId)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+
+    if (markRead && thread) {
+      let changed = false;
+      for (const m of messages) {
+        if (m.senderRole === 'CLIENT' && !m.readByAdmin) {
+          m.readByAdmin = true;
+          changed = true;
+        }
+      }
+      if (thread.unreadByAdminCount > 0) {
+        thread.unreadByAdminCount = 0;
+        changed = true;
+      }
+      if (changed) this.saveData();
+    }
+
+    return {
+      thread,
+      messages,
+      client: user ? this.sanitizeUser(user) : null,
+    };
+  }
+
+  public markSupportThreadReadByAdmin(customerId: string): SupportThread | null {
+    const thread = this.data.supportThreads.find((t) => t.customerId === customerId) || null;
+    if (!thread) return null;
+    let changed = false;
+    for (const m of this.data.supportMessages) {
+      if (m.customerId === customerId && m.senderRole === 'CLIENT' && !m.readByAdmin) {
+        m.readByAdmin = true;
+        changed = true;
+      }
+    }
+    if (thread.unreadByAdminCount > 0) {
+      thread.unreadByAdminCount = 0;
+      changed = true;
+    }
+    if (changed) this.saveData();
+    return thread;
+  }
+
+  public sendAdminSupportReply(
+    customerId: string,
+    body: string,
+    actor: User
+  ): { thread: SupportThread; message: SupportMessage } {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client account not found.');
+
+    const cleanBody = (body || '').trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a reply message.');
+    const now = new Date().toISOString();
+
+    let thread = this.data.supportThreads.find((t) => t.customerId === user.customerId);
+    if (!thread) {
+      thread = {
+        id: user.customerId,
+        userId: user.id,
+        customerId: user.customerId,
+        clientName: user.fullName,
+        clientEmail: user.email,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'ADMIN',
+        lastMessageAt: now,
+        unreadByAdminCount: 0,
+        unreadByClientCount: 1,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.supportThreads.push(thread);
+    } else {
+      thread.clientName = user.fullName;
+      thread.clientEmail = user.email;
+      thread.lastMessagePreview = cleanBody.slice(0, 180);
+      thread.lastMessageSenderRole = 'ADMIN';
+      thread.lastMessageAt = now;
+      thread.unreadByAdminCount = 0;
+      thread.unreadByClientCount = (thread.unreadByClientCount || 0) + 1;
+      thread.updatedAt = now;
+    }
+
+    for (const m of this.data.supportMessages) {
+      if (m.customerId === user.customerId && m.senderRole === 'CLIENT' && !m.readByAdmin) {
+        m.readByAdmin = true;
+      }
+    }
+
+    const message: SupportMessage = {
+      id: generateId('msg'),
+      threadId: thread.id,
+      userId: user.id,
+      customerId: user.customerId,
+      senderId: actor.id,
+      senderName: actor.fullName || 'Aethelgard Support',
+      senderRole: 'ADMIN',
+      body: cleanBody,
+      readByAdmin: true,
+      readByClient: false,
+      createdAt: now,
+    };
+
+    this.data.supportMessages.push(message);
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Support Desk Reply',
+      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      type: 'SYSTEM',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'SUPPORT_REPLY_SENT',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `Replied in live support chat to ${user.fullName} (${user.customerId}).`,
+    });
+
+    this.saveData();
+    return { thread, message };
   }
 
   // --- Financial Overview & Analytics ---
@@ -3762,7 +4543,7 @@ class StorageEngine {
       this.data.loanRepayments.reduce((acc, r) => acc + r.amountUSD, 0)
     );
 
-    const totalMiningAethelCirculating = round2(
+    const totalMiningAethelCirculating = round4(
       clients.reduce((acc, c) => acc + (c.fintechState?.aethelBalance ?? 0), 0)
     );
 
@@ -3771,9 +4552,26 @@ class StorageEngine {
       this.data.withdrawals.filter((w) => w.status === 'REJECTED').length +
       this.data.loans.filter((l) => l.status === 'REJECTED').length;
 
+    const unverifiedClients = clients.length - verifiedClients;
+    const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
+    const totalPlatformBalancesUSD = round2(
+      clients.reduce(
+        (acc, c) => acc + this.getClientFinancialOverview(c.customerId, false).availableBalanceUSD,
+        0
+      )
+    );
+    const unreadSupportMessagesCount = this.data.supportThreads.reduce(
+      (acc, t) => acc + (t.unreadByAdminCount || 0),
+      0
+    );
+
     return {
       totalRegisteredClients: clients.length,
       verifiedClients,
+      unverifiedClients,
+      blockedAccounts,
+      totalPlatformBalancesUSD,
+      unreadSupportMessagesCount,
       totalConfirmedDepositsUSD,
       pendingDepositsCount: pendingDeposits.length,
       pendingDepositsUSD,

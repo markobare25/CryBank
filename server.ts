@@ -27,9 +27,19 @@ const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunctio
   }
 
   const token = authHeader.split(' ')[1];
-  const user = storage.verifySessionToken(token);
+  const { user, blocked } = storage.verifySessionWithStatus(token);
+  if (blocked) {
+    res.status(403).json({
+      error: 'This account has been restricted by compliance oversight. Active session terminated.',
+      code: 'ACCOUNT_BLOCKED',
+    });
+    return;
+  }
   if (!user) {
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    res.status(401).json({
+      error: 'Session expired or invalid. Please sign in again.',
+      code: 'SESSION_INVALID',
+    });
     return;
   }
 
@@ -39,8 +49,11 @@ const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunctio
 
 const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   requireAuth(req, res, () => {
-    if (req.user?.role !== 'ADMIN') {
-      res.status(403).json({ error: 'Administrative clearance required for this operation.' });
+    if (
+      req.user?.role !== 'ADMIN' ||
+      req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail()
+    ) {
+      res.status(403).json({ error: 'Super Administrator clearance required for this operation.' });
       return;
     }
     next();
@@ -109,6 +122,56 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     res.json({ user, token, message: 'Authenticated successfully.' });
   } catch (err: any) {
     res.status(401).json({ error: err.message || 'Authentication failed.' });
+  }
+});
+
+app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
+  res.json(storage.getAdminAuthStatus());
+});
+
+app.post('/api/admin/auth/setup', (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      res.status(400).json({ error: 'Administrator email and password are required.' });
+      return;
+    }
+    const { user, token } = storage.setupSuperAdminPassword(email, password);
+    res.status(201).json({ user, token, message: 'Super Administrator credentials initialized.' });
+  } catch (err: any) {
+    const status = err?.statusCode === 403 ? 403 : 400;
+    res.status(status).json({ error: err.message || 'Administrator initialization failed.' });
+  }
+});
+
+app.post('/api/admin/auth/login', (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body || {};
+    if (!email || !password) {
+      res.status(400).json({ error: 'Administrator email and password are required.' });
+      return;
+    }
+
+    const { user, token } = storage.loginAdmin(email, password);
+    res.json({ user, token, message: 'Administrator session established.' });
+  } catch (err: any) {
+    const status = err?.statusCode === 403 ? 403 : 401;
+    res.status(status).json({ error: err.message || 'Administrator authentication failed.' });
+  }
+});
+
+app.post('/api/admin/auth/change-password', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (!currentPassword || !newPassword) {
+      res.status(400).json({ error: 'Current password and new password are required.' });
+      return;
+    }
+    storage.changeAdminPassword(req.user!, String(currentPassword), String(newPassword));
+    res.json({ success: true, message: 'Super Administrator password updated securely.' });
+  } catch (err: any) {
+    const status = err?.statusCode === 403 ? 403 : err?.statusCode === 401 ? 401 : 400;
+    res.status(status).json({ error: err.message || 'Unable to change administrator password.' });
   }
 });
 
@@ -538,6 +601,22 @@ app.put('/api/client/notifications/read-all', requireAuth, (req: AuthenticatedRe
   res.json({ success: true });
 });
 
+// Client Live Customer Support Chat
+app.get('/api/client/support/messages', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  const markRead = req.query.markRead !== 'false';
+  res.json(storage.getClientSupportConversation(req.user!.customerId, markRead));
+});
+
+app.post('/api/client/support/messages', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { body, subject } = req.body || {};
+    const result = storage.sendClientSupportMessage(req.user!.customerId, body, subject);
+    res.status(201).json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Unable to send support message.' });
+  }
+});
+
 // --- ADMIN ROUTES ---
 
 app.get('/api/admin/overview', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
@@ -576,6 +655,78 @@ app.put('/api/admin/clients/:id/kyc', requireAdmin, (req: AuthenticatedRequest, 
     res.json({ client });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/admin/clients/:id', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const result = storage.deleteClient(req.params.id, req.user!);
+    res.json({ ...result, message: 'Client account permanently deleted.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Unable to delete client account.' });
+  }
+});
+
+app.post('/api/admin/clients/:id/balance-adjust', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { amountUSD, description } = req.body || {};
+    const result = storage.adjustClientBalance({
+      customerId: req.params.id,
+      amountUSD: Number(amountUSD),
+      description: String(description || ''),
+      actor: req.user!,
+    });
+    res.status(201).json({
+      ...result,
+      message: `Added $${Number(amountUSD).toLocaleString()} USD (${result.referenceNumber}).`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Balance adjustment failed.' });
+  }
+});
+
+app.post('/api/admin/clients/:id/mining-adjust', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { amountAethel, description, idempotencyKey } = req.body || {};
+    const result = storage.adjustClientMiningBalance({
+      customerId: req.params.id,
+      amountAethel: Number(amountAethel),
+      description: String(description || ''),
+      idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
+      actor: req.user!,
+    });
+    res.status(201).json({
+      ...result,
+      message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL (${result.referenceNumber}).`,
+    });
+  } catch (err: any) {
+    const status = err?.statusCode === 409 ? 409 : err?.statusCode === 403 ? 403 : 400;
+    res.status(status).json({ error: err.message || 'Mining coin adjustment failed.' });
+  }
+});
+
+// Admin Live Customer Support Chat
+app.get('/api/admin/support/threads', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ threads: storage.getAdminSupportThreads() });
+});
+
+app.get('/api/admin/support/threads/:customerId/messages', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  const markRead = req.query.markRead !== 'false';
+  res.json(storage.getAdminSupportConversation(req.params.customerId, markRead));
+});
+
+app.post('/api/admin/support/threads/:customerId/read', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  const thread = storage.markSupportThreadReadByAdmin(req.params.customerId);
+  res.json({ thread });
+});
+
+app.post('/api/admin/support/threads/:customerId/messages', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { body } = req.body || {};
+    const result = storage.sendAdminSupportReply(req.params.customerId, body, req.user!);
+    res.status(201).json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Unable to dispatch support reply.' });
   }
 });
 

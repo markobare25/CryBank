@@ -40,6 +40,13 @@ service cloud.firestore {
         || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
     }
 
+    function isActiveUser() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'ACTIVE'
+      );
+    }
+
     // --- Validation Blueprints ---
 
     function isValidKycDetails(d) {
@@ -460,7 +467,9 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'userId', 'customerId', 'packageId', 'packageName', 'durationSeconds',
-        'aethelEarned', 'usdtEquivalent', 'hashRateTH', 'startedAt', 'completedAt'
+        'aethelEarned', 'usdtEquivalent', 'hashRateTH', 'startedAt', 'completedAt',
+        'recordType', 'referenceNumber', 'description', 'adjustedByEmail',
+        'idempotencyKey', 'balanceBeforeAethel', 'balanceAfterAethel'
       ])
       && isValidId(data.userId)
       && isValidId(data.customerId)
@@ -471,7 +480,14 @@ service cloud.firestore {
       && data.usdtEquivalent is number && data.usdtEquivalent >= 0
       && data.hashRateTH is number && data.hashRateTH >= 0
       && data.startedAt is string && data.startedAt.size() <= 64
-      && data.completedAt is timestamp;
+      && data.completedAt is timestamp
+      && (!('recordType' in data) || data.recordType in ['MINING_CYCLE', 'ADMIN_ADJUSTMENT'])
+      && (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 64))
+      && (!('description' in data) || (data.description is string && data.description.size() <= 300))
+      && (!('adjustedByEmail' in data) || (data.adjustedByEmail is string && data.adjustedByEmail.size() <= 160))
+      && (!('idempotencyKey' in data) || (data.idempotencyKey is string && data.idempotencyKey.size() <= 128))
+      && (!('balanceBeforeAethel' in data) || (data.balanceBeforeAethel is number && data.balanceBeforeAethel >= 0))
+      && (!('balanceAfterAethel' in data) || (data.balanceAfterAethel is number && data.balanceAfterAethel >= 0));
     }
 
     function isValidLedgerEntry(data) {
@@ -489,7 +505,7 @@ service cloud.firestore {
         'WITHDRAWAL_LOCK', 'WITHDRAWAL_PROCESSED', 'WITHDRAWAL_REFUND',
         'LOAN_DISBURSED', 'LOAN_REPAYMENT', 'LOAN_COLLATERAL_LOCK', 'LOAN_COLLATERAL_RELEASE',
         'TRANSFER_OUT', 'TRANSFER_IN',
-        'MINING_CLAIM', 'FEE_CHARGED'
+        'MINING_CLAIM', 'FEE_CHARGED', 'ADMIN_BALANCE_ADJUSTMENT'
       ]
       && data.amountUSD is number
       && data.referenceId is string && data.referenceId.size() <= 128
@@ -584,6 +600,52 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidSupportThread(data) {
+      return data.keys().hasAll([
+        'userId', 'customerId', 'clientName', 'clientEmail',
+        'lastMessagePreview', 'lastMessageSenderRole', 'lastMessageAt',
+        'unreadByAdminCount', 'unreadByClientCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'customerId', 'clientName', 'clientEmail',
+        'lastMessagePreview', 'lastMessageSenderRole', 'lastMessageAt',
+        'unreadByAdminCount', 'unreadByClientCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && isValidId(data.customerId)
+      && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+      && data.clientEmail is string && data.clientEmail.size() >= 3 && data.clientEmail.size() <= 200
+      && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240
+      && data.lastMessageSenderRole in ['CLIENT', 'ADMIN']
+      && data.lastMessageAt is string && data.lastMessageAt.size() <= 64
+      && data.unreadByAdminCount is number && data.unreadByAdminCount >= 0
+      && data.unreadByClientCount is number && data.unreadByClientCount >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSupportMessage(data) {
+      return data.keys().hasAll([
+        'threadId', 'userId', 'customerId', 'senderId', 'senderName',
+        'senderRole', 'body', 'readByAdmin', 'readByClient', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'threadId', 'userId', 'customerId', 'senderId', 'senderName',
+        'senderRole', 'subject', 'body', 'readByAdmin', 'readByClient', 'createdAt'
+      ])
+      && isValidId(data.threadId)
+      && isValidId(data.userId)
+      && isValidId(data.customerId)
+      && isValidId(data.senderId)
+      && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 120
+      && data.senderRole in ['CLIENT', 'ADMIN']
+      && (!('subject' in data) || (data.subject is string && data.subject.size() <= 160))
+      && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+      && data.readByAdmin is bool
+      && data.readByClient is bool
+      && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Users (PII restricted strictly to owner or admin)
@@ -614,6 +676,7 @@ service cloud.firestore {
           isAdmin()
           || (
             isOwner(userId)
+            && isActiveUser()
             && incoming().role == existing().role
             && incoming().status == existing().status
             && (
@@ -675,6 +738,7 @@ service cloud.firestore {
             )
           )
         );
+      allow delete: if isValidId(userId) && isAdmin();
     }
 
     // 1b. Account Directory for verified internal transfers (get-only, zero list)
@@ -684,7 +748,8 @@ service cloud.firestore {
         && isSignedIn()
         && isValidAccountDirectory(incoming())
         && incoming().updatedAt == request.time
-        && (isAdmin() || incoming().userId == request.auth.uid);
+        && (isAdmin() || (incoming().userId == request.auth.uid && isActiveUser()));
+      allow delete: if isValidId(lookupKey) && isAdmin();
     }
 
     // 2. Admins Registry
@@ -706,7 +771,7 @@ service cloud.firestore {
       allow get: if isValidId(depositId) && (isOwner(existing().userId) || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(depositId)
-        && isSignedIn()
+        && isActiveUser()
         && isValidDeposit(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status in ['AWAITING_PAYMENT', 'PENDING_CONFIRMATION']
@@ -744,7 +809,7 @@ service cloud.firestore {
       allow get: if isValidId(investmentId) && (isOwner(existing().userId) || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(investmentId)
-        && isSignedIn()
+        && isActiveUser()
         && isValidInvestment(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'ACTIVE'
@@ -783,7 +848,7 @@ service cloud.firestore {
       allow get: if isValidId(withdrawalId) && (isOwner(existing().userId) || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(withdrawalId)
-        && isSignedIn()
+        && isActiveUser()
         && isValidWithdrawal(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'SUBMITTED'
@@ -812,7 +877,7 @@ service cloud.firestore {
       allow get: if isValidId(loanId) && (isOwner(existing().userId) || isAdmin());
       allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(loanId)
-        && isSignedIn()
+        && isActiveUser()
         && isValidLoan(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'PENDING'
@@ -879,7 +944,7 @@ service cloud.firestore {
       allow list: if isSignedIn()
         && (existing().senderUserId == request.auth.uid || existing().recipientUserId == request.auth.uid || isBootstrappedAdmin());
       allow create: if isValidId(transferId)
-        && isSignedIn()
+        && isActiveUser()
         && isValidTransfer(incoming())
         && incoming().senderUserId == request.auth.uid
         && incoming().senderUserId != incoming().recipientUserId
@@ -904,8 +969,14 @@ service cloud.firestore {
       allow create: if isValidId(logId)
         && isSignedIn()
         && isValidMiningLog(incoming())
-        && incoming().userId == request.auth.uid
-        && incoming().completedAt == request.time;
+        && incoming().completedAt == request.time
+        && (
+          isAdmin()
+          || (
+            incoming().userId == request.auth.uid
+            && (!('recordType' in incoming()) || incoming().recordType == 'MINING_CYCLE')
+          )
+        );
     }
 
     // 10. Double-Entry Ledger
@@ -974,6 +1045,63 @@ service cloud.firestore {
         && isAdmin()
         && isValidSettings(incoming())
         && incoming().updatedAt == request.time;
+    }
+
+    // 14. Live Customer Support Chat
+    match /supportThreads/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(userId)
+        && isValidSupportThread(incoming())
+        && incoming().userId == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && isActiveUser() && incoming().lastMessageSenderRole == 'CLIENT')
+          || isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isValidSupportThread(incoming())
+        && incoming().userId == existing().userId
+        && incoming().customerId == existing().customerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(userId) && isActiveUser())
+          || isAdmin()
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /messages/{messageId} {
+        allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isBootstrappedAdmin());
+        allow create: if isValidId(userId)
+          && isValidId(messageId)
+          && isValidSupportMessage(incoming())
+          && incoming().threadId == userId
+          && incoming().userId == userId
+          && incoming().createdAt == request.time
+          && (
+            (isOwner(userId) && isActiveUser() && incoming().senderId == request.auth.uid && incoming().senderRole == 'CLIENT')
+            || (isAdmin() && incoming().senderRole == 'ADMIN')
+          );
+        allow update: if isValidId(userId)
+          && isValidId(messageId)
+          && isValidSupportMessage(incoming())
+          && incoming().threadId == existing().threadId
+          && incoming().userId == existing().userId
+          && incoming().customerId == existing().customerId
+          && incoming().senderId == existing().senderId
+          && incoming().senderName == existing().senderName
+          && incoming().senderRole == existing().senderRole
+          && incoming().body == existing().body
+          && incoming().createdAt == existing().createdAt
+          && (
+            (isOwner(userId) && isActiveUser() && incoming().diff(existing()).affectedKeys().hasOnly(['readByClient']))
+            || (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['readByAdmin']))
+          );
+        allow delete: if isValidId(userId) && isValidId(messageId) && isAdmin();
+      }
     }
   }
 }

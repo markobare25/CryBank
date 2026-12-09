@@ -22,7 +22,7 @@ interface AuthPagesProps {
 }
 
 export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate }) => {
-  const { login, register, forgotPassword, quickLoginAs } = useAuth();
+  const { login, register, forgotPassword, quickLoginAs, blockedNotice, clearBlockedNotice } = useAuth();
   const [currentMode, setCurrentMode] = useState<'sign-in' | 'sign-up' | 'forgot-password'>(initialView);
 
   const [loginEmail, setLoginEmail] = useState('');
@@ -434,6 +434,23 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         </div>
 
         <div className="p-6 sm:p-7 space-y-5">
+          {blockedNotice && (
+            <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{blockedNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={clearBlockedNotice}
+                className="text-rose-500 hover:text-rose-800 cursor-pointer shrink-0"
+                aria-label="Dismiss notice"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
