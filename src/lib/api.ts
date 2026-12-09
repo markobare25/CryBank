@@ -113,13 +113,45 @@ function saveVerifiedBackup(uid: string, data: { isVerified: boolean; kycDetails
 
 export type AuthSessionMode = 'firebase' | 'server' | 'local';
 
+const memoryAuthStorage: Record<string, string> = {};
+
+function safeStorageGet(key: string): string | null {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryAuthStorage[key] || null;
+  } catch {
+    return memoryAuthStorage[key] || null;
+  }
+}
+
+function safeStorageSet(key: string, value: string): void {
+  memoryAuthStorage[key] = value;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(key, value);
+    }
+  } catch {
+    // ignore storage restriction errors
+  }
+}
+
+function safeStorageRemove(key: string): void {
+  delete memoryAuthStorage[key];
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage restriction errors
+  }
+}
+
 export const authStorage = {
-  getToken: () => localStorage.getItem(TOKEN_KEY),
-  setToken: (token: string) => localStorage.setItem(TOKEN_KEY, token),
-  clearToken: () => localStorage.removeItem(TOKEN_KEY),
-  getMode: () => localStorage.getItem(AUTH_MODE_KEY) as AuthSessionMode | null,
-  setMode: (mode: AuthSessionMode) => localStorage.setItem(AUTH_MODE_KEY, mode),
-  clearMode: () => localStorage.removeItem(AUTH_MODE_KEY),
+  getToken: () => safeStorageGet(TOKEN_KEY),
+  setToken: (token: string) => safeStorageSet(TOKEN_KEY, token),
+  clearToken: () => safeStorageRemove(TOKEN_KEY),
+  getMode: () => safeStorageGet(AUTH_MODE_KEY) as AuthSessionMode | null,
+  setMode: (mode: AuthSessionMode) => safeStorageSet(AUTH_MODE_KEY, mode),
+  clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
 };
 
 class BackendUnavailableError extends Error {

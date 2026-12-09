@@ -865,7 +865,13 @@ async function startServer() {
       ],
     });
     app.use((req: Request, res: Response, next: NextFunction) => {
-      if (req.url.startsWith('/src/') || req.url === '/' || req.url.endsWith('.html')) {
+      if (
+        req.url.startsWith('/src/') ||
+        req.url === '/' ||
+        req.url.endsWith('.html') ||
+        req.url.includes('sw.js') ||
+        req.url.endsWith('manifest.json')
+      ) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
         res.setHeader('Pragma', 'no-cache');
         res.setHeader('Expires', '0');
@@ -875,6 +881,10 @@ async function startServer() {
     app.use(vite.middlewares);
     app.use('*', async (req: Request, res: Response, next: NextFunction) => {
       const url = req.originalUrl;
+      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/') || /\.[a-zA-Z0-9]{1,8}$/.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
       try {
         const indexHtmlPath = path.resolve(__dirname, 'index.html');
         let template = fs.readFileSync(indexHtmlPath, 'utf-8');
@@ -893,8 +903,33 @@ async function startServer() {
     });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (_req: Request, res: Response) => {
+    app.use(
+      express.static(distPath, {
+        setHeaders: (res, filePath) => {
+          if (
+            filePath.endsWith('.html') ||
+            filePath.endsWith('sw.js') ||
+            filePath.endsWith('manifest.json')
+          ) {
+            res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
+    app.get('*', (req: Request, res: Response) => {
+      if (
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/assets/') ||
+        /\.[a-zA-Z0-9]{1,8}$/.test(req.path)
+      ) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

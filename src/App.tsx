@@ -173,39 +173,77 @@ function MainApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const effectiveView =
+    !isLoading &&
+    user &&
+    (currentView === 'home' ||
+      currentView === 'sign-in' ||
+      currentView === 'sign-up' ||
+      currentView === 'forgot-password')
+      ? user.role === 'ADMIN'
+        ? 'admin-dashboard'
+        : 'client-dashboard'
+      : currentView;
+
   const isClientDashboardView =
-    CLIENT_DASHBOARD_VIEWS.includes(currentView) || (Boolean(user) && currentView === 'mining');
+    CLIENT_DASHBOARD_VIEWS.includes(effectiveView) || (Boolean(user) && effectiveView === 'mining');
 
   const isAuthOrProtectedView =
-    currentView === 'sign-in' ||
-    currentView === 'sign-up' ||
-    currentView === 'forgot-password' ||
+    effectiveView === 'sign-in' ||
+    effectiveView === 'sign-up' ||
+    effectiveView === 'forgot-password' ||
     isClientDashboardView ||
-    currentView === 'admin-dashboard';
+    effectiveView === 'admin-dashboard';
 
   const hideMobileChromeForPortal = Boolean(!isLoading && user && isClientDashboardView);
+
+  const knownViews = new Set([
+    'home',
+    'services',
+    'about',
+    'contact',
+    'how-it-works',
+    'opportunities',
+    'faq',
+    'mining',
+    'referrals',
+    'sign-in',
+    'sign-up',
+    'forgot-password',
+    'legal-terms',
+    'legal-privacy',
+    'legal-agreement',
+    'legal-risk',
+    'legal-aml',
+    'legal-withdrawal',
+    'legal-deposit',
+    'legal-cookies',
+    'admin-dashboard',
+    ...CLIENT_DASHBOARD_VIEWS,
+  ]);
+  const resolvedView = knownViews.has(effectiveView) ? effectiveView : user ? 'client-dashboard' : 'home';
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F3F2F8] text-[#1A1D26]">
       <AppDownloadBanner />
       <Header
-        currentView={currentView}
+        currentView={resolvedView}
         onNavigate={handleNavigate}
         unreadNotificationsCount={unreadNotificationsCount}
         hideOnMobile={hideMobileChromeForPortal}
       />
 
       <main className="flex-1 w-full min-w-0">
-        {currentView === 'home' && !user && <HomePage onNavigate={handleNavigate} />}
-        {currentView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
-        {currentView === 'about' && <AboutPage onNavigate={handleNavigate} />}
-        {currentView === 'contact' && <ContactPage onNavigate={handleNavigate} />}
-        {currentView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
-        {currentView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
-        {currentView === 'faq' && <FaqPage onNavigate={handleNavigate} />}
+        {resolvedView === 'home' && !user && <HomePage onNavigate={handleNavigate} />}
+        {resolvedView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
+        {resolvedView === 'about' && <AboutPage onNavigate={handleNavigate} />}
+        {resolvedView === 'contact' && <ContactPage onNavigate={handleNavigate} />}
+        {resolvedView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
+        {resolvedView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
+        {resolvedView === 'faq' && <FaqPage onNavigate={handleNavigate} />}
 
         {/* Standalone Mining (when not logged in) & Referrals */}
-        {currentView === 'mining' && !user && (
+        {resolvedView === 'mining' && !user && (
           <MiningPage
             fintechState={fintechState}
             onUpdateFintechState={setFintechState}
@@ -215,7 +253,7 @@ function MainApp() {
             onNavigate={handleNavigate}
           />
         )}
-        {currentView === 'referrals' && (
+        {resolvedView === 'referrals' && (
           <ReferralsPage fintechState={fintechState} onNavigate={handleNavigate} />
         )}
 
@@ -230,31 +268,31 @@ function MainApp() {
         )}
 
         {/* Auth Pages */}
-        {!isLoading && !user && currentView === 'sign-in' && (
+        {!isLoading && !user && resolvedView === 'sign-in' && (
           <AuthPages initialView="sign-in" onNavigate={handleNavigate} />
         )}
-        {!isLoading && !user && currentView === 'sign-up' && (
+        {!isLoading && !user && resolvedView === 'sign-up' && (
           <AuthPages initialView="sign-up" onNavigate={handleNavigate} />
         )}
-        {!isLoading && !user && currentView === 'forgot-password' && (
+        {!isLoading && !user && resolvedView === 'forgot-password' && (
           <AuthPages initialView="forgot-password" onNavigate={handleNavigate} />
         )}
 
         {/* Legal Pages */}
-        {currentView === 'legal-terms' && <LegalPage initialTab="terms" onNavigate={handleNavigate} />}
-        {currentView === 'legal-privacy' && <LegalPage initialTab="privacy" onNavigate={handleNavigate} />}
-        {currentView === 'legal-agreement' && <LegalPage initialTab="agreement" onNavigate={handleNavigate} />}
-        {currentView === 'legal-risk' && <LegalPage initialTab="risk" onNavigate={handleNavigate} />}
-        {currentView === 'legal-aml' && <LegalPage initialTab="aml" onNavigate={handleNavigate} />}
-        {currentView === 'legal-withdrawal' && <LegalPage initialTab="withdrawal" onNavigate={handleNavigate} />}
-        {currentView === 'legal-deposit' && <LegalPage initialTab="deposit" onNavigate={handleNavigate} />}
-        {currentView === 'legal-cookies' && <LegalPage initialTab="cookies" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-terms' && <LegalPage initialTab="terms" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-privacy' && <LegalPage initialTab="privacy" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-agreement' && <LegalPage initialTab="agreement" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-risk' && <LegalPage initialTab="risk" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-aml' && <LegalPage initialTab="aml" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-withdrawal' && <LegalPage initialTab="withdrawal" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-deposit' && <LegalPage initialTab="deposit" onNavigate={handleNavigate} />}
+        {resolvedView === 'legal-cookies' && <LegalPage initialTab="cookies" onNavigate={handleNavigate} />}
 
         {/* Client Banking Portal */}
         {!isLoading && isClientDashboardView && (
           user ? (
             <ClientDashboard
-              initialTab={currentView === 'client-dashboard' ? 'dashboard' : currentView}
+              initialTab={resolvedView === 'client-dashboard' ? 'dashboard' : resolvedView}
               fintechState={fintechState}
               onUpdateFintechState={setFintechState}
               persistentMining={persistentMining}
@@ -270,7 +308,7 @@ function MainApp() {
         )}
 
         {/* Admin Dashboard */}
-        {!isLoading && currentView === 'admin-dashboard' && (
+        {!isLoading && resolvedView === 'admin-dashboard' && (
           user?.role === 'ADMIN' ? (
             <AdminDashboard onNavigate={handleNavigate} />
           ) : (
@@ -304,14 +342,76 @@ function MainApp() {
   );
 }
 
+class AppErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected application error' };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('App render error:', error, info);
+  }
+
+  private handleReload = async () => {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
+      }
+    } catch {
+      // ignore cleanup failures
+    }
+    window.location.reload();
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] flex items-center justify-center p-4">
+          <div className="aeth-card p-6 sm:p-8 max-w-md w-full text-center space-y-4">
+            <div className="w-11 h-11 rounded-2xl aeth-gradient text-white font-extrabold text-lg flex items-center justify-center mx-auto">
+              A
+            </div>
+            <h1 className="text-lg font-bold text-[#1A1D26]">Unable to Load View</h1>
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              A temporary display error occurred. Reload to restore Aethelgard Capital.
+            </p>
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold cursor-pointer"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <PWAProvider>
-          <MainApp />
-        </PWAProvider>
-      </AuthProvider>
-    </ThemeProvider>
+    <AppErrorBoundary>
+      <ThemeProvider>
+        <AuthProvider>
+          <PWAProvider>
+            <MainApp />
+          </PWAProvider>
+        </AuthProvider>
+      </ThemeProvider>
+    </AppErrorBoundary>
   );
 }
