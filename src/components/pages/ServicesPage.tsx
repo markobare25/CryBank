@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Wallet, TrendingUp, Landmark, Zap } from 'lucide-react';
 
 interface ServicesPageProps {
   onNavigate: (view: string) => void;
@@ -8,98 +8,95 @@ interface ServicesPageProps {
 export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
   const services = [
     {
-      num: '01',
-      title: 'Crypto Accounts & Custody',
-      desc: 'Multi-asset account ledger supporting BTC, ETH, and USDT deposits, saved withdrawal wallets, and instant internal transfers.',
-      features: ['Double-entry ledger reconciliation', 'Zero-fee internal transfers', 'CSV statements & receipts'],
+      title: 'Accounts & Transfers',
+      desc: 'BTC, ETH, and USDT deposits and withdrawals with instant zero-fee internal transfers.',
+      icon: Wallet,
+      target: 'client-dashboard',
+      cta: 'Open Accounts',
     },
     {
-      num: '02',
-      title: 'Crypto Investment Plans',
-      desc: 'Configurable investment plans across short and extended durations with transparent payout schedules and non-guaranteed projections.',
-      features: ['Admin-governed rates', 'Clear maturity & early-exit terms', 'Credited interest tracking'],
+      title: 'Invest',
+      desc: 'Configurable crypto investment plans with clear durations and payout schedules.',
+      icon: TrendingUp,
+      target: 'opportunities',
+      cta: 'Explore Plans',
     },
     {
-      num: '03',
-      title: 'Crypto Loans & Credit',
-      desc: 'Flexible liquidity lines with interactive amortization calculators, transparent monthly interest quotes, and direct balance disbursement.',
-      features: ['Full installment schedule preview', 'Underwriting review workflow', 'Real-time repayment history'],
+      title: 'Borrow',
+      desc: 'Crypto credit lines with transparent repayment calculators and direct disbursement.',
+      icon: Landmark,
+      target: 'client-dashboard',
+      cta: 'Apply Now',
     },
     {
-      num: '04',
-      title: 'AETHEL Mining & Security',
-      desc: 'MPC custody paired with 24-hour AETHEL mining and tiered partner referral rewards.',
-      features: ['FIPS 140-2 Level 3 custody', '24-hour active mining cycles', '1.5% referral commissions'],
+      title: 'Mining',
+      desc: '24-hour AETHEL mining cycles with referral tier boosts up to $500 USDT/day.',
+      icon: Zap,
+      target: 'mining',
+      cta: 'Start Mining',
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-[#0F2544] py-12 lg:py-16">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-14">
-        {/* Header */}
-        <div className="max-w-3xl space-y-4">
-          <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-            Crypto Banking Suite
+    <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] py-8 lg:py-12">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="aeth-gradient text-white rounded-3xl p-6 sm:p-10 shadow-md">
+          <div className="text-xs font-semibold uppercase tracking-wider text-white/85">
+            Services
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
-            Crypto Banking, Investments &amp; Credit.
+          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight mt-1">
+            Crypto Banking Suite
           </h1>
-          <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            Unified infrastructure for BTC, ETH, and USDT deposits and withdrawals, investment plans, lending, and AETHEL mining.
+          <p className="text-xs sm:text-sm text-white/90 mt-2 max-w-xl">
+            Deposits, withdrawals, transfers, investments, loans, and AETHEL mining.
           </p>
         </div>
 
-        {/* Services Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {services.map((srv) => (
-            <div
-              key={srv.num}
-              className="p-8 rounded-2xl border border-slate-200 bg-white hover:border-blue-300 transition-colors space-y-6"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <span className="font-mono text-xs font-bold text-[#9A6B16]">SERVICE {srv.num}</span>
-                <span className="text-[11px] font-mono text-slate-400">Institutional Client Tier</span>
-              </div>
-              <h3 className="text-xl font-bold text-[#0F2544]">{srv.title}</h3>
-              <p className="text-sm text-slate-600 leading-relaxed">{srv.desc}</p>
-
-              <div className="space-y-2.5 pt-2">
-                {srv.features.map((f, i) => (
-                  <div key={i} className="flex items-center gap-2.5 text-xs text-slate-700">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#B4822B] shrink-0" />
-                    <span>{f}</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {services.map((srv) => {
+            const Icon = srv.icon;
+            return (
+              <div key={srv.title} className="aeth-card p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-full bg-[#F2F1F7] text-[#1A1D26] flex items-center justify-center shrink-0">
+                      <Icon className="w-5 h-5" />
+                    </div>
+                    <h2 className="text-base font-bold text-[#1A1D26]">{srv.title}</h2>
                   </div>
-                ))}
-              </div>
-
-              <div className="pt-4 border-t border-slate-100 flex justify-between items-center">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(srv.target)}
+                    className="px-4 py-1.5 rounded-full bg-[#FDECE0] hover:bg-[#FADBC5] text-[#1A1D26] text-xs font-semibold cursor-pointer"
+                  >
+                    View
+                  </button>
+                </div>
+                <p className="text-xs text-[#6B7280] leading-relaxed">{srv.desc}</p>
                 <button
                   type="button"
-                  onClick={() => onNavigate('client-dashboard')}
-                  className="min-h-[44px] inline-flex items-center gap-1.5 text-xs font-bold text-blue-700 hover:underline transition-colors cursor-pointer"
+                  onClick={() => onNavigate(srv.target)}
+                  className="inline-flex items-center gap-1 text-xs font-bold text-[#FA6800] hover:underline cursor-pointer"
                 >
-                  <span>Access in Banking Portal</span>
+                  <span>{srv.cta}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
 
-        {/* Advisory Consultation */}
-        <div className="p-6 sm:p-8 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] flex flex-col md:flex-row items-stretch md:items-center justify-between gap-6">
-          <div className="space-y-2 max-w-xl">
-            <h3 className="text-xl font-bold text-[#0F2544]">Need Bespoke Treasury or Credit Structuring?</h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Connect with our relationship officers to review allocation terms, multi-signatory custody controls, or custom credit lines.
-            </p>
+        <div className="rounded-2xl bg-[#FFF0E5] p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-base font-bold text-[#1A1D26]">Need Support?</h3>
+            <p className="text-xs text-[#6B7280]">Connect with our client desk anytime.</p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('contact')}
-            className="w-full md:w-auto min-h-[44px] px-6 py-3 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl shadow-xs transition-colors whitespace-nowrap cursor-pointer text-center"
+            className="min-h-[42px] px-6 py-2.5 text-xs font-bold text-white bg-[#FA6800] hover:bg-[#E05A00] rounded-2xl cursor-pointer"
           >
-            Contact Client Desk
+            Contact Support
           </button>
         </div>
       </div>

@@ -128,13 +128,16 @@ function MainApp() {
     isClientDashboardView ||
     currentView === 'admin-dashboard';
 
+  const hideMobileChromeForPortal = Boolean(!isLoading && user && isClientDashboardView);
+
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-white text-[#0F2544]">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F3F2F8] text-[#1A1D26]">
       <AppDownloadBanner />
       <Header
         currentView={currentView}
         onNavigate={handleNavigate}
         unreadNotificationsCount={unreadNotificationsCount}
+        hideOnMobile={hideMobileChromeForPortal}
       />
 
       <main className="flex-1 w-full min-w-0">
@@ -160,10 +163,10 @@ function MainApp() {
 
         {/* Session Loading Gate */}
         {isLoading && isAuthOrProtectedView && (
-          <div className="min-h-[70vh] flex items-center justify-center p-4 bg-slate-50">
-            <div className="flex flex-col items-center gap-3 text-slate-500">
-              <div className="w-8 h-8 rounded-full border-2 border-blue-700 border-t-transparent animate-spin" />
-              <span className="text-xs font-medium text-[#0F2544]">Restoring banking session...</span>
+          <div className="min-h-[70vh] flex items-center justify-center p-4 bg-[#F3F2F8]">
+            <div className="flex flex-col items-center gap-3 text-[#6B7280]">
+              <div className="w-8 h-8 rounded-full border-2 border-[#FA6800] border-t-transparent animate-spin" />
+              <span className="text-xs font-semibold text-[#1A1D26]">Loading account...</span>
             </div>
           </div>
         )}
@@ -210,22 +213,22 @@ function MainApp() {
           user?.role === 'ADMIN' ? (
             <AdminDashboard onNavigate={handleNavigate} />
           ) : (
-            <div className="min-h-[70vh] flex items-center justify-center p-4 bg-slate-50">
-              <div className="p-8 rounded-2xl border border-slate-200 bg-white text-center space-y-4 max-w-md shadow-sm">
-                <div className="text-[#9A6B16] font-bold text-xs uppercase tracking-wider">
-                  Access Restricted
+            <div className="min-h-[70vh] flex items-center justify-center p-4 bg-[#F3F2F8]">
+              <div className="p-8 rounded-3xl bg-white text-center space-y-4 max-w-md shadow-sm">
+                <div className="text-[#FA6800] font-bold text-xs uppercase tracking-wider">
+                  Restricted
                 </div>
-                <h2 className="text-xl font-bold text-[#0F2544]">
-                  Administrative Clearance Required
+                <h2 className="text-xl font-bold text-[#1A1D26]">
+                  Administrator Access Required
                 </h2>
-                <p className="text-xs text-slate-600">
-                  Please sign in with an authorized administrator account.
+                <p className="text-xs text-[#6B7280]">
+                  Sign in with an administrator account to continue.
                 </p>
                 <button
                   onClick={() => handleNavigate('sign-in')}
-                  className="px-6 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs transition-colors cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs transition-colors cursor-pointer"
                 >
-                  Go to Sign In
+                  Sign In
                 </button>
               </div>
             </div>
@@ -233,7 +236,7 @@ function MainApp() {
         )}
       </main>
 
-      <Footer onNavigate={handleNavigate} />
+      <Footer onNavigate={handleNavigate} hideOnMobilePortal={hideMobileChromeForPortal} />
       <InstallAppModal />
       <OfflineIndicator />
     </div>

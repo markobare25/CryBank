@@ -108,43 +108,39 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-      {/* Left: Crypto Deposit Initiation */}
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
       <div className="lg:col-span-5">
-        <form
-          onSubmit={handleSubmit}
-          className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4"
-        >
-          <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <form onSubmit={handleSubmit} className="aeth-card p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between pb-2 border-b border-slate-100">
             <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Crypto Deposit</h2>
-              <p className="text-xs text-slate-600">
-                Send BTC, ETH, or USDT to a custody address below
-              </p>
+              <h2 className="text-base font-bold text-[#1A1D26]">Deposit Crypto</h2>
+              <p className="text-xs text-[#6B7280]">BTC, ETH, or USDT</p>
             </div>
-            <ArrowDownLeft className="w-4 h-4 text-[#9A6B16]" />
+            <div className="w-9 h-9 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center">
+              <ArrowDownLeft className="w-4 h-4" />
+            </div>
           </div>
 
-          <div className="p-3 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] flex items-center gap-2 text-xs font-semibold text-[#0F2544]">
-            <Coins className="w-4 h-4 text-[#9A6B16] shrink-0" />
-            <span>Crypto-Only Funding · Credits after on-chain verification</span>
+          <div className="p-3.5 rounded-2xl bg-[#FFF0E5] flex items-center gap-3 text-xs font-medium text-[#1A1D26]">
+            <div className="w-8 h-8 rounded-full bg-[#FA6800] text-white flex items-center justify-center shrink-0">
+              <Coins className="w-4 h-4" />
+            </div>
+            <span>Credits post after on-chain confirmation</span>
           </div>
 
           {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+            <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{error}</span>
             </div>
           )}
 
           <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-slate-700">
-              Asset &amp; Network
-            </label>
+            <label className="block text-xs font-semibold text-[#6B7280]">Asset &amp; Network</label>
             <select
               value={currentWallet?.id || ''}
               onChange={(e) => setSelectedWalletId(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs font-semibold text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
             >
               {activeWallets.map((w) => (
                 <option key={w.id} value={w.id}>
@@ -155,36 +151,34 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           </div>
 
           {currentWallet && (
-            <div className="p-3.5 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
+            <div className="p-4 rounded-2xl bg-[#F3F2F8] space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-slate-600">Custody Address</span>
-                <span className="font-mono text-[11px] text-[#9A6B16] font-bold">
-                  {currentWallet.requiredConfirmations} confirmations
+                <span className="text-[#6B7280]">Custody Address</span>
+                <span className="font-mono text-[11px] text-[#FA6800] font-bold">
+                  {currentWallet.requiredConfirmations} conf.
                 </span>
               </div>
-              <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] break-all text-[#0F2544]">
+              <div className="p-2.5 rounded-xl bg-white flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] break-all text-[#1A1D26]">
                   {currentWallet.address}
                 </span>
                 <button
                   type="button"
                   onClick={() => handleCopy(currentWallet.address)}
-                  className="px-2.5 py-1.5 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-[11px] font-bold shrink-0 flex items-center gap-1 cursor-pointer"
                 >
                   {copied ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
                   <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
               {currentWallet.qrCodeNote && (
-                <p className="text-[11px] text-slate-500">{currentWallet.qrCodeNote}</p>
+                <p className="text-[11px] text-[#6B7280]">{currentWallet.qrCodeNote}</p>
               )}
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Amount (USD Value)
-            </label>
+            <label className="block text-xs font-semibold text-[#6B7280] mb-1">Amount (USD)</label>
             <input
               type="number"
               min={minDeposit}
@@ -192,46 +186,42 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               required
               value={amountStr}
               onChange={(e) => setAmountStr(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-sm font-bold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] font-mono text-sm font-bold text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Transaction Hash (Optional if sending after)
+            <label className="block text-xs font-semibold text-[#6B7280] mb-1">
+              Transaction Hash (Optional)
             </label>
             <input
               type="text"
               value={txHash}
               onChange={(e) => setTxHash(e.target.value)}
               placeholder="0x... or BTC txid"
-              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+              className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] font-mono text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Proof Reference
-              </label>
+              <label className="block text-xs font-semibold text-[#6B7280] mb-1">Receipt Ref</label>
               <input
                 type="text"
                 value={proofRef}
                 onChange={(e) => setProofRef(e.target.value)}
-                placeholder="e.g. tx-receipt.pdf"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+                placeholder="Optional"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Note
-              </label>
+              <label className="block text-xs font-semibold text-[#6B7280] mb-1">Note</label>
               <input
                 type="text"
                 value={proofNote}
                 onChange={(e) => setProofNote(e.target.value)}
-                placeholder="Optional memo"
-                className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+                placeholder="Optional"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
               />
             </div>
           </div>
@@ -239,54 +229,48 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider cursor-pointer"
+            className="w-full min-h-[46px] py-3 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-bold text-xs cursor-pointer shadow-xs"
           >
-            {submitting ? 'Submitting...' : 'Submit Crypto Deposit'}
+            {submitting ? 'Submitting...' : 'Submit Deposit'}
           </button>
         </form>
       </div>
 
-      {/* Right: Deposit History */}
-      <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
+      <div className="lg:col-span-7 aeth-card p-5 sm:p-6 space-y-4">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-[#0F2544]">Deposit History</h3>
-            <p className="text-xs text-slate-600">
-              Credited once blockchain confirmations are verified
-            </p>
+            <h3 className="text-base font-bold text-[#1A1D26]">Deposits</h3>
+            <p className="text-xs text-[#6B7280]">Recent deposit submissions</p>
           </div>
-          <span className="font-mono text-xs text-slate-500">{deposits.length} entries</span>
+          <span className="font-mono text-xs text-[#6B7280]">{deposits.length}</span>
         </div>
 
         {deposits.length === 0 ? (
-          <div className="py-12 text-center text-xs text-slate-400">No deposits recorded yet.</div>
+          <div className="py-12 text-center text-xs text-[#6B7280]">No deposits yet.</div>
         ) : (
           <div className="space-y-3">
             {deposits.map((dep) => (
-              <div
-                key={dep.id}
-                className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5 text-xs"
-              >
+              <div key={dep.id} className="p-4 rounded-2xl bg-[#F3F2F8] space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-[#0F2544]">
+                    <span className="font-mono font-bold text-[#1A1D26]">
                       {dep.referenceNumber || dep.id.slice(0, 12)}
                     </span>
-                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-md border border-slate-200 bg-white text-[#0F2544] font-semibold">
-                      {dep.currency} · {dep.network}
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white text-[#1A1D26] font-semibold">
+                      {dep.currency}
                     </span>
                   </div>
                   <div className="flex items-center gap-2">
-                    <span className="font-mono font-extrabold text-sm text-[#0F2544]">
+                    <span className="font-mono font-extrabold text-sm text-[#1A1D26] tabular-nums">
                       {fmtUSD(dep.intendedAmountUSD)}
                     </span>
                     <span
-                      className={`text-[10px] font-mono px-2 py-0.5 rounded-md font-bold border ${
+                      className={`text-[10px] font-mono px-2.5 py-0.5 rounded-full font-bold ${
                         dep.status === 'CONFIRMED'
-                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                          ? 'bg-emerald-100 text-emerald-700'
                           : dep.status === 'REJECTED'
-                          ? 'bg-rose-50 text-rose-700 border-rose-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-[#FFF0E5] text-[#FA6800]'
                       }`}
                     >
                       {dep.status}
@@ -294,13 +278,13 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-slate-500">
+                <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-[#6B7280]">
                   <span>{new Date(dep.createdAt).toLocaleString()}</span>
                   {dep.txHash && <span className="truncate max-w-xs">TX: {dep.txHash}</span>}
                 </div>
 
                 {dep.rejectionReason && (
-                  <div className="text-rose-700">Reason: {dep.rejectionReason}</div>
+                  <div className="text-rose-600">Reason: {dep.rejectionReason}</div>
                 )}
 
                 {dep.status === 'AWAITING_PAYMENT' && (
@@ -309,14 +293,14 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                       type="text"
                       value={pendingTxById[dep.id] || ''}
                       onChange={(e) => setPendingTxById((p) => ({ ...p, [dep.id]: e.target.value }))}
-                      placeholder="Paste blockchain TX hash..."
-                      className="flex-1 min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white font-mono text-xs text-[#0F2544]"
+                      placeholder="Paste TX hash..."
+                      className="flex-1 min-h-[40px] px-3 py-1.5 rounded-xl bg-white font-mono text-xs text-[#1A1D26]"
                     />
                     <button
                       type="button"
                       disabled={updatingId === dep.id}
                       onClick={() => handleAttachTxHash(dep.id)}
-                      className="min-h-[38px] px-4 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[40px] px-4 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>{updatingId === dep.id ? 'Saving...' : 'Submit TX'}</span>

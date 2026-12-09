@@ -58,7 +58,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
         setLogs(logRes.value.logs);
       }
     } catch {
-      // Non-blocking fallback to defaults
+      // Non-blocking fallback
     }
   }, []);
 
@@ -76,9 +76,11 @@ export const MiningPage: React.FC<MiningPageProps> = ({
   const combinedMultiplier = activeTier.miningRateMultiplier * pkgMultiplier;
   const effectiveAethelPerSecond = AETHEL_PER_SECOND * combinedMultiplier;
   const effectiveHashRate = Number((BASE_HASH_RATE_TH * combinedMultiplier).toFixed(2));
-  const effectiveDailyCap = Math.max(activeTier.dailyMiningCapUSDT, selectedPackage?.dailyCapUSDT || 5.0);
+  const effectiveDailyCap = Math.max(
+    activeTier.dailyMiningCapUSDT,
+    selectedPackage?.dailyCapUSDT || 5.0
+  );
 
-  // Real-time wall-clock tick every second when mining is active
   useEffect(() => {
     if (!isMining || !sessionStartedAt) return;
 
@@ -174,7 +176,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
 
   const selectPackage = (pkg: MiningPackage) => {
     if (isMining) {
-      setClaimToast('Complete or wait for the current 24-hour cycle before switching validator packages.');
+      setClaimToast('Wait for the current 24-hour cycle to finish before switching packages.');
       setTimeout(() => setClaimToast(null), 3500);
       return;
     }
@@ -187,7 +189,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
         dailyCapUSDT: Math.max(activeTier.dailyMiningCapUSDT, pkg.dailyCapUSDT),
       },
     }));
-    setClaimToast(`Selected ${pkg.name} (${pkg.hashRateTH} TH/s base).`);
+    setClaimToast(`Selected ${pkg.name}.`);
     setTimeout(() => setClaimToast(null), 3000);
   };
 
@@ -224,10 +226,10 @@ export const MiningPage: React.FC<MiningPageProps> = ({
 
     setClaimToast(
       isCycleClosed
-        ? '24-Hour Mining Cycle restarted at 00:00:01! Mining balance remains locked pending KYC.'
-        : '24-Hour Mining Cycle started at 00:00:01! Mining runs live until 23:59:59.'
+        ? '24H Mining Cycle restarted.'
+        : '24H Mining Cycle started.'
     );
-    setTimeout(() => setClaimToast(null), 4000);
+    setTimeout(() => setClaimToast(null), 3500);
   };
 
   const cycleProgressPercent = Math.min(100, (displayElapsed / MAX_MINING_SECONDS) * 100);
@@ -237,163 +239,154 @@ export const MiningPage: React.FC<MiningPageProps> = ({
   return (
     <div
       className={`w-full ${
-        embedded ? 'space-y-6' : 'max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8'
-      } animate-fade-in text-[#0F2544]`}
+        embedded ? 'space-y-5' : 'max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6'
+      } text-[#1A1D26]`}
     >
-      {/* Title & Token Valuation */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-              Autonomous Computational Network
-            </span>
-            <span className="text-slate-300 hidden sm:inline">·</span>
-            <span className="text-xs text-slate-500 font-mono">24-Hour Real-Time Session</span>
+      {/* Header Strip */}
+      {!embedded && (
+        <div className="aeth-gradient text-white rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+          <div>
+            <div className="text-xs font-semibold text-white/85">24-Hour Session</div>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">AETHEL Mining</h1>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0F2544] tracking-tight">
-            AETHEL Mining Operations
-          </h1>
+          <div className="text-xs font-mono bg-white/20 px-4 py-2 rounded-2xl backdrop-blur-xs">
+            1 AETHEL = <strong>${TOKEN_PRICE_USDT.toFixed(3)} USDT</strong>
+          </div>
         </div>
-        <div className="text-xs font-mono text-slate-600 bg-[#FAF8F4] border border-[#E5DEC9] px-3 py-1.5 rounded-lg self-start md:self-auto">
-          Index Valuation: <strong className="text-[#0F2544]">${TOKEN_PRICE_USDT.toFixed(3)} USDT / AETHEL</strong>
-        </div>
-      </div>
+      )}
 
       {claimToast && (
-        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium flex items-center gap-2 animate-fade-in">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#9A6B16]" />
+        <div className="p-3.5 rounded-2xl bg-[#FFF0E5] text-[#D95800] text-xs font-semibold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#FA6800]" />
           <span>{claimToast}</span>
         </div>
       )}
 
-      {/* Main Mining Cockpit: 2 Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Left Column: Visual Validator Core (7 cols) */}
-        <div className="lg:col-span-7 min-w-0 rounded-2xl border border-slate-200 bg-white p-5 sm:p-8 flex flex-col justify-between shadow-sm relative overflow-hidden">
-          {/* Top Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-6 pb-4 border-b border-slate-100">
+      {/* Main Mining Grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-7 min-w-0 aeth-card p-5 sm:p-7 flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-5 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-2">
               <span
                 className={`inline-block w-2.5 h-2.5 rounded-full ${
-                  isMining ? 'bg-emerald-500' : isCycleClosed ? 'bg-[#B4822B]' : 'bg-slate-400'
+                  isMining ? 'bg-emerald-500' : isCycleClosed ? 'bg-[#FA6800]' : 'bg-slate-400'
                 }`}
               />
-              <span className="font-semibold text-[#0F2544]">
-                {isMining
-                  ? 'Mining Active (00:00:01 → 23:59:59)'
-                  : isCycleClosed
-                  ? 'Session Closed (24H Complete)'
-                  : 'Ready to Start'}
+              <span className="font-bold text-[#1A1D26]">
+                {isMining ? 'Mining Active' : isCycleClosed ? 'Cycle Complete' : 'Ready'}
               </span>
             </div>
-            <div className="font-mono text-slate-500">
-              Hashrate:{' '}
-              <span className="font-bold text-[#9A6B16] tabular-nums">
+            <div className="font-mono text-[#6B7280]">
+              Rate:{' '}
+              <span className="font-bold text-[#FA6800] tabular-nums">
                 {effectiveHashRate.toFixed(2)} TH/s ({Math.round(combinedMultiplier * 100)}%)
               </span>
             </div>
           </div>
 
-          {/* Center Progress Ring & Live Balance */}
           <div className="relative py-4 flex flex-col items-center justify-center text-center">
-            <div className="relative w-48 h-48 sm:w-60 sm:h-60 flex items-center justify-center">
+            <div className="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
+                <defs>
+                  <linearGradient id="miningRingGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#D81B60" />
+                    <stop offset="100%" stopColor="#FA6800" />
+                  </linearGradient>
+                </defs>
                 <circle
                   cx="60"
                   cy="60"
                   r="52"
-                  className="stroke-slate-100"
-                  strokeWidth="6"
+                  stroke="#F3F2F8"
+                  strokeWidth="7"
                   fill="transparent"
                 />
                 <circle
                   cx="60"
                   cy="60"
                   r="52"
-                  className="stroke-[#B4822B] transition-all duration-700 ease-out"
-                  strokeWidth="6"
+                  stroke="url(#miningRingGrad)"
+                  strokeWidth="7"
                   strokeDasharray={2 * Math.PI * 52}
                   strokeDashoffset={2 * Math.PI * 52 * (1 - cycleProgressPercent / 100)}
                   strokeLinecap="round"
                   fill="transparent"
+                  className="transition-all duration-700 ease-out"
                 />
               </svg>
 
-              {/* Centered Inner Balance & Status */}
-              <div className="absolute inset-7 rounded-full bg-[#FAF8F4] border border-[#E5DEC9] flex flex-col items-center justify-center px-3 text-center">
-                <span className="text-[10px] font-bold uppercase tracking-widest text-[#9A6B16] mb-1">
-                  Mining Balance
+              <div className="absolute inset-7 rounded-full bg-[#FFF0E5] flex flex-col items-center justify-center px-3 text-center">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FA6800] mb-1">
+                  Mined
                 </span>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] tracking-tight leading-none max-w-full truncate">
-                  {minedAethel.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#1A1D26] leading-none max-w-full truncate">
+                  {minedAethel.toLocaleString(undefined, {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
                 </div>
-                <span className="text-[11px] font-bold text-slate-500 tracking-wider mt-1">
-                  AETHEL
-                </span>
-                <span className="text-[11px] font-mono tabular-nums text-emerald-700 mt-1 font-semibold">
+                <span className="text-[11px] font-bold text-[#6B7280] mt-1">AETHEL</span>
+                <span className="text-[11px] font-mono tabular-nums text-emerald-600 mt-1 font-semibold">
                   ≈ ${usdtEquivalent}
                 </span>
               </div>
             </div>
 
-            {/* Real-Time Count-Up Timer */}
-            <div className="mt-6 space-y-1.5">
-              <div className="text-xs text-slate-500 flex items-center justify-center gap-1.5 font-medium">
-                <Clock className="w-3.5 h-3.5 text-[#9A6B16]" />
-                <span>Real-Time Session Counter (00:00:01 – 23:59:59)</span>
+            <div className="mt-5 space-y-1">
+              <div className="text-xs text-[#6B7280] flex items-center justify-center gap-1.5 font-medium">
+                <Clock className="w-3.5 h-3.5 text-[#FA6800]" />
+                <span>24H Timer (00:00:01 – 23:59:59)</span>
               </div>
-              <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#0F2544]">
+              <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26]">
                 {timerDisplay}
               </div>
             </div>
           </div>
 
-          {/* Action Control Button */}
-          <div className="pt-6 border-t border-slate-100">
+          <div className="pt-5 border-t border-slate-100">
             {isCycleClosed ? (
               <button
                 type="button"
                 onClick={startOrRestartMining}
-                className="w-full min-h-[44px] py-3.5 px-6 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                <span>Restart 24H Mining Cycle</span>
+                <span>Restart 24H Mining</span>
               </button>
             ) : isMining ? (
-              <div className="w-full min-h-[44px] py-3.5 px-6 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2">
+              <div className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-emerald-50 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <span>Mining Active — Closes After 23:59:59</span>
+                <span>Mining Active</span>
               </div>
             ) : (
               <button
                 type="button"
                 onClick={startOrRestartMining}
-                className="w-full min-h-[44px] py-3.5 px-6 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-sm transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Start Mining (24H Cycle)</span>
+                <span>Start Mining (24H)</span>
               </button>
             )}
           </div>
         </div>
 
-        {/* Right Column: Live Yield Counters & Referral Tier */}
-        <div className="lg:col-span-5 min-w-0 space-y-6 flex flex-col justify-between">
-          <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-              <span className="text-xs font-semibold text-slate-500">
-                Accumulated Mining Balance
-              </span>
-              <span className="text-[11px] font-mono text-slate-500">{selectedPackage?.name}</span>
+        <div className="lg:col-span-5 min-w-0 space-y-5 flex flex-col justify-between">
+          <div className="aeth-card p-5 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+              <span className="text-xs font-semibold text-[#6B7280]">Mining Balance</span>
+              <span className="text-[11px] font-mono text-[#6B7280]">{selectedPackage?.name}</span>
             </div>
 
-            {/* Total Balance */}
             <div className="space-y-1">
-              <div className="text-2xl sm:text-4xl font-extrabold font-mono tabular-nums text-[#0F2544] tracking-tight break-words">
-                {minedAethel.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                <span className="text-sm font-semibold text-[#9A6B16] ml-2">AETHEL</span>
+              <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26] break-words">
+                {minedAethel.toLocaleString(undefined, {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}
+                <span className="text-sm font-semibold text-[#FA6800] ml-2">AETHEL</span>
               </div>
-              <div className="text-sm font-mono tabular-nums text-emerald-700 font-semibold pt-0.5">
+              <div className="text-sm font-mono tabular-nums text-emerald-600 font-semibold">
                 ≈ ${usdtEquivalent} USDT
               </div>
             </div>
@@ -402,66 +395,56 @@ export const MiningPage: React.FC<MiningPageProps> = ({
               <button
                 type="button"
                 onClick={() => setWithdrawNotice(true)}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <ArrowUpRight className="w-4 h-4" />
                 <span>Withdraw to Balance</span>
               </button>
               {withdrawNotice && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-2">
+                <div className="p-3 rounded-2xl bg-[#FFF0E5] text-[#D95800] text-xs font-bold flex items-center gap-2">
                   <Lock className="w-4 h-4 shrink-0" />
-                  <span>Awaiting KYC settlement release (coming soon)</span>
+                  <span>Awaiting KYC settlement release</span>
                 </div>
               )}
             </div>
 
-            {/* Current Session Yield */}
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 font-mono text-xs space-y-2 tabular-nums">
-              <div className="flex flex-wrap justify-between gap-1 text-slate-600">
-                <span>Current Session (24h):</span>
-                <span className="font-bold text-[#9A6B16]">
-                  +{sessionMined.toFixed(2)} AETHEL
-                </span>
+            <div className="p-4 rounded-2xl bg-[#F3F2F8] font-mono text-xs space-y-2 tabular-nums">
+              <div className="flex justify-between text-[#6B7280]">
+                <span>Current Cycle:</span>
+                <span className="font-bold text-[#FA6800]">+{sessionMined.toFixed(2)} AETHEL</span>
               </div>
-              <div className="flex flex-wrap justify-between gap-1 text-slate-600">
-                <span>Session USDT Value:</span>
-                <span className="font-bold text-[#0F2544]">
-                  +${sessionUsdtEquivalent} USDT
-                </span>
+              <div className="flex justify-between text-[#6B7280]">
+                <span>Session Value:</span>
+                <span className="font-bold text-[#1A1D26]">+${sessionUsdtEquivalent} USDT</span>
               </div>
-            </div>
-
-            <div className="text-[11px] text-slate-500">
-              *Sessions run 24 hours from 00:00:01 to 23:59:59 before closing.
             </div>
           </div>
 
-          {/* Referral Tier Multiplier Banner */}
-          <div className="p-5 sm:p-6 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] space-y-3">
+          <div className="rounded-2xl bg-[#FFF0E5] p-5 space-y-3 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="p-1.5 rounded-lg bg-white border border-[#E5DEC9] text-[#9A6B16] shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-full bg-[#FA6800] text-white flex items-center justify-center shrink-0">
                   <Users className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#0F2544]">
-                    {activeTier.name} ({fintechState.referralsCount} Referrals)
+                  <div className="text-xs font-bold text-[#1A1D26]">
+                    {activeTier.name} ({fintechState.referralsCount})
                   </div>
-                  <div className="text-[11px] text-[#9A6B16] font-mono">
-                    Tier Rate: {activeTier.miningRatePercent}% · Cap: ${effectiveDailyCap} USDT / Day
+                  <div className="text-[11px] text-[#FA6800] font-mono font-semibold">
+                    {activeTier.miningRatePercent}% · Cap ${effectiveDailyCap}/day
                   </div>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => onNavigate('referrals')}
-                className="min-h-[44px] sm:min-h-0 text-xs font-semibold px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white transition-colors shrink-0 cursor-pointer"
+                className="min-h-[38px] text-xs font-bold px-4 py-2 rounded-full bg-[#FA6800] hover:bg-[#E05A00] text-white cursor-pointer"
               >
-                Upgrade Tier
+                Upgrade
               </button>
             </div>
-            <p className="text-xs text-slate-600">
-              Referrals unlock higher mining speed rates (150% Bronze at 10, 225% Silver at 100, 350% Gold at 250, 500% Platinum at 500) plus 1.5% commission on referee investments.
+            <p className="text-xs text-[#6B7280]">
+              Referrals boost mining speed up to 500% and earn 1.5% commission on investments.
             </p>
           </div>
         </div>
@@ -469,20 +452,13 @@ export const MiningPage: React.FC<MiningPageProps> = ({
 
       {/* Validator Packages */}
       {packages.length > 0 && (
-        <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-base font-bold text-[#0F2544] flex items-center gap-2">
-                <Cpu className="w-4 h-4 text-[#9A6B16]" />
-                <span>Configured Mining Validator Packages</span>
-              </h3>
-              <p className="text-xs text-slate-600">
-                Select an administrator-approved computational node allocation for your next 24-hour cycle.
-              </p>
-            </div>
-          </div>
+        <div className="aeth-card p-5 sm:p-6 space-y-4">
+          <h3 className="text-base font-bold text-[#1A1D26] flex items-center gap-2">
+            <Cpu className="w-4 h-4 text-[#FA6800]" />
+            <span>Mining Nodes</span>
+          </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
             {packages.map((pkg) => {
               const isSelected = selectedPackage?.id === pkg.id;
               return (
@@ -490,22 +466,22 @@ export const MiningPage: React.FC<MiningPageProps> = ({
                   key={pkg.id}
                   type="button"
                   onClick={() => selectPackage(pkg)}
-                  className={`p-4 rounded-xl border text-left transition-all space-y-2 cursor-pointer ${
+                  className={`p-4 rounded-2xl text-left transition-all space-y-2 cursor-pointer ${
                     isSelected
-                      ? 'border-blue-600 bg-[#FAF8F4] ring-1 ring-blue-600/20'
-                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/50'
+                      ? 'bg-[#FFF0E5] ring-2 ring-[#FA6800]'
+                      : 'bg-[#F3F2F8] hover:bg-slate-200/70'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#0F2544]">{pkg.name}</span>
-                    <span className="text-xs font-mono font-bold text-[#9A6B16]">
-                      {pkg.multiplier}x Rate
+                    <span className="text-sm font-bold text-[#1A1D26]">{pkg.name}</span>
+                    <span className="text-xs font-mono font-bold text-[#FA6800]">
+                      {pkg.multiplier}x
                     </span>
                   </div>
-                  <p className="text-xs text-slate-600">{pkg.description}</p>
-                  <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px] font-mono text-slate-600">
-                    <span>{pkg.hashRateTH} TH/s Base</span>
-                    <span>Cap: ${pkg.dailyCapUSDT} USDT/day</span>
+                  <p className="text-xs text-[#6B7280]">{pkg.description}</p>
+                  <div className="flex items-center justify-between pt-2 border-t border-black/5 text-[11px] font-mono text-[#6B7280]">
+                    <span>{pkg.hashRateTH} TH/s</span>
+                    <span>Cap ${pkg.dailyCapUSDT}/day</span>
                   </div>
                 </button>
               );
@@ -514,79 +490,65 @@ export const MiningPage: React.FC<MiningPageProps> = ({
         </div>
       )}
 
-      {/* Referral Tier Table */}
-      <div className="w-full max-w-full rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+      {/* Tier Matrix */}
+      <div className="aeth-card overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h3 className="text-base font-bold text-[#0F2544]">
-              Referral Tier &amp; Daily Mining Cap Matrix
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Computational mining capacities scale with verified active network referrals.
-            </p>
+            <h3 className="text-base font-bold text-[#1A1D26]">Referral Mining Tiers</h3>
+            <p className="text-xs text-[#6B7280]">Daily mining caps scale with referrals</p>
           </div>
           <button
             type="button"
             onClick={() => onNavigate('referrals')}
-            className="min-h-[44px] sm:min-h-0 text-xs font-bold text-blue-700 hover:underline flex items-center gap-1 self-start sm:self-auto cursor-pointer"
+            className="text-xs font-bold text-[#FA6800] hover:underline flex items-center gap-1 cursor-pointer"
           >
-            <span>View Referral Dashboard</span>
+            <span>Referrals</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
         <div className="w-full overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#FAF8F4] text-slate-600 font-semibold border-b border-slate-200">
+            <thead className="bg-[#F3F2F8] text-[#6B7280] font-semibold">
               <tr>
-                <th className="py-3 px-6">Tier Level</th>
-                <th className="py-3 px-6">Referral Unlock</th>
-                <th className="py-3 px-6">Mining Rate</th>
-                <th className="py-3 px-6">Daily Mining Cap (USDT)</th>
-                <th className="py-3 px-6">Investment Comm.</th>
-                <th className="py-3 px-6 text-right">Status</th>
+                <th className="py-3 px-5">Tier</th>
+                <th className="py-3 px-5">Referrals</th>
+                <th className="py-3 px-5">Rate</th>
+                <th className="py-3 px-5">Daily Cap</th>
+                <th className="py-3 px-5">Comm.</th>
+                <th className="py-3 px-5 text-right">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {REFERRAL_TIERS.map((tier) => {
                 const isCurrent = activeTier.level === tier.level;
-
                 return (
-                  <tr
-                    key={tier.level}
-                    className={`transition-colors ${
-                      isCurrent ? 'bg-[#FAF8F4] font-medium' : 'hover:bg-slate-50/70'
-                    }`}
-                  >
-                    <td className="py-3.5 px-6 font-semibold text-[#0F2544]">
-                      {tier.name}
-                    </td>
-                    <td className="py-3.5 px-6 text-slate-600 font-mono">
+                  <tr key={tier.level} className={isCurrent ? 'bg-[#FFF0E5]/60 font-semibold' : ''}>
+                    <td className="py-3.5 px-5 font-semibold text-[#1A1D26]">{tier.name}</td>
+                    <td className="py-3.5 px-5 text-[#6B7280] font-mono">
                       {tier.maxReferrals === null
-                        ? `${tier.minReferrals}+ referrals`
-                        : tier.minReferrals === tier.maxReferrals
-                        ? `${tier.minReferrals}–${tier.maxReferrals} (Normal)`
-                        : `${tier.minReferrals} – ${tier.maxReferrals} referrals`}
+                        ? `${tier.minReferrals}+`
+                        : `${tier.minReferrals}–${tier.maxReferrals}`}
                     </td>
-                    <td className="py-3.5 px-6 font-mono tabular-nums text-emerald-700 font-bold">
-                      {tier.miningRatePercent}% {tier.level === 0 ? '(Normal)' : `(${tier.miningRateMultiplier}x)`}
+                    <td className="py-3.5 px-5 font-mono tabular-nums text-emerald-600 font-bold">
+                      {tier.miningRatePercent}%
                     </td>
-                    <td className="py-3.5 px-6 font-mono tabular-nums text-[#9A6B16] font-bold">
-                      ${tier.dailyMiningCapUSDT.toFixed(2)} USDT / day
+                    <td className="py-3.5 px-5 font-mono tabular-nums text-[#FA6800] font-bold">
+                      ${tier.dailyMiningCapUSDT.toFixed(2)}
                     </td>
-                    <td className="py-3.5 px-6 font-mono text-slate-600">
+                    <td className="py-3.5 px-5 font-mono text-[#6B7280]">
                       {(tier.commissionRate * 100).toFixed(1)}%
                     </td>
-                    <td className="py-3.5 px-6 text-right">
+                    <td className="py-3.5 px-5 text-right">
                       {isCurrent ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9A6B16] bg-amber-50 border border-[#E5DEC9] px-2.5 py-0.5 rounded-md">
-                          <CheckCircle2 className="w-3 h-3" />
-                          <span>Active Tier</span>
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FA6800]">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>Active</span>
                         </span>
                       ) : activeTier.level > tier.level ? (
-                        <span className="text-[11px] text-slate-500">Unlocked</span>
+                        <span className="text-[11px] text-[#6B7280]">Unlocked</span>
                       ) : (
-                        <span className="text-[11px] text-slate-400">Locked</span>
+                        <span className="text-[11px] text-[#6B7280]/60">Locked</span>
                       )}
                     </td>
                   </tr>
@@ -597,40 +559,38 @@ export const MiningPage: React.FC<MiningPageProps> = ({
         </div>
       </div>
 
-      {/* Mining Activity Logs */}
+      {/* Logs */}
       {logs.length > 0 && (
-        <div className="w-full max-w-full rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+        <div className="aeth-card overflow-hidden">
           <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center gap-2">
-            <History className="w-4 h-4 text-[#9A6B16]" />
-            <h3 className="text-base font-bold text-[#0F2544]">
-              Recent Mining Activity Log
-            </h3>
+            <History className="w-4 h-4 text-[#FA6800]" />
+            <h3 className="text-base font-bold text-[#1A1D26]">Mining Logs</h3>
           </div>
           <div className="w-full overflow-x-auto">
             <table className="w-full text-left text-xs font-mono tabular-nums">
-              <thead className="bg-[#FAF8F4] text-slate-600 border-b border-slate-200">
+              <thead className="bg-[#F3F2F8] text-[#6B7280]">
                 <tr>
-                  <th className="py-3 px-6">Session Time</th>
-                  <th className="py-3 px-6">Validator Package</th>
-                  <th className="py-3 px-6">Hashrate</th>
-                  <th className="py-3 px-6">AETHEL Logged</th>
-                  <th className="py-3 px-6 text-right">USDT Est.</th>
+                  <th className="py-3 px-5">Time</th>
+                  <th className="py-3 px-5">Node</th>
+                  <th className="py-3 px-5">Rate</th>
+                  <th className="py-3 px-5">AETHEL</th>
+                  <th className="py-3 px-5 text-right">USD</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {logs.slice(0, 10).map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-50/70">
-                    <td className="py-3 px-6 text-slate-500">
+                  <tr key={log.id}>
+                    <td className="py-3 px-5 text-[#6B7280]">
                       {new Date(log.completedAt).toLocaleString()}
                     </td>
-                    <td className="py-3 px-6 font-sans font-semibold text-[#0F2544]">
+                    <td className="py-3 px-5 font-sans font-semibold text-[#1A1D26]">
                       {log.packageName}
                     </td>
-                    <td className="py-3 px-6 text-slate-600">{log.hashRateTH} TH/s</td>
-                    <td className="py-3 px-6 text-[#9A6B16] font-bold">
-                      +{log.aethelEarned.toFixed(4)} AETHEL
+                    <td className="py-3 px-5 text-[#6B7280]">{log.hashRateTH} TH/s</td>
+                    <td className="py-3 px-5 text-[#FA6800] font-bold">
+                      +{log.aethelEarned.toFixed(4)}
                     </td>
-                    <td className="py-3 px-6 text-right text-emerald-700 font-bold">
+                    <td className="py-3 px-5 text-right text-emerald-600 font-bold">
                       +${log.usdtEquivalent.toFixed(2)}
                     </td>
                   </tr>

@@ -12,20 +12,20 @@ const fmtUSD = (v: number) =>
   `$${Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const TYPE_LABELS: Record<string, string> = {
-  ALL: 'All Activity',
+  ALL: 'All History',
   DEPOSIT_CONFIRMED: 'Deposits',
   WITHDRAWAL_LOCK: 'Withdrawals Requested',
   WITHDRAWAL_PROCESSED: 'Withdrawals Settled',
   WITHDRAWAL_REFUND: 'Withdrawal Refunds',
-  INVESTMENT_COMMITTED: 'Investment Allocations',
-  INVESTMENT_EARNINGS: 'Interest Earnings',
-  INVESTMENT_PRINCIPAL_RELEASE: 'Matured Principal Release',
-  INVESTMENT_EARLY_EXIT: 'Early Exit Release',
-  LOAN_DISBURSED: 'Loan Disbursements',
-  LOAN_REPAYMENT: 'Loan Repayments',
-  TRANSFER_OUT: 'Transfers Sent',
-  TRANSFER_IN: 'Transfers Received',
-  MINING_CLAIM: 'Mining Claims',
+  INVESTMENT_COMMITTED: 'Invest Allocations',
+  INVESTMENT_EARNINGS: 'Interest Earned',
+  INVESTMENT_PRINCIPAL_RELEASE: 'Matured Principal',
+  INVESTMENT_EARLY_EXIT: 'Early Exit',
+  LOAN_DISBURSED: 'Loan Disbursed',
+  LOAN_REPAYMENT: 'Loan Repayment',
+  TRANSFER_OUT: 'Transfer Sent',
+  TRANSFER_IN: 'Transfer Received',
+  MINING_CLAIM: 'Mining Claim',
   FEE_CHARGED: 'Fees',
 };
 
@@ -72,53 +72,48 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
   };
 
   return (
-    <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-5">
+    <div className="aeth-card p-5 sm:p-6 space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-base font-bold text-[#0F2544]">
-            Transaction Ledger
-          </h2>
-          <p className="text-xs text-slate-600">
-            Account {customerId} activity &amp; statements
-          </p>
+          <h2 className="text-base font-bold text-[#1A1D26]">History</h2>
+          <p className="text-xs text-[#6B7280]">Account {customerId} statements</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={handleExportCsv}
             disabled={filtered.length === 0}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-[#0F2544] inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 disabled:opacity-40 text-xs font-bold text-[#1A1D26] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <span>CSV</span>
           </button>
           <button
             type="button"
             onClick={() => window.print()}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
-            <span>Print Statement</span>
+            <span>Print</span>
           </button>
         </div>
       </div>
 
-      {/* Filters */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <div className="relative md:col-span-2">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by reference ID, description, or type..."
-            className="w-full min-h-[44px] pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+            placeholder="Search reference or description..."
+            className="w-full min-h-[44px] pl-10 pr-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
           />
         </div>
         <select
           value={typeFilter}
           onChange={(e) => setTypeFilter(e.target.value)}
-          className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+          className="w-full min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
         >
           {Object.entries(TYPE_LABELS).map(([k, label]) => (
             <option key={k} value={k}>
@@ -129,17 +124,17 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="py-12 text-center text-xs text-slate-400">No matching ledger transactions.</div>
+        <div className="py-12 text-center text-xs text-[#6B7280]">No transactions found.</div>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
-            <thead className="border-b border-slate-200 bg-[#FAF8F4] text-slate-600">
+            <thead className="border-b border-slate-100 text-[#6B7280]">
               <tr>
                 <th className="py-3 px-2 text-left">Date</th>
                 <th className="py-3 px-2 text-left">Type</th>
                 <th className="py-3 px-2 text-left">Description</th>
                 <th className="py-3 px-2 text-right">Amount</th>
-                <th className="py-3 px-2 text-right">Balance After</th>
+                <th className="py-3 px-2 text-right">Balance</th>
                 <th className="py-3 px-2 text-right">Receipt</th>
               </tr>
             </thead>
@@ -147,37 +142,34 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
               {filtered.map((entry) => {
                 const isPositive = entry.amountUSD >= 0;
                 return (
-                  <tr
-                    key={entry.id}
-                    className="hover:bg-slate-50 transition-colors"
-                  >
-                    <td className="py-3 px-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                  <tr key={entry.id} className="hover:bg-[#F3F2F8]/60 transition-colors">
+                    <td className="py-3 px-2 font-mono text-[11px] text-[#6B7280] whitespace-nowrap">
                       {new Date(entry.timestamp).toLocaleString()}
                     </td>
-                    <td className="py-3 px-2 font-mono text-[11px] font-semibold text-slate-700 whitespace-nowrap">
+                    <td className="py-3 px-2 font-mono text-[11px] font-semibold text-[#1A1D26] whitespace-nowrap">
                       {TYPE_LABELS[entry.type] || entry.type}
                     </td>
-                    <td className="py-3 px-2 text-[#0F2544] max-w-xs truncate">
+                    <td className="py-3 px-2 text-[#1A1D26] max-w-xs truncate">
                       {entry.description}
                     </td>
                     <td
                       className={`py-3 px-2 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                        isPositive ? 'text-emerald-700' : 'text-rose-600'
+                        isPositive ? 'text-emerald-600' : 'text-rose-600'
                       }`}
                     >
                       {isPositive ? '+' : '-'}
                       {fmtUSD(entry.amountUSD)}
                     </td>
-                    <td className="py-3 px-2 text-right font-mono tabular-nums text-[#0F2544] whitespace-nowrap">
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-[#1A1D26] whitespace-nowrap">
                       {fmtUSD(entry.balanceAfterUSD)}
                     </td>
                     <td className="py-3 px-2 text-right">
                       <button
                         type="button"
                         onClick={() => setSelectedEntry(entry)}
-                        className="p-1.5 rounded-lg border border-slate-200 bg-white hover:border-blue-600 text-[#0F2544] inline-flex items-center gap-1 text-[11px] cursor-pointer"
+                        className="px-3 py-1 rounded-full bg-[#FDECE0] hover:bg-[#FADBC5] text-[#1A1D26] inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
                       >
-                        <FileText className="w-3.5 h-3.5" />
+                        <FileText className="w-3 h-3" />
                         <span>View</span>
                       </button>
                     </td>
@@ -189,56 +181,51 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
         </div>
       )}
 
-      {/* Printable Receipt Detail Modal */}
       {selectedEntry && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/30 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/25 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#0F2544]">Ledger Transaction Receipt</h3>
-                <p className="text-[11px] font-mono text-[#9A6B16]">Aethelgard Capital Clearing</p>
+                <h3 className="text-base font-bold text-[#1A1D26]">Receipt</h3>
+                <p className="text-[11px] font-mono text-[#FA6800]">Aethelgard Capital</p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedEntry(null)}
-                className="p-2 rounded-lg text-slate-500 hover:text-[#0F2544] cursor-pointer"
+                className="p-2 rounded-full text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="space-y-2.5 text-xs font-mono text-[#0F2544]">
+            <div className="space-y-2.5 text-xs font-mono text-[#1A1D26]">
               <div className="flex justify-between">
-                <span className="text-slate-500">Account Holder</span>
+                <span className="text-[#6B7280]">Account</span>
                 <span className="font-bold">{customerName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Account ID</span>
+                <span className="text-[#6B7280]">Account ID</span>
                 <span className="font-bold">{customerId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Entry ID</span>
-                <span>{selectedEntry.id}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Reference</span>
+                <span className="text-[#6B7280]">Reference</span>
                 <span>{selectedEntry.referenceId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Timestamp</span>
+                <span className="text-[#6B7280]">Date</span>
                 <span>{new Date(selectedEntry.timestamp).toLocaleString()}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Category</span>
+                <span className="text-[#6B7280]">Type</span>
                 <span>{TYPE_LABELS[selectedEntry.type] || selectedEntry.type}</span>
               </div>
-              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-[#0F2544] font-sans">
+              <div className="p-3 rounded-2xl bg-[#F3F2F8] text-[#1A1D26] font-sans">
                 {selectedEntry.description}
               </div>
-              <div className="flex justify-between pt-2 border-t border-slate-200 text-sm">
-                <span className="font-bold">Net Impact</span>
+              <div className="flex justify-between pt-2 border-t border-slate-100 text-sm">
+                <span className="font-bold">Amount</span>
                 <span
                   className={`font-extrabold ${
-                    selectedEntry.amountUSD >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                    selectedEntry.amountUSD >= 0 ? 'text-emerald-600' : 'text-rose-600'
                   }`}
                 >
                   {selectedEntry.amountUSD >= 0 ? '+' : '-'}
@@ -246,7 +233,7 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Available Balance After</span>
+                <span className="text-[#6B7280]">Balance After</span>
                 <span className="font-bold">{fmtUSD(selectedEntry.balanceAfterUSD)}</span>
               </div>
             </div>
@@ -254,15 +241,15 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="flex-1 min-h-[44px] rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
-                <span>Print Receipt</span>
+                <span>Print</span>
               </button>
               <button
                 type="button"
                 onClick={() => setSelectedEntry(null)}
-                className="flex-1 min-h-[44px] rounded-xl border border-slate-300 bg-white text-[#0F2544] text-xs font-bold cursor-pointer"
+                className="flex-1 min-h-[44px] rounded-2xl bg-[#F3F2F8] text-[#1A1D26] text-xs font-bold cursor-pointer"
               >
                 Close
               </button>

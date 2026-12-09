@@ -8,146 +8,148 @@ interface AboutPageProps {
 
 export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
   return (
-    <div className="min-h-screen bg-slate-50 text-[#0F2544] py-12 lg:py-16">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-16">
-        {/* Page Header */}
-        <div className="max-w-3xl space-y-4">
-          <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-            About Aethelgard Capital
+    <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] py-6 sm:py-10">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 space-y-6 sm:space-y-8">
+        {/* Gradient Header Card */}
+        <div className="aeth-gradient rounded-3xl p-6 sm:p-10 text-white shadow-[0_14px_34px_rgba(216,27,96,0.22)] relative overflow-hidden">
+          <svg
+            className="pointer-events-none absolute -top-12 -right-8 w-64 h-64 opacity-15"
+            viewBox="0 0 200 200"
+            fill="none"
+            aria-hidden="true"
+          >
+            <circle cx="120" cy="70" r="64" stroke="white" strokeWidth="18" />
+            <path d="M20 140C65 95 135 165 180 110" stroke="white" strokeWidth="14" strokeLinecap="round" />
+          </svg>
+          <div className="relative max-w-2xl space-y-3">
+            <div className="text-xs font-semibold text-white/85 uppercase tracking-wider">
+              Aethelgard Capital
+            </div>
+            <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
+              Crypto Banking &amp; Asset Management
+            </h1>
+            <p className="text-white/90 text-sm sm:text-base leading-relaxed">
+              Crypto custody, investment plans, credit lines, instant transfers, and AETHEL mining across Geneva, London, and Singapore.
+            </p>
           </div>
-          <h1 className="text-3xl sm:text-5xl font-extrabold text-[#0F2544] tracking-tight">
-            Crypto Banking &amp; Asset Management.
-          </h1>
-          <p className="text-slate-600 text-base sm:text-lg leading-relaxed">
-            Founded in Geneva with desks in London and Singapore, Aethelgard Capital delivers crypto custody, investment plans, credit lines, instant transfers, and AETHEL mining.
-          </p>
         </div>
 
         {/* Corporate Visual & Overview */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-          <div className="lg:col-span-7">
-            <div className="rounded-2xl overflow-hidden border border-slate-200 shadow-md bg-white">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-6">
+            <div className="aeth-card overflow-hidden p-2">
               <img
                 src={leadershipImg}
                 alt="Aethelgard Capital Executive Boardroom"
-                className="w-full h-80 sm:h-96 object-cover"
+                className="w-full h-72 sm:h-80 object-cover rounded-xl"
               />
             </div>
           </div>
-          <div className="lg:col-span-5 space-y-6">
-            <h3 className="text-2xl font-bold text-[#0F2544] tracking-tight">
-              Fiduciary Discipline in Digital Finance
-            </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Every client balance, investment commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. We operate strictly as a crypto banking, investment, lending, and mining platform—not a licensed depository bank.
+          <div className="lg:col-span-6 aeth-card p-6 sm:p-8 space-y-4">
+            <h2 className="text-xl sm:text-2xl font-bold text-[#1A1D26]">
+              Double-Entry Ledger Discipline
+            </h2>
+            <p className="text-sm text-[#6B7280] leading-relaxed">
+              Every balance, investment commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. Aethelgard Capital operates as a crypto banking, investment, lending, and mining platform—not a licensed depository bank.
             </p>
-            <div className="space-y-3 pt-2 text-xs text-slate-700">
+            <div className="space-y-2.5 pt-1 text-xs text-[#1A1D26] font-medium">
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#FA6800] shrink-0" />
                 <span>Registered entity (#AC-8921-EU) with verified compliance controls</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#FA6800] shrink-0" />
                 <span>Double-entry ledger ensuring 100% transaction reconciliation</span>
               </div>
               <div className="flex items-center gap-2.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-4 h-4 text-[#FA6800] shrink-0" />
                 <span>Segregated multi-party computation (MPC) custody posture</span>
               </div>
             </div>
           </div>
         </div>
 
-        {/* Core Institutional Pillars */}
-        <div className="space-y-8">
-          <div className="max-w-2xl">
-            <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider mb-1">
-              Foundational Values
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F2544]">Our Operating Principles</h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
-              <Scale className="w-6 h-6 text-[#9A6B16]" />
-              <h4 className="text-base font-semibold text-[#0F2544]">Auditable Ledger Integrity</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Every deposit, internal transfer, treasury payout, and loan repayment is written to an immutable ledger with distinct transaction references. We clearly separate projected figures from actual realized earnings.
+        {/* Operating Principles */}
+        <div className="space-y-4">
+          <h2 className="text-xl font-bold text-[#1A1D26] px-1">Operating Principles</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+            <div className="aeth-card p-5 sm:p-6 space-y-3">
+              <div className="w-10 h-10 rounded-full bg-[#F2F1F7] text-[#FA6800] flex items-center justify-center">
+                <Scale className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-[#1A1D26]">Auditable Ledger Integrity</h3>
+              <p className="text-xs text-[#6B7280] leading-relaxed">
+                Deposits, transfers, payouts, and repayments carry unique ledger references, clearly separating projected estimates from realized earnings.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
-              <Shield className="w-6 h-6 text-blue-700" />
-              <h4 className="text-base font-semibold text-[#0F2544]">Zero Auto-Credit Custody</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Unverified screenshots or pending deposit forms never alter client balances automatically. Every external inflow requires consensus or administrator verification prior to settlement.
+            <div className="aeth-card p-5 sm:p-6 space-y-3">
+              <div className="w-10 h-10 rounded-full bg-[#F2F1F7] text-[#D81B60] flex items-center justify-center">
+                <Shield className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-[#1A1D26]">Zero Auto-Credit Custody</h3>
+              <p className="text-xs text-[#6B7280] leading-relaxed">
+                Unverified deposit forms never alter client balances automatically. Every external inflow requires TX verification prior to settlement.
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-3">
-              <Landmark className="w-6 h-6 text-[#9A6B16]" />
-              <h4 className="text-base font-semibold text-[#0F2544]">Transparent Credit &amp; Risk</h4>
-              <p className="text-xs text-slate-600 leading-relaxed">
-                Borrowers inspect complete monthly amortization schedules prior to submitting credit requests, backed by strict KYC/AML compliance governance.
+            <div className="aeth-card p-5 sm:p-6 space-y-3">
+              <div className="w-10 h-10 rounded-full bg-[#F2F1F7] text-[#FA6800] flex items-center justify-center">
+                <Landmark className="w-5 h-5" />
+              </div>
+              <h3 className="text-base font-bold text-[#1A1D26]">Transparent Credit &amp; Risk</h3>
+              <p className="text-xs text-[#6B7280] leading-relaxed">
+                Borrowers review full monthly amortization schedules prior to applying, supported by KYC/AML governance.
               </p>
             </div>
           </div>
         </div>
 
-        {/* Leadership & Executive Board */}
-        <div className="space-y-8 border-t border-slate-200 pt-14">
-          <div className="max-w-2xl">
-            <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider mb-1">
-              Executive Committee
+        {/* Leadership */}
+        <div className="space-y-4">
+          <h2 className="text-xl font-bold text-[#1A1D26] px-1">Leadership &amp; Oversight</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+            <div className="aeth-card p-5 sm:p-6 space-y-1.5">
+              <div className="text-base font-bold text-[#1A1D26]">Marcus Vance, CFA</div>
+              <div className="text-xs font-semibold text-[#FA6800]">Chief Investment Officer (CIO)</div>
+              <p className="text-xs text-[#6B7280] leading-relaxed pt-1.5">
+                19 years in quantitative volatility arbitrage and institutional fixed-income liquidity.
+              </p>
             </div>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F2544]">Leadership &amp; Oversight</h2>
-            <p className="text-slate-600 text-sm mt-2">
-              Seasoned professionals spanning quantitative finance, risk engineering, and compliance law.
+
+            <div className="aeth-card p-5 sm:p-6 space-y-1.5">
+              <div className="text-base font-bold text-[#1A1D26]">Dr. Aris Thorne</div>
+              <div className="text-xs font-semibold text-[#FA6800]">Chief Risk Officer (CRO)</div>
+              <p className="text-xs text-[#6B7280] leading-relaxed pt-1.5">
+                Ph.D. in Computational Mathematics (ETH Zurich), specializing in credit modeling and custody stress-testing.
+              </p>
+            </div>
+
+            <div className="aeth-card p-5 sm:p-6 space-y-1.5">
+              <div className="text-base font-bold text-[#1A1D26]">Victoria Lindholm, LL.M.</div>
+              <div className="text-xs font-semibold text-[#FA6800]">Head of Legal &amp; Compliance</div>
+              <p className="text-xs text-[#6B7280] leading-relaxed pt-1.5">
+                Specialist in European digital asset regulation (MiCA) and cross-border AML governance.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Soft Peach CTA Card */}
+        <div className="rounded-3xl bg-[#FFF0E5] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <h3 className="text-xl font-bold text-[#1A1D26]">Open Your Aethelgard Account</h3>
+            <p className="text-xs sm:text-sm text-[#6B7280]">
+              Access crypto custody, investments, credit facilities, and 24-hour AETHEL mining.
             </p>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-2">
-              <div className="text-base font-bold text-[#0F2544]">Marcus Vance, CFA</div>
-              <div className="text-xs font-mono text-[#9A6B16] font-semibold">Chief Investment Officer (CIO)</div>
-              <p className="text-xs text-slate-600 leading-relaxed pt-2">
-                Former Head of Quantitative Trading at Credit Suisse Asset Management. 19 years specializing in volatility arbitrage and institutional fixed-income liquidity.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-2">
-              <div className="text-base font-bold text-[#0F2544]">Dr. Aris Thorne</div>
-              <div className="text-xs font-mono text-[#9A6B16] font-semibold">Chief Risk Officer (CRO)</div>
-              <p className="text-xs text-slate-600 leading-relaxed pt-2">
-                Ph.D. in Computational Mathematics from ETH Zurich. Specialist in cryptographic verification, credit risk modeling, and liquidity stress-testing.
-              </p>
-            </div>
-
-            <div className="p-6 rounded-2xl border border-slate-200 bg-white space-y-2">
-              <div className="text-base font-bold text-[#0F2544]">Victoria Lindholm, LL.M.</div>
-              <div className="text-xs font-mono text-[#9A6B16] font-semibold">Head of Legal &amp; Compliance</div>
-              <p className="text-xs text-slate-600 leading-relaxed pt-2">
-                Specialist in European digital asset regulations (MiCA), cross-border securities compliance, and anti-money laundering governance.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* CTA */}
-        <div className="p-8 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] text-center space-y-4">
-          <h3 className="text-2xl font-bold text-[#0F2544]">Open Your Aethelgard Account</h3>
-          <p className="text-sm text-slate-600 max-w-xl mx-auto">
-            Access institutional digital asset custody, treasury allocations, credit modeling, and 24-hour AETHEL mining.
-          </p>
-          <div className="pt-2">
-            <button
-              type="button"
-              onClick={() => onNavigate('sign-up')}
-              className="w-full sm:w-auto min-h-[44px] px-6 py-3 text-xs font-bold text-white bg-blue-700 hover:bg-blue-800 rounded-xl transition-colors cursor-pointer"
-            >
-              Open an Account Today
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('sign-up')}
+            className="w-full sm:w-auto min-h-[44px] px-6 py-3 text-xs font-bold text-white bg-[#FA6800] hover:bg-[#E05A00] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Open an Account
+          </button>
         </div>
       </div>
     </div>

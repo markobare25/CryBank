@@ -4,112 +4,108 @@ import { usePWA } from '../../context/PWAContext.tsx';
 
 interface FooterProps {
   onNavigate: (view: string) => void;
+  hideOnMobilePortal?: boolean;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
+export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal = false }) => {
   const { isInstalled, isInstallable, triggerInstall } = usePWA();
 
   return (
-    <footer className="border-t border-slate-200 bg-[#FAF8F4] text-slate-600 text-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 lg:py-14">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 mb-10">
-          {/* Col 1 */}
-          <div className="space-y-3">
+    <footer
+      className={`${hideOnMobilePortal ? 'hidden lg:block' : ''} border-t border-slate-200/70 bg-white text-[#6B7280] text-xs`}
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 lg:py-12">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8">
+          <div className="col-span-2 md:col-span-1 space-y-2.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg bg-white border border-[#D9C79E] flex items-center justify-center text-[#0F2544] text-xs font-extrabold">
+              <div className="w-7 h-7 rounded-lg aeth-gradient flex items-center justify-center text-white text-xs font-extrabold">
                 A
               </div>
-              <span className="text-base font-bold text-[#0F2544] tracking-tight">
+              <span className="text-base font-bold text-[#1A1D26] tracking-tight">
                 Aethelgard Capital
               </span>
             </div>
-            <p className="text-slate-600 leading-relaxed text-xs">
-              Crypto banking, multi-asset custody, investments, credit, internal transfers, and AETHEL mining.
+            <p className="text-[#6B7280] leading-relaxed text-xs">
+              Crypto banking, investments, credit, transfers, and AETHEL mining.
             </p>
-            <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
-              <p>Settlement: BTC · ETH · USDT</p>
-              <p>AETHEL Index: 0.056 USDT</p>
+            <div className="text-[11px] text-[#6B7280] space-y-0.5 font-mono">
+              <p>BTC · ETH · USDT</p>
+              <p>AETHEL: 0.056 USDT</p>
             </div>
           </div>
 
-          {/* Col 2: Banking & Wealth */}
           <div>
-            <p className="font-semibold text-[#0F2544] text-xs uppercase tracking-wider mb-3">
-              Services
-            </p>
+            <p className="font-bold text-[#1A1D26] text-xs mb-3">Banking</p>
             <ul className="space-y-1.5">
               <li>
                 <button
                   onClick={() => onNavigate('services')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Crypto Custody &amp; Accounts
+                  Accounts
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('opportunities')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Treasury Investment Plans
+                  Invest
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('loans')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Credit &amp; Loan Facilities
+                  Borrow
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('mining')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  AETHEL Mining Network
+                  Mining
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('referrals')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Referral Program
+                  Referrals
                 </button>
               </li>
               {!isInstalled && (
                 <li className="pt-1">
                   <button
                     onClick={triggerInstall}
-                    className="inline-flex items-center gap-1.5 font-semibold text-blue-700 hover:underline text-left cursor-pointer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#FA6800] hover:underline text-left cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{isInstallable ? 'Install Web App' : 'Mobile App (PWA)'}</span>
+                    <span>{isInstallable ? 'Install App' : 'Mobile App'}</span>
                   </button>
                 </li>
               )}
             </ul>
           </div>
 
-          {/* Col 3: Company & Support */}
           <div>
-            <p className="font-semibold text-[#0F2544] text-xs uppercase tracking-wider mb-3">
-              Institution
-            </p>
+            <p className="font-bold text-[#1A1D26] text-xs mb-3">Company</p>
             <ul className="space-y-1.5">
               <li>
                 <button
                   onClick={() => onNavigate('about')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  About Aethelgard
+                  About
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('how-it-works')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
                   How It Works
                 </button>
@@ -117,48 +113,45 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li>
                 <button
                   onClick={() => onNavigate('faq')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  FAQ &amp; Guidance
+                  FAQ
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('contact')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Compliance &amp; Support
+                  Support
                 </button>
               </li>
             </ul>
           </div>
 
-          {/* Col 4: Legal */}
           <div>
-            <p className="font-semibold text-[#0F2544] text-xs uppercase tracking-wider mb-3">
-              Legal &amp; Disclosures
-            </p>
+            <p className="font-bold text-[#1A1D26] text-xs mb-3">Legal</p>
             <ul className="space-y-1.5">
               <li>
                 <button
                   onClick={() => onNavigate('legal-terms')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Terms of Service
+                  Terms
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('legal-privacy')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Privacy Policy
+                  Privacy
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('legal-risk')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
                   Risk Disclosure
                 </button>
@@ -166,31 +159,28 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li>
                 <button
                   onClick={() => onNavigate('legal-aml')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  AML &amp; KYC Governance
+                  AML &amp; KYC
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => onNavigate('legal-withdrawal')}
-                  className="hover:text-blue-700 transition-colors text-left cursor-pointer"
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                 >
-                  Withdrawal &amp; Settlement Policy
+                  Withdrawals
                 </button>
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Bottom Regulatory Disclosure */}
-        <div className="pt-6 border-t border-[#E5DEC9] text-[11px] text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-4 text-center sm:text-left">
+        <div className="pt-5 border-t border-slate-100 text-[11px] text-[#6B7280] flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <p>
-            © {new Date().getFullYear()} Aethelgard Capital Management Ltd. Crypto banking, investment &amp; mining platform — not a chartered depository bank. Projected returns are non-guaranteed.
+            © {new Date().getFullYear()} Aethelgard Capital Management Ltd. Not a chartered depository bank. Returns are non-guaranteed.
           </p>
-          <div className="flex items-center gap-3 font-mono shrink-0 text-[#8A5A10]">
-            <span>AML &amp; KYC Monitored</span>
-          </div>
+          <span className="font-mono text-[#FA6800] font-semibold shrink-0">AML &amp; KYC Monitored</span>
         </div>
       </div>
     </footer>

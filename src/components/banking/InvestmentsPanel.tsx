@@ -88,16 +88,16 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
       setError(
         `Amount must be between ${fmtUSD(currentPlan.minInvestmentUSD)} and ${fmtUSD(
           currentPlan.maxInvestmentUSD
-        )} for ${currentPlan.name}.`
+        )}.`
       );
       return;
     }
     if (numericPrincipal > overview.availableBalanceUSD) {
-      setError(`Insufficient available balance (${fmtUSD(overview.availableBalanceUSD)} available).`);
+      setError(`Insufficient available balance (${fmtUSD(overview.availableBalanceUSD)}).`);
       return;
     }
     if (!termsAccepted) {
-      setError('Please acknowledge the investment terms and non-guaranteed return disclosure.');
+      setError('Accept the investment terms before proceeding.');
       return;
     }
 
@@ -130,7 +130,7 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
       await onRefresh();
       onNotify(res.message);
     } catch (err: any) {
-      setError(err.message || 'Failed to release investment principal.');
+      setError(err.message || 'Failed to release principal.');
       setExitTarget(null);
     } finally {
       setExiting(false);
@@ -138,55 +138,46 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Portfolio Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white">
-          <div className="text-xs font-medium text-slate-600">Available Liquidity</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
+    <div className="space-y-5">
+      {/* Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="aeth-card p-4 sm:p-5">
+          <div className="text-xs text-[#6B7280]">Available</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#1A1D26] mt-1">
             {fmtUSD(overview.availableBalanceUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Eligible for immediate allocation</div>
         </div>
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white">
-          <div className="text-xs font-medium text-slate-600">Active Investments</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-[#0F2544] mt-1">
+        <div className="aeth-card p-4 sm:p-5">
+          <div className="text-xs text-[#6B7280]">Active Invested</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#1A1D26] mt-1">
             {fmtUSD(overview.activeInvestmentsUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">{activeList.length} active term position(s)</div>
+          <div className="text-[11px] text-[#6B7280] mt-0.5">{activeList.length} active</div>
         </div>
-        <div className="p-5 rounded-2xl border border-slate-200 bg-white">
-          <div className="text-xs font-medium text-slate-600">Actual Interest Earned</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-1">
+        <div className="aeth-card p-4 sm:p-5">
+          <div className="text-xs text-[#6B7280]">Total Earned</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-emerald-600 mt-1">
             +{fmtUSD(overview.totalEarningsUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Verified ledger credits</div>
         </div>
-        <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4]">
-          <div className="text-xs font-medium text-slate-600">Projected Weekly Run-Rate</div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-[#9A6B16] mt-1">
+        <div className="rounded-2xl bg-[#FFF0E5] p-4 sm:p-5 shadow-xs">
+          <div className="text-xs text-[#6B7280]">Projected / Wk</div>
+          <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#FA6800] mt-1">
             {fmtUSD(overview.weeklyProjectedEarningsUSD)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">Indicative only, non-guaranteed</div>
         </div>
       </div>
 
-      {/* Plan Selection + Allocation Form */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Plans Catalog */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-[#0F2544]">Investment Plans</h2>
-              <p className="text-xs text-slate-600">
-                Select a plan to review terms and calculate projected returns.
-              </p>
-            </div>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 space-y-3">
+          <div>
+            <h2 className="text-base font-bold text-[#1A1D26]">Investment Plans</h2>
+            <p className="text-xs text-[#6B7280]">Choose a plan to calculate returns</p>
           </div>
 
           {activePlans.length === 0 ? (
-            <div className="p-8 rounded-2xl border border-slate-200 bg-white text-xs text-slate-500 text-center">
-              No active investment packages are currently open for allocation.
+            <div className="aeth-card p-8 text-xs text-[#6B7280] text-center">
+              No active investment plans available.
             </div>
           ) : (
             <div className="space-y-3">
@@ -197,52 +188,50 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                     key={plan.id}
                     type="button"
                     onClick={() => handleSelectPlan(plan)}
-                    className={`w-full text-left p-5 rounded-2xl border transition-all cursor-pointer space-y-3 ${
-                      selected
-                        ? 'border-blue-600 bg-[#FAF8F4] shadow-sm ring-1 ring-blue-600/20'
-                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    className={`w-full text-left p-5 rounded-2xl transition-all cursor-pointer space-y-3 bg-white shadow-[0_2px_14px_rgba(26,29,38,0.045)] ${
+                      selected ? 'ring-2 ring-[#FA6800]' : 'hover:shadow-md'
                     }`}
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <h3 className="text-sm font-bold text-[#0F2544]">{plan.name}</h3>
-                        <p className="text-xs text-slate-600 mt-0.5">{plan.description}</p>
+                        <h3 className="text-sm font-bold text-[#1A1D26]">{plan.name}</h3>
+                        <p className="text-xs text-[#6B7280] mt-0.5">{plan.description}</p>
                       </div>
                       <div className="text-right">
-                        <div className="text-lg font-extrabold font-mono tabular-nums text-[#9A6B16]">
+                        <div className="text-lg font-extrabold font-mono tabular-nums text-[#FA6800]">
                           {(plan.weeklyRate * 100).toFixed(2)}% / wk
                         </div>
-                        <div className="text-[11px] text-slate-500 font-mono">
-                          Paid {plan.paymentFrequency.replace('_', ' ')}
+                        <div className="text-[11px] text-[#6B7280] font-mono">
+                          {plan.paymentFrequency.replace('_', ' ')}
                         </div>
                       </div>
                     </div>
 
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100 text-xs">
                       <div>
-                        <span className="text-slate-500 block text-[11px]">Minimum</span>
-                        <span className="font-mono font-bold text-[#0F2544]">
+                        <span className="text-[#6B7280] block text-[11px]">Min</span>
+                        <span className="font-mono font-bold text-[#1A1D26]">
                           {fmtUSD(plan.minInvestmentUSD)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[11px]">Maximum</span>
-                        <span className="font-mono font-bold text-[#0F2544]">
+                        <span className="text-[#6B7280] block text-[11px]">Max</span>
+                        <span className="font-mono font-bold text-[#1A1D26]">
                           {fmtUSD(plan.maxInvestmentUSD)}
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[11px]">Terms (Weeks)</span>
-                        <span className="font-mono font-bold text-[#0F2544]">
+                        <span className="text-[#6B7280] block text-[11px]">Duration</span>
+                        <span className="font-mono font-bold text-[#1A1D26]">
                           {plan.durationOptionsWeeks.join(' / ')}w
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block text-[11px]">Early Exit</span>
-                        <span className="font-mono font-semibold text-slate-700">
+                        <span className="text-[#6B7280] block text-[11px]">Early Exit</span>
+                        <span className="font-mono font-semibold text-[#1A1D26]">
                           {plan.earlyWithdrawalAllowed
                             ? `${plan.earlyWithdrawalPenaltyPercent}% fee`
-                            : 'Locked to maturity'}
+                            : 'Locked'}
                         </span>
                       </div>
                     </div>
@@ -253,23 +242,21 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
           )}
         </div>
 
-        {/* Interactive Allocation & Projection Calculator */}
         <div className="lg:col-span-5">
           {currentPlan && (
-            <form
-              onSubmit={handleInvest}
-              className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-xs space-y-4 sticky top-20"
-            >
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <form onSubmit={handleInvest} className="aeth-card p-5 sm:p-6 space-y-4 sticky top-20">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                 <div>
-                  <h3 className="text-sm font-bold text-[#0F2544]">Allocate Capital</h3>
-                  <p className="text-[11px] text-slate-600">{currentPlan.name}</p>
+                  <h3 className="text-sm font-bold text-[#1A1D26]">Invest</h3>
+                  <p className="text-[11px] text-[#6B7280]">{currentPlan.name}</p>
                 </div>
-                <TrendingUp className="w-4 h-4 text-[#9A6B16]" />
+                <div className="w-9 h-9 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center">
+                  <TrendingUp className="w-4 h-4" />
+                </div>
               </div>
 
               {error && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+                <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -277,21 +264,26 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
 
               <div>
                 <div className="flex justify-between text-xs mb-1">
-                  <label className="font-semibold text-slate-700">Principal Amount (USD)</label>
-                  <span className="font-mono text-slate-500">
+                  <label className="font-semibold text-[#6B7280]">Amount (USD)</label>
+                  <span className="font-mono text-[#6B7280]">
                     Avail: {fmtUSD(overview.availableBalanceUSD)}
                   </span>
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-xs text-slate-400">$</span>
+                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono text-xs text-[#6B7280]">
+                    $
+                  </span>
                   <input
                     type="number"
                     min={currentPlan.minInvestmentUSD}
-                    max={Math.min(currentPlan.maxInvestmentUSD, Math.max(currentPlan.minInvestmentUSD, overview.availableBalanceUSD))}
+                    max={Math.min(
+                      currentPlan.maxInvestmentUSD,
+                      Math.max(currentPlan.minInvestmentUSD, overview.availableBalanceUSD)
+                    )}
                     step="10"
                     value={amountStr}
                     onChange={(e) => setAmountStr(e.target.value)}
-                    className="w-full min-h-[44px] pl-8 pr-16 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono text-sm font-bold text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+                    className="w-full min-h-[44px] pl-8 pr-16 py-2 rounded-xl bg-[#F3F2F8] font-mono text-sm font-bold text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
                   />
                   <button
                     type="button"
@@ -300,7 +292,7 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                         String(Math.min(currentPlan.maxInvestmentUSD, overview.availableBalanceUSD))
                       )
                     }
-                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-md bg-slate-200 hover:bg-slate-300 text-[10px] font-mono font-bold text-[#0F2544] cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-[#FDECE0] hover:bg-[#FADBC5] text-[10px] font-mono font-bold text-[#D95800] cursor-pointer"
                   >
                     MAX
                   </button>
@@ -308,104 +300,93 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                  Investment Duration
-                </label>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1.5">Duration</label>
                 <div className="grid grid-cols-3 gap-2">
                   {currentPlan.durationOptionsWeeks.map((w) => (
                     <button
                       key={w}
                       type="button"
                       onClick={() => setDurationWeeks(w)}
-                      className={`min-h-[40px] rounded-xl border text-xs font-mono font-bold cursor-pointer transition-colors ${
+                      className={`min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer transition-colors ${
                         durationWeeks === w
-                          ? 'border-blue-700 bg-blue-700 text-white'
-                          : 'border-slate-200 bg-slate-50 text-[#0F2544] hover:bg-slate-100'
+                          ? 'bg-[#FA6800] text-white'
+                          : 'bg-[#F3F2F8] text-[#1A1D26] hover:bg-slate-200'
                       }`}
                     >
-                      {w} Weeks
+                      {w}w
                     </button>
                   ))}
                 </div>
               </div>
 
-              <div className="p-4 rounded-xl bg-[#FAF8F4] border border-[#E5DEC9] space-y-2 text-xs">
-                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#9A6B16]">
-                  <span>Projected Returns (Non-Guaranteed)</span>
+              <div className="p-4 rounded-2xl bg-[#FFF0E5] space-y-2 text-xs">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#FA6800]">
+                  Projected Return (Non-Guaranteed)
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Configured Rate</span>
-                  <span className="font-mono font-semibold text-[#0F2544]">
-                    {(currentPlan.weeklyRate * 100).toFixed(2)}% / week
+                  <span className="text-[#6B7280]">Weekly Rate</span>
+                  <span className="font-mono font-semibold text-[#1A1D26]">
+                    {(currentPlan.weeklyRate * 100).toFixed(2)}%
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Projected Weekly Yield</span>
-                  <span className="font-mono font-semibold text-[#0F2544]">
+                  <span className="text-[#6B7280]">Weekly Yield</span>
+                  <span className="font-mono font-semibold text-[#1A1D26]">
                     {fmtUSD(projection.weeklyEarningsUSD)}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-600">Projected Maturity Date</span>
-                  <span className="font-mono text-[#0F2544]">{projectedMaturityDate}</span>
+                  <span className="text-[#6B7280]">Maturity</span>
+                  <span className="font-mono text-[#1A1D26]">{projectedMaturityDate}</span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-[#E5DEC9]">
-                  <span className="font-semibold text-[#0F2544]">Projected Term Return</span>
-                  <span className="font-mono font-extrabold text-[#9A6B16]">
+                <div className="flex justify-between pt-2 border-t border-[#FCD9BD]">
+                  <span className="font-semibold text-[#1A1D26]">Total Return</span>
+                  <span className="font-mono font-extrabold text-[#FA6800]">
                     +{fmtUSD(projection.totalProjectedEarningsUSD)}
                   </span>
                 </div>
-                <div className="text-[11px] text-slate-600 pt-1 leading-relaxed">
+                <div className="text-[11px] text-[#6B7280] pt-1 leading-relaxed">
                   {currentPlan.riskDisclosure}
                 </div>
               </div>
 
-              <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
+              <label className="flex items-start gap-2.5 text-xs text-[#6B7280] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={termsAccepted}
                   onChange={(e) => setTermsAccepted(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded border-slate-300 text-blue-700 shrink-0"
+                  className="mt-0.5 w-4 h-4 accent-[#FA6800] shrink-0"
                 />
                 <span className="leading-relaxed">
-                  I accept the plan terms, early-withdrawal rule (
-                  {currentPlan.earlyWithdrawalAllowed
-                    ? `${currentPlan.earlyWithdrawalPenaltyPercent}% penalty on early exit`
-                    : 'principal locked until maturity'}
-                  ), and acknowledge projected yields are indicative and non-guaranteed.
+                  I accept the plan terms and acknowledge returns are indicative and non-guaranteed.
                 </span>
               </label>
 
               <button
                 type="submit"
                 disabled={submitting || overview.availableBalanceUSD < currentPlan.minInvestmentUSD}
-                className="w-full min-h-[44px] py-3 rounded-xl bg-blue-700 hover:bg-blue-800 disabled:opacity-40 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                className="w-full min-h-[46px] py-3 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{submitting ? 'Allocating...' : `Invest ${fmtUSD(numericPrincipal)}`}</span>
+                <span>{submitting ? 'Processing...' : `Invest ${fmtUSD(numericPrincipal)}`}</span>
               </button>
             </form>
           )}
         </div>
       </div>
 
-      {/* Holdings & Positions */}
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white space-y-4">
+      {/* Positions */}
+      <div className="aeth-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-[#0F2544]">Portfolio Positions</h3>
-            <p className="text-xs text-slate-600">
-              Track accumulated interest, projected targets, and maturity dates
-            </p>
-          </div>
+          <h3 className="text-base font-bold text-[#1A1D26]">Positions</h3>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setTab('active')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
                 tab === 'active'
-                  ? 'bg-blue-700 text-white'
-                  : 'border border-slate-200 bg-slate-50 text-[#0F2544]'
+                  ? 'bg-[#FA6800] text-white'
+                  : 'bg-[#F3F2F8] text-[#1A1D26]'
               }`}
             >
               Active ({activeList.length})
@@ -413,10 +394,10 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
             <button
               type="button"
               onClick={() => setTab('completed')}
-              className={`px-3.5 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+              className={`px-4 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
                 tab === 'completed'
-                  ? 'bg-blue-700 text-white'
-                  : 'border border-slate-200 bg-slate-50 text-[#0F2544]'
+                  ? 'bg-[#FA6800] text-white'
+                  : 'bg-[#F3F2F8] text-[#1A1D26]'
               }`}
             >
               Completed ({completedList.length})
@@ -425,46 +406,48 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
         </div>
 
         {(tab === 'active' ? activeList : completedList).length === 0 ? (
-          <div className="py-10 text-center text-xs text-slate-400">
-            No {tab} investment positions found.
-          </div>
+          <div className="py-10 text-center text-xs text-[#6B7280]">No {tab} positions.</div>
         ) : (
           <div className="space-y-3">
             {(tab === 'active' ? activeList : completedList).map((inv) => {
               const isMature = new Date() >= new Date(inv.maturityDate);
-              const expected = inv.expectedTotalEarningsUSD ?? inv.principalAmountUSD * inv.weeklyRate * inv.durationWeeks;
+              const expected =
+                inv.expectedTotalEarningsUSD ??
+                inv.principalAmountUSD * inv.weeklyRate * inv.durationWeeks;
               return (
                 <div
                   key={inv.id}
-                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  className="p-4 rounded-2xl bg-[#F3F2F8] flex flex-col md:flex-row md:items-center justify-between gap-4"
                 >
                   <div className="space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-bold text-[#0F2544]">
-                        {inv.planName || 'Institutional Term'}
+                      <span className="text-sm font-bold text-[#1A1D26]">
+                        {inv.planName || 'Investment Term'}
                       </span>
-                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-md border border-slate-200 bg-white text-[#0F2544] font-semibold">
+                      <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-white text-[#1A1D26] font-semibold">
                         {inv.status}
                       </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-slate-600 font-mono">
-                      <span>Principal: <strong className="text-[#0F2544]">{fmtUSD(inv.principalAmountUSD)}</strong></span>
-                      <span>Rate: {(inv.weeklyRate * 100).toFixed(2)}%/wk</span>
+                    <div className="flex flex-wrap items-center gap-4 text-xs text-[#6B7280] font-mono">
+                      <span>
+                        Principal: <strong className="text-[#1A1D26]">{fmtUSD(inv.principalAmountUSD)}</strong>
+                      </span>
+                      <span>{(inv.weeklyRate * 100).toFixed(2)}%/wk</span>
                       <span className="inline-flex items-center gap-1">
                         <Calendar className="w-3.5 h-3.5" />
-                        Maturity: {new Date(inv.maturityDate).toLocaleDateString()}
+                        {new Date(inv.maturityDate).toLocaleDateString()}
                       </span>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4">
                     <div className="text-left md:text-right">
-                      <div className="text-[11px] text-slate-500">Actual Earned / Projected Target</div>
-                      <div className="font-mono text-sm font-bold">
-                        <span className="text-emerald-700">
+                      <div className="text-[11px] text-[#6B7280]">Earned / Target</div>
+                      <div className="font-mono text-sm font-bold tabular-nums">
+                        <span className="text-emerald-600">
                           +{fmtUSD(inv.accumulatedEarningsUSD)}
                         </span>
-                        <span className="text-slate-500 text-xs font-normal"> / {fmtUSD(expected)}</span>
+                        <span className="text-[#6B7280] text-xs font-normal"> / {fmtUSD(expected)}</span>
                       </div>
                     </div>
 
@@ -473,15 +456,15 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                         type="button"
                         onClick={() => setExitTarget(inv)}
                         disabled={!isMature && inv.earlyWithdrawalAllowed === false}
-                        className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 text-xs font-bold text-[#0F2544] inline-flex items-center gap-1.5 cursor-pointer"
+                        className="min-h-[40px] px-4 py-2 rounded-full bg-[#FDECE0] hover:bg-[#FADBC5] disabled:opacity-40 text-xs font-bold text-[#1A1D26] inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <ArrowUpRight className="w-3.5 h-3.5" />
                         <span>
                           {isMature
-                            ? 'Withdraw Matured'
+                            ? 'Withdraw'
                             : inv.earlyWithdrawalAllowed === false
-                            ? 'Locked Until Maturity'
-                            : 'Early Withdraw'}
+                            ? 'Locked'
+                            : 'Early Exit'}
                         </span>
                       </button>
                     )}
@@ -493,16 +476,15 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
         )}
       </div>
 
-      {/* Confirmation Modal for Matured / Early Exit */}
       {exitTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/30 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 space-y-4 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/25 backdrop-blur-xs">
+          <div className="w-full max-w-md rounded-3xl bg-white p-6 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#0F2544]">Confirm Principal Release</h3>
+              <h3 className="text-base font-bold text-[#1A1D26]">Confirm Release</h3>
               <button
                 type="button"
                 onClick={() => setExitTarget(null)}
-                className="p-2 rounded-lg text-slate-500 hover:text-[#0F2544] cursor-pointer"
+                className="p-2 rounded-full text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -514,25 +496,25 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
               const net = Math.round((exitTarget.principalAmountUSD - penalty) * 100) / 100;
               return (
                 <div className="space-y-3 text-xs">
-                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 font-mono text-[#0F2544]">
+                  <div className="p-4 rounded-2xl bg-[#F3F2F8] space-y-1.5 font-mono text-[#1A1D26]">
                     <div className="flex justify-between">
-                      <span className="text-slate-600">Original Principal</span>
+                      <span className="text-[#6B7280]">Principal</span>
                       <span className="font-bold">{fmtUSD(exitTarget.principalAmountUSD)}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-600">Early Exit Penalty ({pct}%)</span>
+                      <span className="text-[#6B7280]">Penalty ({pct}%)</span>
                       <span className="text-rose-600 font-bold">-{fmtUSD(penalty)}</span>
                     </div>
                     <div className="flex justify-between pt-1.5 border-t border-slate-200">
-                      <span className="font-bold">Net Credit to Available Balance</span>
-                      <span className="font-extrabold text-emerald-700">{fmtUSD(net)}</span>
+                      <span className="font-bold">Net Credit</span>
+                      <span className="font-extrabold text-emerald-600">{fmtUSD(net)}</span>
                     </div>
                   </div>
                   {!isMature && (
-                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 flex items-start gap-2">
+                    <div className="p-3 rounded-2xl bg-[#FFF0E5] text-[#D95800] flex items-start gap-2">
                       <Info className="w-4 h-4 shrink-0 mt-0.5" />
                       <span>
-                        Maturity date is {new Date(exitTarget.maturityDate).toLocaleDateString()}. Proceeding now applies the stated {pct}% early redemption fee.
+                        Maturity is {new Date(exitTarget.maturityDate).toLocaleDateString()}. Early exit applies a {pct}% fee.
                       </span>
                     </div>
                   )}
@@ -540,7 +522,7 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => setExitTarget(null)}
-                      className="flex-1 min-h-[44px] rounded-xl border border-slate-300 bg-white text-[#0F2544] text-xs font-bold cursor-pointer"
+                      className="flex-1 min-h-[44px] rounded-2xl bg-[#F3F2F8] text-[#1A1D26] text-xs font-bold cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -548,10 +530,10 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                       type="button"
                       disabled={exiting}
                       onClick={handleConfirmExit}
-                      className="flex-1 min-h-[44px] rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="flex-1 min-h-[44px] rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <CheckCircle2 className="w-4 h-4" />
-                      <span>{exiting ? 'Releasing...' : 'Confirm Release'}</span>
+                      <span>{exiting ? 'Releasing...' : 'Confirm'}</span>
                     </button>
                   </div>
                 </div>

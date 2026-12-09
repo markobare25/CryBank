@@ -58,203 +58,144 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
   });
 
   const formatTierThreshold = (minReferrals: number, maxReferrals: number | null) => {
-    if (minReferrals === 0 && maxReferrals === 0) {
-      return '0–0 Referrals (Base)';
-    }
-    if (maxReferrals === null) {
-      return `Unlocks at ${minReferrals}+ Referrals`;
-    }
-    return `Unlocks at ${minReferrals} Referrals (${minReferrals}–${maxReferrals})`;
+    if (minReferrals === 0 && maxReferrals === 0) return '0–0 (Base)';
+    if (maxReferrals === null) return `${minReferrals}+`;
+    return `${minReferrals}–${maxReferrals}`;
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8 animate-fade-in text-[#0F2544]">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-6">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2 mb-1">
-            <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-              Partner &amp; Network Program
-            </span>
-            <span className="text-slate-300 hidden sm:inline">·</span>
-            <span className="text-xs text-slate-500 font-mono">1.5% Investment Commission + Mining Boosts</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0F2544] tracking-tight">
-            Referrals &amp; Mining Rate Tiers
-          </h1>
-          <p className="text-sm text-slate-600 mt-1 max-w-2xl">
-            Earn a 1.5% commission on investments made by your referred clients (e.g., $5,000 invested yields $75.00 USDT) while unlocking faster AETHEL mining rates across Bronze, Silver, Gold, and Platinum tiers.
-          </p>
+    <div className="w-full max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6 text-[#1A1D26]">
+      <div className="aeth-gradient text-white rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+        <div>
+          <div className="text-xs font-semibold text-white/85">1.5% Investment Commission</div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Referrals</h1>
         </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onNavigate('mining')}
-            className="w-full sm:w-auto min-h-[44px] px-4 py-2.5 rounded-xl border border-[#E5DEC9] bg-[#FAF8F4] text-[#0F2544] font-semibold text-xs hover:bg-amber-50 transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Zap className="w-4 h-4 text-[#9A6B16]" />
-            <span>Open Mining Rate ({activeTier.miningRatePercent}%)</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('mining')}
+          className="min-h-[42px] px-5 py-2 rounded-2xl bg-white/25 hover:bg-white/35 text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <Zap className="w-4 h-4" />
+          <span>Mining ({activeTier.miningRatePercent}%)</span>
+        </button>
       </div>
 
-      {/* Top Referral Link & Summary Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Referral Link Card */}
-        <div className="lg:col-span-7 min-w-0 p-5 sm:p-7 rounded-2xl border border-slate-200 bg-white space-y-5 shadow-sm">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-7 min-w-0 aeth-card p-5 sm:p-6 space-y-4">
           <div>
-            <div className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider mb-1">
-              Your Exclusive Referral Link
+            <div className="text-xs font-bold text-[#FA6800] uppercase tracking-wider mb-1">
+              Referral Link
             </div>
-            <h3 className="text-lg font-bold text-[#0F2544]">
-              Earn 1.5% on Client Investments &amp; Unlock Higher Mining Rates
+            <h3 className="text-base font-bold text-[#1A1D26]">
+              Share &amp; Earn 1.5% + Mining Boosts
             </h3>
-            <p className="text-xs text-slate-600 mt-1">
-              Every verified referral counts toward unlocking higher mining speed multipliers and pays 1.5% commission on their invested capital.
-            </p>
           </div>
 
-          {/* Copy Link Input Bar */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-            <div className="flex-1 min-w-0 min-h-[44px] flex items-center px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-mono text-xs text-[#0F2544] truncate select-all">
+            <div className="flex-1 min-w-0 min-h-[44px] flex items-center px-3.5 py-2 rounded-xl bg-[#F3F2F8] font-mono text-xs text-[#1A1D26] truncate select-all">
               <span className="truncate">{referralLink}</span>
             </div>
             <button
               type="button"
               onClick={handleCopy}
-              className={`min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer ${
-                copied
-                  ? 'bg-emerald-600 text-white shadow-sm'
-                  : 'bg-blue-700 hover:bg-blue-800 text-white shadow-sm'
+              className={`min-h-[44px] px-5 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                copied ? 'bg-emerald-600 text-white' : 'bg-[#FA6800] hover:bg-[#E05A00] text-white'
               }`}
             >
-              {copied ? (
-                <>
-                  <Check className="w-4 h-4" />
-                  <span>Copied!</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-4 h-4" />
-                  <span>Copy Link</span>
-                </>
-              )}
+              {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? 'Copied' : 'Copy'}</span>
             </button>
           </div>
 
-          {/* Share Channels */}
-          <div className="flex flex-wrap items-center gap-2 pt-2 text-xs text-slate-500">
-            <span className="text-[11px] font-semibold text-slate-500">Quick Share:</span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
             <a
-              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Join Aethelgard for digital banking, treasury investments, and AETHEL mining: ${referralLink}`)}`}
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Join Aethelgard: ${referralLink}`)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[#0F2544] transition-colors inline-flex items-center"
+              className="px-3.5 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-semibold"
             >
               Twitter / X
             </a>
             <a
-              href={`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Join Aethelgard digital banking, treasury investment & mining platform!')}`}
+              href={`https://t.me/share/url?url=${encodeURIComponent(referralLink)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[#0F2544] transition-colors inline-flex items-center"
+              className="px-3.5 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-semibold"
             >
               Telegram
             </a>
             <a
-              href={`https://wa.me/?text=${encodeURIComponent(`Explore Aethelgard Capital: ${referralLink}`)}`}
+              href={`https://wa.me/?text=${encodeURIComponent(referralLink)}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] sm:min-h-0 px-3 py-2 sm:py-1 rounded-lg border border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 text-[#0F2544] transition-colors inline-flex items-center"
+              className="px-3.5 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-semibold"
             >
               WhatsApp
             </a>
           </div>
         </div>
 
-        {/* Overview Stats */}
-        <div className="lg:col-span-5 min-w-0 grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-1">
-            <div className="text-xs text-slate-500 flex items-center gap-1.5">
-              <Users className="w-4 h-4 text-[#9A6B16]" />
-              <span>Total Referrals</span>
+        <div className="lg:col-span-5 grid grid-cols-2 gap-3.5">
+          <div className="aeth-card p-4 sm:p-5 space-y-1">
+            <div className="text-xs text-[#6B7280] flex items-center gap-1.5">
+              <Users className="w-4 h-4 text-[#FA6800]" />
+              <span>Referrals</span>
             </div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#0F2544]">
+            <div className="text-2xl font-bold font-mono tabular-nums text-[#1A1D26]">
               {currentReferrals}
             </div>
-            <div className="text-[11px] text-[#9A6B16] font-medium">
+            <div className="text-[11px] text-[#FA6800] font-medium">
               {nextTier
-                ? `${Math.max(0, nextTier.minReferrals - currentReferrals)} more for ${nextTier.name.split(' ')[0]}`
-                : 'Maximum tier unlocked'}
+                ? `${Math.max(0, nextTier.minReferrals - currentReferrals)} to ${nextTier.name.split(' ')[0]}`
+                : 'Max Tier'}
             </div>
           </div>
 
-          <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-1">
-            <div className="text-xs text-slate-500 flex items-center gap-1.5">
+          <div className="aeth-card p-4 sm:p-5 space-y-1">
+            <div className="text-xs text-[#6B7280] flex items-center gap-1.5">
               <TrendingUp className="w-4 h-4 text-emerald-600" />
-              <span>Commission Earned</span>
+              <span>Earned</span>
             </div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#0F2544]">
+            <div className="text-2xl font-bold font-mono tabular-nums text-[#1A1D26]">
               ${totalCommissionEarned.toFixed(2)}
             </div>
-            <div className="text-[11px] text-emerald-700 font-medium">
-              1.5% on referee investments
-            </div>
+            <div className="text-[11px] text-emerald-600 font-medium">1.5% rate</div>
           </div>
 
-          <div className="p-5 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-1">
-            <div className="text-xs text-slate-500 flex items-center gap-1.5">
-              <Award className="w-4 h-4 text-[#9A6B16]" />
-              <span>Current Tier</span>
+          <div className="aeth-card p-4 sm:p-5 space-y-1">
+            <div className="text-xs text-[#6B7280] flex items-center gap-1.5">
+              <Award className="w-4 h-4 text-[#FA6800]" />
+              <span>Tier</span>
             </div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#0F2544]">
+            <div className="text-2xl font-bold font-mono text-[#1A1D26]">
               {activeTier.name.split(' ')[0]}
             </div>
-            <div className="text-[11px] text-slate-500 font-mono">
-              1.5% investment commission
-            </div>
           </div>
 
-          <div className="p-5 rounded-2xl border border-[#E5DEC9] bg-[#FAF8F4] shadow-sm space-y-1">
-            <div className="text-xs text-slate-600 flex items-center gap-1.5">
-              <Zap className="w-4 h-4 text-[#9A6B16]" />
-              <span>Mining Rate</span>
+          <div className="rounded-2xl bg-[#FFF0E5] p-4 sm:p-5 space-y-1 shadow-xs">
+            <div className="text-xs text-[#6B7280] flex items-center gap-1.5">
+              <Zap className="w-4 h-4 text-[#FA6800]" />
+              <span>Mining</span>
             </div>
-            <div className="text-2xl font-bold font-mono tabular-nums text-[#9A6B16]">
+            <div className="text-2xl font-bold font-mono tabular-nums text-[#FA6800]">
               {activeTier.miningRatePercent}%
             </div>
-            <div className="text-[11px] text-slate-600">
-              ${activeTier.dailyMiningCapUSDT} USDT/day cap
-            </div>
+            <div className="text-[11px] text-[#6B7280]">${activeTier.dailyMiningCapUSDT}/day</div>
           </div>
         </div>
       </div>
 
-      {/* 1.5% Investment Commission Calculator */}
-      <div className="p-5 sm:p-6 rounded-2xl border border-slate-200 bg-white shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-[#0F2544] flex items-center gap-2">
-              <Calculator className="w-4 h-4 text-emerald-600" />
-              <span>1.5% Referral Investment Commission Calculator</span>
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Model 1.5% partner compensation on referred client capital deployments.
-            </p>
-          </div>
-          <span className="self-start sm:self-auto px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-mono font-bold">
-            Rate: 1.5% per Investment
-          </span>
-        </div>
+      {/* Commission Calculator */}
+      <div className="aeth-card p-5 sm:p-6 space-y-4">
+        <h3 className="text-base font-bold text-[#1A1D26] flex items-center gap-2">
+          <Calculator className="w-4 h-4 text-[#FA6800]" />
+          <span>1.5% Commission Calculator</span>
+        </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          <div className="md:col-span-6 space-y-2">
-            <label className="block text-xs font-semibold text-slate-700">
-              Referred Customer Investment Amount (USD)
-            </label>
+          <div className="md:col-span-6 space-y-2.5">
             <div className="relative">
-              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-slate-400 text-sm">
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-[#6B7280] text-sm">
                 $
               </span>
               <input
@@ -263,9 +204,9 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
                 step="100"
                 value={sampleRefereeInvestStr}
                 onChange={(e) => setSampleRefereeInvestStr(e.target.value)}
-                className="w-full min-h-[44px] pl-8 pr-16 py-2 rounded-xl border border-slate-200 bg-slate-50 font-mono tabular-nums font-bold text-sm text-[#0F2544] focus:outline-none focus:border-blue-600 focus:bg-white"
+                className="w-full min-h-[44px] pl-8 pr-16 py-2 rounded-xl bg-[#F3F2F8] font-mono tabular-nums font-bold text-sm text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
               />
-              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-[11px] font-bold text-slate-400">
+              <span className="absolute right-3.5 top-1/2 -translate-y-1/2 font-mono text-[11px] font-bold text-[#6B7280]">
                 USDT
               </span>
             </div>
@@ -275,10 +216,10 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
                   key={val}
                   type="button"
                   onClick={() => setSampleRefereeInvestStr(val.toString())}
-                  className={`px-3 py-1 rounded-lg border text-xs font-mono cursor-pointer transition-colors ${
+                  className={`px-3 py-1 rounded-xl text-xs font-mono cursor-pointer transition-colors ${
                     sampleInvestAmount === val
-                      ? 'bg-[#FAF8F4] border-[#B4822B] text-[#9A6B16] font-bold'
-                      : 'border-slate-200 text-slate-600 hover:border-slate-300 bg-white'
+                      ? 'bg-[#FA6800] text-white font-bold'
+                      : 'bg-[#F3F2F8] text-[#1A1D26]'
                   }`}
                 >
                   ${val.toLocaleString()}
@@ -287,138 +228,92 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
             </div>
           </div>
 
-          <div className="md:col-span-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-4">
+          <div className="md:col-span-6 p-4 rounded-2xl bg-[#FFF0E5] flex items-center justify-between gap-4">
             <div>
-              <div className="text-xs font-medium text-slate-700">
-                Estimated 1.5% Commission
-              </div>
-              <div className="text-[11px] font-mono text-slate-500 mt-0.5">
+              <div className="text-xs font-semibold text-[#1A1D26]">Estimated Commission</div>
+              <div className="text-[11px] font-mono text-[#6B7280]">
                 ${sampleInvestAmount.toLocaleString()} × 1.5%
               </div>
             </div>
-            <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-emerald-700">
+            <div className="text-2xl font-extrabold font-mono tabular-nums text-[#FA6800]">
               +${sampleCommissionEarned.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              <span className="text-xs font-semibold ml-1">USDT</span>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Referral Tiers Unlocking Mining Rates */}
-      <div className="space-y-4">
-        <div>
-          <h3 className="text-base font-bold text-[#0F2544]">
-            Referral Tiers &amp; Mining Rate Unlocks
-          </h3>
-          <p className="text-xs text-slate-600 mt-0.5">
-            Starter Tier (0–0) mines at the normal 100% rate. Unlock Bronze (10+), Silver (100+), Gold (250+), and Platinum (500+) to multiply your mining rate.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-          {REFERRAL_TIERS.map((tier) => {
-            const isCurrent = activeTier.level === tier.level;
-            const isUnlocked = activeTier.level >= tier.level;
-
-            return (
-              <div
-                key={tier.level}
-                className={`p-4 rounded-2xl border transition-all flex flex-col justify-between ${
-                  isCurrent
-                    ? 'border-[#B4822B] bg-[#FAF8F4] shadow-sm ring-1 ring-[#E5DEC9]'
-                    : isUnlocked
-                    ? 'border-slate-200 bg-white'
-                    : 'border-slate-200 bg-slate-50/70 opacity-85'
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#9A6B16]">
-                      Tier {tier.level}
+      {/* Tiers Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+        {REFERRAL_TIERS.map((tier) => {
+          const isCurrent = activeTier.level === tier.level;
+          return (
+            <div
+              key={tier.level}
+              className={`aeth-card p-4 flex flex-col justify-between space-y-3 ${
+                isCurrent ? 'ring-2 ring-[#FA6800]' : ''
+              }`}
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-[#FA6800]">Tier {tier.level}</span>
+                  {isCurrent && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#FA6800] text-white text-[10px] font-bold">
+                      Active
                     </span>
-                    {isCurrent ? (
-                      <span className="px-2 py-0.5 rounded bg-blue-700 text-white text-[10px] font-bold">
-                        ACTIVE
-                      </span>
-                    ) : isUnlocked ? (
-                      <span className="text-[10px] font-semibold text-emerald-700">
-                        Unlocked
-                      </span>
-                    ) : (
-                      <span className="text-[10px] text-slate-400">Locked</span>
-                    )}
-                  </div>
-
-                  <div>
-                    <h4 className="text-sm font-bold text-[#0F2544]">
-                      {tier.name}
-                    </h4>
-                    <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                      {formatTierThreshold(tier.minReferrals, tier.maxReferrals)}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 space-y-1 font-mono text-xs tabular-nums">
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-[11px]">Mining Rate:</span>
-                      <span className="font-bold text-[#9A6B16]">
-                        {tier.miningRatePercent}% {tier.level === 0 ? '(Normal)' : `(${tier.miningRateMultiplier}x)`}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-[11px]">Daily Cap:</span>
-                      <span className="font-bold text-[#0F2544]">${tier.dailyMiningCapUSDT} USDT</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-slate-500 text-[11px]">Inv. Comm.:</span>
-                      <span className="font-bold text-emerald-700">1.5%</span>
-                    </div>
-                  </div>
+                  )}
                 </div>
-
-                <div className="mt-4 pt-3 border-t border-slate-100 text-[11px] text-slate-600">
-                  {tier.perks[0]}
+                <div>
+                  <h4 className="text-sm font-bold text-[#1A1D26]">{tier.name}</h4>
+                  <p className="text-[11px] text-[#6B7280] font-mono">
+                    {formatTierThreshold(tier.minReferrals, tier.maxReferrals)} referrals
+                  </p>
+                </div>
+                <div className="pt-2 border-t border-slate-100 space-y-1 font-mono text-xs tabular-nums">
+                  <div className="flex justify-between">
+                    <span className="text-[#6B7280]">Rate</span>
+                    <span className="font-bold text-[#FA6800]">{tier.miningRatePercent}%</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#6B7280]">Cap</span>
+                    <span className="font-bold text-[#1A1D26]">${tier.dailyMiningCapUSDT}</span>
+                  </div>
                 </div>
               </div>
-            );
-          })}
-        </div>
+              <div className="pt-2 border-t border-slate-100 text-[11px] text-[#6B7280]">
+                {tier.perks[0]}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* Invited Friends Table */}
-      <div className="w-full max-w-full rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm">
+      {/* Members Table */}
+      <div className="aeth-card overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h3 className="text-base font-bold text-[#0F2544]">
-              Referred Customers &amp; 1.5% Investment Commissions ({INITIAL_INVITED_FRIENDS.length})
-            </h3>
-            <p className="text-xs text-slate-600 mt-0.5">
-              Tracking of referred customer investments and 1.5% commissions paid to your account.
-            </p>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
-            <div className="relative w-full sm:w-52">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <h3 className="text-base font-bold text-[#1A1D26]">
+            Referred Members ({INITIAL_INVITED_FRIENDS.length})
+          </h3>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B7280]" />
               <input
                 type="text"
-                placeholder="Search customer..."
+                placeholder="Search..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full min-h-[44px] pl-9 pr-3 py-2 text-base sm:text-xs rounded-xl border border-slate-200 bg-slate-50 text-[#0F2544] focus:outline-none focus:ring-1 focus:ring-blue-600 focus:bg-white"
+                className="w-full sm:w-48 min-h-[40px] pl-9 pr-3 py-1.5 text-xs rounded-xl bg-[#F3F2F8] text-[#1A1D26] focus:outline-none"
               />
             </div>
-
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 text-xs">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F3F2F8] text-xs">
               {(['all', 'active', 'idle'] as const).map((filter) => (
                 <button
                   key={filter}
                   type="button"
                   onClick={() => setStatusFilter(filter)}
-                  className={`flex-1 sm:flex-initial min-h-[38px] px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg font-medium cursor-pointer ${
                     statusFilter === filter
-                      ? 'bg-white text-[#0F2544] shadow-xs font-semibold'
-                      : 'text-slate-600 hover:text-[#0F2544]'
+                      ? 'bg-[#FA6800] text-white font-bold'
+                      : 'text-[#6B7280]'
                   }`}
                 >
                   {filter === 'all' ? 'All' : filter === 'active' ? 'Mining' : 'Idle'}
@@ -430,57 +325,37 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
 
         <div className="w-full overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-[#FAF8F4] text-slate-600 font-semibold border-b border-slate-200">
+            <thead className="bg-[#F3F2F8] text-[#6B7280]">
               <tr>
-                <th className="py-3 px-6">Member Name</th>
-                <th className="py-3 px-6">Masked Account</th>
-                <th className="py-3 px-6">Join Date</th>
-                <th className="py-3 px-6">Invested Amount</th>
-                <th className="py-3 px-6">Mining Status</th>
-                <th className="py-3 px-6 text-right">1.5% Commission</th>
+                <th className="py-3 px-5">Name</th>
+                <th className="py-3 px-5">Account</th>
+                <th className="py-3 px-5">Joined</th>
+                <th className="py-3 px-5">Invested</th>
+                <th className="py-3 px-5">Mining</th>
+                <th className="py-3 px-5 text-right">1.5% Comm.</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredFriends.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-xs text-slate-400">
-                    No members match your search criteria.
+              {filteredFriends.map((f) => (
+                <tr key={f.id}>
+                  <td className="py-3 px-5 font-semibold text-[#1A1D26]">{f.name}</td>
+                  <td className="py-3 px-5 font-mono text-[#6B7280]">{f.maskedEmail}</td>
+                  <td className="py-3 px-5 font-mono text-[#6B7280]">{f.joinedDate}</td>
+                  <td className="py-3 px-5 font-mono tabular-nums font-semibold text-[#1A1D26]">
+                    ${f.investedAmountUSDT.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                  </td>
+                  <td className="py-3 px-5">
+                    {f.miningActive ? (
+                      <span className="text-emerald-600 font-semibold">Active</span>
+                    ) : (
+                      <span className="text-[#6B7280]">Idle</span>
+                    )}
+                  </td>
+                  <td className="py-3 px-5 text-right font-mono tabular-nums font-bold text-[#FA6800]">
+                    +${f.commissionEarnedUSDT.toFixed(2)}
                   </td>
                 </tr>
-              ) : (
-                filteredFriends.map((f) => (
-                  <tr key={f.id} className="hover:bg-slate-50/70 transition-colors">
-                    <td className="py-3.5 px-6 font-semibold text-[#0F2544]">
-                      {f.name}
-                    </td>
-                    <td className="py-3.5 px-6 font-mono text-slate-500">
-                      {f.maskedEmail}
-                    </td>
-                    <td className="py-3.5 px-6 font-mono text-slate-500">
-                      {f.joinedDate}
-                    </td>
-                    <td className="py-3.5 px-6 font-mono tabular-nums font-semibold text-[#0F2544]">
-                      ${f.investedAmountUSDT.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USDT
-                    </td>
-                    <td className="py-3.5 px-6">
-                      {f.miningActive ? (
-                        <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
-                          <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                          <span>Active 24h</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-slate-500 font-medium">
-                          <span className="w-2 h-2 rounded-full bg-slate-300" />
-                          <span>Standby</span>
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-6 text-right font-mono tabular-nums font-bold text-emerald-700">
-                      +${f.commissionEarnedUSDT.toFixed(2)} USDT
-                    </td>
-                  </tr>
-                ))
-              )}
+              ))}
             </tbody>
           </table>
         </div>

@@ -11,12 +11,12 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   const categories = [
-    { id: 'all', label: 'All Inquiries' },
-    { id: 'banking', label: 'Accounts & Transfers' },
-    { id: 'investments', label: 'Treasury Investments' },
-    { id: 'loans', label: 'Loans & Credit' },
-    { id: 'mining', label: 'AETHEL Mining' },
-    { id: 'referrals', label: 'Referral Tiers' },
+    { id: 'all', label: 'All' },
+    { id: 'banking', label: 'Accounts' },
+    { id: 'investments', label: 'Invest' },
+    { id: 'loans', label: 'Borrow' },
+    { id: 'mining', label: 'Mining' },
+    { id: 'referrals', label: 'Referrals' },
   ];
 
   const allFaqs = [
@@ -43,7 +43,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
     {
       cat: 'loans',
       q: 'How do loan applications, underwriting, and repayments work?',
-      a: 'Use the interactive Loan Calculator in the Borrow / Loans tab to inspect monthly repayments, total interest payable, and the installment schedule before applying. Administrators may approve, request additional information, reject, or disburse approved principal directly into your Available Balance.',
+      a: 'Use the interactive Loan Calculator in the Borrow tab to inspect monthly repayments, total interest payable, and the installment schedule before applying. Administrators may approve, request additional information, reject, or disburse approved principal directly into your Available Balance.',
     },
     {
       cat: 'mining',
@@ -66,55 +66,56 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   });
 
   return (
-    <div className="min-h-screen bg-white text-[#0F2544] py-12 lg:py-16">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        {/* Header */}
-        <div className="text-center space-y-3">
-          <span className="text-xs font-bold text-[#9A6B16] uppercase tracking-wider">
-            Helpdesk &amp; Knowledge Base
+    <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] py-6 sm:py-10">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* Gradient Header */}
+        <div className="aeth-gradient rounded-3xl p-6 sm:p-8 text-white shadow-[0_14px_34px_rgba(216,27,96,0.22)] text-center space-y-2 relative overflow-hidden">
+          <span className="text-xs font-semibold text-white/85 uppercase tracking-wider">
+            Help Center
           </span>
-          <h1 className="text-3xl sm:text-4xl font-extrabold text-[#0F2544] tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
             Frequently Asked Questions
           </h1>
-          <p className="text-sm text-slate-600 max-w-xl mx-auto">
-            Guidance covering crypto custody, transfers, investments, loans, and AETHEL mining.
+          <p className="text-xs sm:text-sm text-white/90 max-w-lg mx-auto">
+            Answers for crypto accounts, transfers, investments, loans, and AETHEL mining.
           </p>
         </div>
 
-        {/* Search Bar */}
-        <div className="relative max-w-xl mx-auto">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search questions or keywords..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full min-h-[44px] pl-10 pr-4 py-3 text-base sm:text-xs rounded-xl border border-slate-200 bg-slate-50 text-[#0F2544] placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-600 focus:bg-white"
-          />
-        </div>
+        {/* Search & Categories Card */}
+        <div className="aeth-card p-4 sm:p-5 space-y-4">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search questions or keywords..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full min-h-[44px] pl-10 pr-4 py-2.5 text-base sm:text-xs rounded-xl border border-slate-200 bg-[#F3F2F8] text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#FA6800] focus:bg-white"
+            />
+          </div>
 
-        {/* Categories Bar */}
-        <div className="flex items-center justify-center gap-2 flex-wrap text-xs">
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setSelectedCategory(c.id)}
-              className={`min-h-[44px] sm:min-h-0 px-3.5 py-2 sm:py-1.5 rounded-lg font-semibold transition-colors cursor-pointer ${
-                selectedCategory === c.id
-                  ? 'bg-blue-700 text-white shadow-xs'
-                  : 'bg-[#FAF8F4] border border-[#E5DEC9] text-[#0F2544] hover:bg-slate-100'
-              }`}
-            >
-              {c.label}
-            </button>
-          ))}
+          <div className="flex items-center gap-2 flex-wrap text-xs">
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedCategory(c.id)}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-full font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  selectedCategory === c.id
+                    ? 'bg-[#FA6800] text-white shadow-xs'
+                    : 'bg-[#FFF0E5] text-[#D95800] hover:bg-[#FADBC5]'
+                }`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Accordion FAQ List */}
-        <div className="space-y-3 pt-2">
+        <div className="space-y-3">
           {filteredFaqs.length === 0 ? (
-            <div className="p-8 text-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500">
+            <div className="aeth-card p-8 text-center text-xs text-[#6B7280]">
               No matching questions found for "{searchTerm}".
             </div>
           ) : (
@@ -123,20 +124,20 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
               return (
                 <div
                   key={idx}
-                  className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-xs"
+                  className="aeth-card overflow-hidden"
                 >
                   <button
                     type="button"
                     onClick={() => setOpenFaq(isOpen ? null : idx)}
-                    className="w-full min-h-[44px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-[#0F2544] hover:bg-slate-50 transition-colors cursor-pointer"
+                    className="w-full min-h-[48px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-sm text-[#1A1D26] hover:bg-[#F3F2F8]/50 transition-colors cursor-pointer"
                   >
                     <span>{faq.q}</span>
                     <ChevronDown
-                      className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-blue-700' : ''}`}
+                      className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${isOpen ? 'rotate-180 text-[#FA6800]' : ''}`}
                     />
                   </button>
                   {isOpen && (
-                    <div className="px-5 pb-5 text-xs text-slate-600 leading-relaxed border-t border-slate-100 pt-3 bg-[#FAF8F4]/50">
+                    <div className="px-5 pb-5 text-xs text-[#6B7280] leading-relaxed border-t border-slate-100 pt-3 bg-[#FFF0E5]/40">
                       {faq.a}
                     </div>
                   )}
@@ -146,13 +147,13 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
           )}
         </div>
 
-        <div className="text-center pt-4">
+        <div className="text-center pt-2">
           <button
             type="button"
             onClick={() => onNavigate('contact')}
-            className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+            className="min-h-[40px] px-5 py-2 rounded-full bg-[#FDECE0] hover:bg-[#FADBC5] text-xs font-bold text-[#D95800] cursor-pointer"
           >
-            Need further assistance? Contact our Client Desk
+            Need help? Contact Support
           </button>
         </div>
       </div>

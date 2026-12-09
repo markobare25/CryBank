@@ -10,8 +10,8 @@
     max-width: 100vw;
     touch-action: pan-x pan-y;
     -webkit-text-size-adjust: 100%;
-    background-color: #ffffff;
-    color: #0f2544;
+    background-color: #f3f2f8;
+    color: #1a1d26;
   }
   body {
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -25,7 +25,9 @@
   textarea {
     touch-action: manipulation;
   }
-  code, pre, .font-mono {
+  code,
+  pre,
+  .font-mono {
     font-family: 'JetBrains Mono', monospace;
     font-variant-numeric: tabular-nums;
   }
@@ -41,15 +43,41 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Signature magenta-to-red-to-orange gradient matching design reference */
+.aeth-gradient {
+  background: linear-gradient(175deg, #d81b60 0%, #e5462b 48%, #fa6800 100%);
+}
+
+.aeth-card {
+  background-color: #ffffff;
+  border-radius: 1.25rem;
+  box-shadow: 0 2px 14px rgba(26, 29, 38, 0.045);
+}
+
+.aeth-btn-primary {
+  background-color: #fa6800;
+  color: #ffffff;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+.aeth-btn-primary:hover:not(:disabled) {
+  background-color: #e05a00;
+}
+
+.aeth-btn-primary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
 @media print {
   header,
   footer,
   aside,
+  nav,
   .no-print {
     display: none !important;
   }
   body {
     background-color: #ffffff !important;
-    color: #0f2544 !important;
+    color: #1a1d26 !important;
   }
 }
