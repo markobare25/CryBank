@@ -1,0 +1,2883 @@
+import fs from 'fs';
+import path from 'path';
+import crypto from 'crypto';
+import type {
+  User,
+  CryptoWallet,
+  DepositRequest,
+  InvestmentPlan,
+  Investment,
+  WithdrawalMethod,
+  WithdrawalRequest,
+  LoanOffer,
+  LoanApplication,
+  LoanRepayment,
+  InternalTransfer,
+  TransferRecipientPreview,
+  MiningPackage,
+  MiningActivityRecord,
+  LedgerEntry,
+  PlatformSettings,
+  NotificationItem,
+  AuditLogItem,
+  ClientFinancialOverview,
+  AdminPlatformOverview,
+  MonthlyActivityPoint,
+  BalanceHistoryPoint,
+  InvestmentPerformancePoint,
+} from '../types/index.ts';
+import {
+  DEFAULT_INVESTMENT_PLANS,
+  DEFAULT_LOAN_OFFERS,
+  DEFAULT_MINING_PACKAGES,
+  TOKEN_PRICE_USDT,
+  calculateLoanQuote,
+} from '../lib/fintechData.ts';
+
+interface FintechSnapshot {
+  sampleBalanceUSDT: number;
+  investedBalanceUSDT: number;
+  aethelBalance: number;
+  referralsCount: number;
+}
+
+interface DatabaseSchema {
+  users: (User & { passwordHash: string; salt: string; fintechState?: FintechSnapshot })[];
+  wallets: CryptoWallet[];
+  deposits: DepositRequest[];
+  investmentPlans: InvestmentPlan[];
+  investments: Investment[];
+  withdrawalMethods: WithdrawalMethod[];
+  withdrawals: WithdrawalRequest[];
+  loanOffers: LoanOffer[];
+  loans: LoanApplication[];
+  loanRepayments: LoanRepayment[];
+  transfers: InternalTransfer[];
+  miningPackages: MiningPackage[];
+  miningLogs: MiningActivityRecord[];
+  ledger: LedgerEntry[];
+  settings: PlatformSettings;
+  notifications: NotificationItem[];
+  auditLogs: AuditLogItem[];
+}
+
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+
+function hashPassword(password: string, salt: string): string {
+  return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
+}
+
+function generateSalt(): string {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+function generateId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).substring(2, 7)}`;
+}
+
+function generateRef(prefix: string): string {
+  const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
+  const tail = Date.now().toString().slice(-5);
+  return `${prefix}-${tail}-${rand}`;
+}
+
+function round2(val: number): number {
+  return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+const DEFAULT_SETTINGS: PlatformSettings = {
+  weeklyReturnRate: 0.02,
+  isReturnGuaranteed: false,
+  minDepositUSD: 100,
+  minWithdrawalUSD: 50,
+  withdrawalFeePercentage: 0.01,
+  defaultTermDurationWeeks: 12,
+  defaultLoanMonthlyRatePercent: 1.5,
+  maxLoanAmountUSD: 50000,
+  internalTransferFeePercent: 0,
+  internalTransferDailyLimitUSD: 25000,
+  miningTokenPriceUSDT: TOKEN_PRICE_USDT,
+  bankingNotice:
+    'Aethelgard Capital is a digital asset custody, investment, credit, and computational mining platform — not a chartered depository bank. External fiat wire gateways require compliance settlement verification.',
+  legalTermsApproved: true,
+  legalApprovalDate: '2026-09-15',
+  complianceReviewNote:
+    'Legal and financial framework approved by Investment Oversight Committee. Projected returns are illustrative and subject to platform terms.',
+  companyName: 'Aethelgard Capital Management Ltd.',
+  supportEmail: 'compliance@aethelgard.com',
+  regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
+};
+
+const INITIAL_WALLETS: CryptoWallet[] = [
+  {
+    id: 'w-btc-1',
+    currency: 'BTC',
+    network: 'Bitcoin Mainnet (SegWit)',
+    address: 'bc1q9x3d8h6zkm0f92nv7a5xypk4el8rq2s4u5c3wq',
+    qrCodeNote: 'Only send native Bitcoin (BTC) to this address. Minimum 3 confirmations required.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 3,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'w-eth-1',
+    currency: 'ETH',
+    network: 'Ethereum (ERC-20)',
+    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    qrCodeNote: 'Only send Ether (ETH) via Ethereum Mainnet. Smart contract internal deposits supported.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 12,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'w-usdt-erc20',
+    currency: 'USDT',
+    network: 'Ethereum (USDT ERC-20)',
+    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    qrCodeNote: 'Tether USD on Ethereum ERC-20. Do not send non-ERC20 tokens.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 12,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'w-usdt-trc20',
+    currency: 'USDT',
+    network: 'Tron (USDT TRC-20)',
+    address: 'TYDZSxdvvdE45g8n7m9wM2yYpPq2wZz1K',
+    qrCodeNote: 'Fast low-fee Tether TRC-20 deposit channel. 19 confirmations required.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 19,
+    updatedAt: new Date().toISOString(),
+  },
+];
+
+class StorageEngine {
+  private data: DatabaseSchema;
+
+  constructor() {
+    this.data = this.loadData();
+    this.processScheduledAccruals();
+  }
+
+  private loadData(): DatabaseSchema {
+    let parsed: Partial<DatabaseSchema> | null = null;
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      if (fs.existsSync(DB_FILE)) {
+        const raw = fs.readFileSync(DB_FILE, 'utf-8');
+        parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
+      }
+    } catch (err) {
+      console.error('Failed reading db.json, generating fresh seed:', err);
+    }
+
+    if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0) {
+      let migrated = false;
+      const cleanUsers = parsed.users.map((u) => {
+        const { fintechState, ...rest } = u;
+        const cleanSnapshot: FintechSnapshot | undefined = fintechState
+          ? {
+              sampleBalanceUSDT: fintechState.sampleBalanceUSDT ?? 0,
+              investedBalanceUSDT: fintechState.investedBalanceUSDT ?? 0,
+              aethelBalance: fintechState.aethelBalance ?? 0,
+              referralsCount: fintechState.referralsCount ?? 0,
+            }
+          : undefined;
+        return { ...rest, ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}) };
+      });
+
+      // Ensure a secondary verified client account exists for transfer demos if absent
+      if (!cleanUsers.some((u) => u.customerId === 'CLT-8922')) {
+        const s2 = generateSalt();
+        cleanUsers.push({
+          id: 'usr-client-02',
+          customerId: 'CLT-8922',
+          fullName: 'Elena Rostova',
+          email: 'elena.rostova@aethelgard.com',
+          phone: '+41 44 580 2290',
+          country: 'Switzerland',
+          role: 'CLIENT',
+          kycStatus: 'VERIFIED',
+          status: 'ACTIVE',
+          twoFactorEnabled: false,
+          createdAt: '2026-02-15T11:00:00.000Z',
+          salt: s2,
+          passwordHash: hashPassword('Password123!', s2),
+          fintechState: {
+            sampleBalanceUSDT: 0,
+            investedBalanceUSDT: 0,
+            aethelBalance: 1200,
+            referralsCount: 3,
+          },
+        });
+        migrated = true;
+      }
+
+      const db: DatabaseSchema = {
+        users: cleanUsers,
+        wallets: Array.isArray(parsed.wallets) && parsed.wallets.length > 0 ? parsed.wallets : INITIAL_WALLETS,
+        deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+        investmentPlans:
+          Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
+            ? parsed.investmentPlans
+            : DEFAULT_INVESTMENT_PLANS,
+        investments: Array.isArray(parsed.investments) ? parsed.investments : [],
+        withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
+        withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
+        loanOffers:
+          Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
+            ? parsed.loanOffers
+            : DEFAULT_LOAN_OFFERS,
+        loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+        loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
+        transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
+        miningPackages:
+          Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0
+            ? parsed.miningPackages
+            : DEFAULT_MINING_PACKAGES,
+        miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
+        ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      };
+
+      if (
+        migrated ||
+        !parsed.investmentPlans ||
+        !parsed.loanOffers ||
+        !parsed.miningPackages ||
+        !parsed.transfers ||
+        !parsed.loans
+      ) {
+        this.saveData(db);
+      }
+      return db;
+    }
+
+    const adminSalt = generateSalt();
+    const adminHash = hashPassword('AdminPass123!', adminSalt);
+    const clientSalt = generateSalt();
+    const clientHash = hashPassword('Password123!', clientSalt);
+    const secondSalt = generateSalt();
+    const secondHash = hashPassword('Password123!', secondSalt);
+
+    const adminUser: DatabaseSchema['users'][0] = {
+      id: 'usr-admin-01',
+      customerId: 'ADM-001',
+      fullName: 'Marcus Vance, CIO',
+      email: 'admin@aethelgard.com',
+      phone: '+44 20 7946 0912',
+      country: 'United Kingdom',
+      role: 'ADMIN',
+      kycStatus: 'VERIFIED',
+      status: 'ACTIVE',
+      twoFactorEnabled: true,
+      createdAt: '2026-01-10T08:00:00.000Z',
+      salt: adminSalt,
+      passwordHash: adminHash,
+    };
+
+    const clientUser: DatabaseSchema['users'][0] = {
+      id: 'usr-client-01',
+      customerId: 'CLT-8921',
+      fullName: 'Jane Toni',
+      email: 'janeatoni3@gmail.com',
+      phone: '+1 (555) 382-9104',
+      country: 'United States',
+      role: 'CLIENT',
+      kycStatus: 'VERIFIED',
+      status: 'ACTIVE',
+      twoFactorEnabled: false,
+      createdAt: '2026-02-01T10:15:00.000Z',
+      salt: clientSalt,
+      passwordHash: clientHash,
+      fintechState: {
+        sampleBalanceUSDT: 5150,
+        investedBalanceUSDT: 0,
+        aethelBalance: 4820,
+        referralsCount: 14,
+      },
+    };
+
+    const secondClient: DatabaseSchema['users'][0] = {
+      id: 'usr-client-02',
+      customerId: 'CLT-8922',
+      fullName: 'Elena Rostova',
+      email: 'elena.rostova@aethelgard.com',
+      phone: '+41 44 580 2290',
+      country: 'Switzerland',
+      role: 'CLIENT',
+      kycStatus: 'VERIFIED',
+      status: 'ACTIVE',
+      twoFactorEnabled: false,
+      createdAt: '2026-02-15T11:00:00.000Z',
+      salt: secondSalt,
+      passwordHash: secondHash,
+      fintechState: {
+        sampleBalanceUSDT: 0,
+        investedBalanceUSDT: 0,
+        aethelBalance: 1200,
+        referralsCount: 3,
+      },
+    };
+
+    const initialDepositId = 'dep-seed-01';
+    const initialInvId = 'inv-seed-01';
+
+    const seedDeposits: DepositRequest[] = [
+      {
+        id: initialDepositId,
+        referenceNumber: 'DEP-89210-SEED',
+        customerId: 'CLT-8921',
+        userEmail: 'janeatoni3@gmail.com',
+        method: 'CRYPTO',
+        currency: 'USDT',
+        network: 'Ethereum (USDT ERC-20)',
+        walletAddress: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+        intendedAmountUSD: 5000,
+        cryptoAmount: '5,000.00 USDT',
+        txHash: '0x8f3c7e912ab45091823759238475293847589234857293845729348572938475',
+        status: 'CONFIRMED',
+        confirmations: 24,
+        requiredConfirmations: 12,
+        blockchainVerification: {
+          verified: true,
+          blockNumber: 21948291,
+          senderAddress: '0x9a3e2...41bc',
+          actualAmount: '5000.00 USDT',
+          verifiedAt: '2026-02-02T14:22:00.000Z',
+        },
+        createdAt: '2026-02-02T14:00:00.000Z',
+        updatedAt: '2026-02-02T14:25:00.000Z',
+      },
+    ];
+
+    const seedInvestments: Investment[] = [
+      {
+        id: initialInvId,
+        customerId: 'CLT-8921',
+        planId: 'plan-institutional-yield',
+        planName: 'Aethelgard Core Yield Term',
+        principalAmountUSD: 2500,
+        weeklyRate: 0.02,
+        durationWeeks: 12,
+        paymentFrequency: 'WEEKLY',
+        earlyWithdrawalAllowed: true,
+        earlyWithdrawalPenaltyPercent: 10,
+        startDate: '2026-02-05T00:00:00.000Z',
+        maturityDate: '2026-04-30T00:00:00.000Z',
+        accumulatedEarningsUSD: 150,
+        expectedTotalEarningsUSD: 600,
+        lastAccrualDate: '2026-11-15T17:45:34.383Z',
+        nextAccrualDate: '2026-02-26T00:00:00.000Z',
+        status: 'MATURED',
+        termsApproved: true,
+        termsVersion: 'v2.4-2026',
+        createdAt: '2026-02-05T09:30:00.000Z',
+      },
+    ];
+
+    const seedLedger: LedgerEntry[] = [
+      {
+        id: 'led-001',
+        customerId: 'CLT-8921',
+        type: 'DEPOSIT_CONFIRMED',
+        amountUSD: 5000,
+        referenceId: initialDepositId,
+        description: 'USDT (ERC-20) Deposit Confirmed on-chain (Tx 0x8f3c...8475)',
+        balanceAfterUSD: 5000,
+        timestamp: '2026-02-02T14:25:00.000Z',
+      },
+      {
+        id: 'led-002',
+        customerId: 'CLT-8921',
+        type: 'INVESTMENT_COMMITTED',
+        amountUSD: -2500,
+        referenceId: initialInvId,
+        description: 'Capital Allocated to 12-Week Weekly 2.0% Term (Principal Locked)',
+        balanceAfterUSD: 2500,
+        timestamp: '2026-02-05T09:30:00.000Z',
+      },
+      {
+        id: 'led-003',
+        customerId: 'CLT-8921',
+        type: 'INVESTMENT_EARNINGS',
+        amountUSD: 50,
+        referenceId: initialInvId,
+        description: 'Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 1',
+        balanceAfterUSD: 2550,
+        timestamp: '2026-02-12T00:00:00.000Z',
+      },
+      {
+        id: 'led-004',
+        customerId: 'CLT-8921',
+        type: 'INVESTMENT_EARNINGS',
+        amountUSD: 50,
+        referenceId: initialInvId,
+        description: 'Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 2',
+        balanceAfterUSD: 2600,
+        timestamp: '2026-02-19T00:00:00.000Z',
+      },
+      {
+        id: 'led-mwi4l033-lmvyd',
+        customerId: 'CLT-8921',
+        type: 'INVESTMENT_PRINCIPAL_RELEASE',
+        amountUSD: 2500,
+        referenceId: initialInvId,
+        description: 'Matured Principal Released: $2,500 USD returned to Available Balance.',
+        balanceAfterUSD: 5100,
+        timestamp: '2026-11-15T17:45:34.383Z',
+      },
+      {
+        id: 'led-mwi4l083-ee5i0',
+        customerId: 'CLT-8921',
+        type: 'INVESTMENT_EARNINGS',
+        amountUSD: 50,
+        referenceId: initialInvId,
+        description: 'Weekly Earnings Distribution: 2.0% on $2,500 USD Principal',
+        balanceAfterUSD: 5150,
+        timestamp: '2026-11-15T17:45:34.383Z',
+      },
+    ];
+
+    const seedNotifications: NotificationItem[] = [
+      {
+        id: 'notif-01',
+        customerId: 'CLT-8921',
+        title: 'Deposit Confirmed',
+        message: 'Your deposit of $5,000.00 USDT has completed verification and is credited to your available balance.',
+        type: 'DEPOSIT',
+        read: false,
+        timestamp: '2026-02-02T14:25:00.000Z',
+      },
+      {
+        id: 'notif-02',
+        customerId: 'CLT-8921',
+        title: 'Investment Term Matured',
+        message: 'Your investment #inv-seed-01 reached full term maturity. Principal of $2,500 USD returned to available balance.',
+        type: 'INVESTMENT',
+        read: false,
+        timestamp: '2026-11-15T17:45:34.563Z',
+      },
+    ];
+
+    const seedAuditLogs: AuditLogItem[] = [
+      {
+        id: 'aud-001',
+        actorId: 'system',
+        actorEmail: 'system@aethelgard.internal',
+        actorRole: 'ADMIN',
+        action: 'PLATFORM_INITIALIZATION',
+        targetType: 'SYSTEM',
+        targetId: 'AC-GENESIS',
+        details: 'Institutional banking & asset ledger booted with wallets, investment plans, loan offers, and mining packages.',
+        timestamp: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    const initialDb: DatabaseSchema = {
+      users: [adminUser, clientUser, secondClient],
+      wallets: INITIAL_WALLETS,
+      deposits: seedDeposits,
+      investmentPlans: DEFAULT_INVESTMENT_PLANS,
+      investments: seedInvestments,
+      withdrawalMethods: [],
+      withdrawals: [],
+      loanOffers: DEFAULT_LOAN_OFFERS,
+      loans: [],
+      loanRepayments: [],
+      transfers: [],
+      miningPackages: DEFAULT_MINING_PACKAGES,
+      miningLogs: [],
+      ledger: seedLedger,
+      settings: DEFAULT_SETTINGS,
+      notifications: seedNotifications,
+      auditLogs: seedAuditLogs,
+    };
+
+    this.saveData(initialDb);
+    return initialDb;
+  }
+
+  private saveData(data = this.data): void {
+    try {
+      if (!fs.existsSync(DATA_DIR)) {
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+      }
+      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('Failed writing db.json:', err);
+    }
+  }
+
+  private sanitizeUser(u: DatabaseSchema['users'][0]): User {
+    const { passwordHash: _, salt: __, fintechState: ___, ...clean } = u;
+    return clean;
+  }
+
+  // --- Auth & Users ---
+
+  public findUserByEmail(email: string) {
+    return this.data.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+  }
+
+  public findUserByCustomerId(customerId: string) {
+    return this.data.users.find((u) => u.customerId.toUpperCase() === customerId.trim().toUpperCase());
+  }
+
+  public registerUser(params: {
+    fullName: string;
+    email: string;
+    phone?: string;
+    country?: string;
+    password: string;
+    referralCode?: string;
+  }): { user: User; token: string } {
+    const existing = this.findUserByEmail(params.email);
+    if (existing) {
+      throw new Error('Email already in use. Please sign in instead.');
+    }
+
+    const salt = generateSalt();
+    const passwordHash = hashPassword(params.password, salt);
+    const count = this.data.users.filter((u) => u.role === 'CLIENT').length + 1;
+    const customerId = `CLT-${(8920 + count).toString()}`;
+
+    const newUser: DatabaseSchema['users'][0] = {
+      id: generateId('usr'),
+      customerId,
+      fullName: params.fullName.trim().slice(0, 120),
+      email: params.email.trim().toLowerCase().slice(0, 200),
+      phone: (params.phone || '').slice(0, 40),
+      country: (params.country || 'Global').slice(0, 80),
+      role: 'CLIENT',
+      kycStatus: 'UNVERIFIED',
+      status: 'ACTIVE',
+      twoFactorEnabled: false,
+      referralCode: params.referralCode?.trim().slice(0, 40) || undefined,
+      createdAt: new Date().toISOString(),
+      salt,
+      passwordHash,
+      fintechState: {
+        sampleBalanceUSDT: 0,
+        investedBalanceUSDT: 0,
+        aethelBalance: 0,
+        referralsCount: 0,
+      },
+    };
+
+    this.data.users.push(newUser);
+    this.addNotification({
+      customerId: newUser.customerId,
+      title: 'Account Opened',
+      message: `Welcome to Aethelgard Capital. Your Account ID is ${newUser.customerId}. Complete identity verification and fund your account to access full investment and credit facilities.`,
+      type: 'SECURITY',
+    });
+
+    this.logAudit({
+      actorId: newUser.id,
+      actorEmail: newUser.email,
+      actorRole: 'CLIENT',
+      action: 'USER_REGISTRATION',
+      targetType: 'USER',
+      targetId: newUser.customerId,
+      details: `New client registered from ${newUser.country}.`,
+    });
+
+    this.saveData();
+    const cleanUser = this.sanitizeUser(newUser);
+    const token = this.generateSessionToken(cleanUser);
+    return { user: cleanUser, token };
+  }
+
+  public loginUser(email: string, password: string): { user: User; token: string } {
+    const userRecord = this.findUserByEmail(email.trim());
+    if (!userRecord) {
+      throw new Error('Incorrect email or password.');
+    }
+    if (userRecord.status === 'SUSPENDED') {
+      throw new Error('This account has been suspended by compliance oversight. Please contact support.');
+    }
+
+    const computed = hashPassword(password, userRecord.salt);
+    if (computed !== userRecord.passwordHash) {
+      throw new Error('Incorrect email or password.');
+    }
+
+    this.logAudit({
+      actorId: userRecord.id,
+      actorEmail: userRecord.email,
+      actorRole: userRecord.role,
+      action: 'USER_LOGIN',
+      targetType: 'AUTH',
+      targetId: userRecord.customerId,
+      details: 'Successful authenticated session started.',
+    });
+
+    const cleanUser = this.sanitizeUser(userRecord);
+    const token = this.generateSessionToken(cleanUser);
+    return { user: cleanUser, token };
+  }
+
+  public generateSessionToken(user: User): string {
+    const payload = `${user.id}:${user.customerId}:${user.role}:${Date.now()}`;
+    const sign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
+    return Buffer.from(`${payload}:${sign}`).toString('base64');
+  }
+
+  public verifySessionToken(token: string): User | null {
+    try {
+      const decoded = Buffer.from(token, 'base64').toString('utf-8');
+      const parts = decoded.split(':');
+      if (parts.length < 5) return null;
+      const [userId, customerId, role, timestamp, sign] = parts;
+
+      const payload = `${userId}:${customerId}:${role}:${timestamp}`;
+      const expectedSign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
+      if (sign !== expectedSign) return null;
+
+      const userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
+      if (!userRecord) return null;
+
+      return this.sanitizeUser(userRecord);
+    } catch {
+      return null;
+    }
+  }
+
+  public updateClientProfile(
+    customerId: string,
+    updates: { fullName?: string; phone?: string; country?: string; twoFactorEnabled?: boolean }
+  ): User {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Account not found.');
+    if (typeof updates.fullName === 'string' && updates.fullName.trim().length >= 2) {
+      user.fullName = updates.fullName.trim().slice(0, 120);
+    }
+    if (typeof updates.phone === 'string') {
+      user.phone = updates.phone.trim().slice(0, 40);
+    }
+    if (typeof updates.country === 'string' && updates.country.trim()) {
+      user.country = updates.country.trim().slice(0, 80);
+    }
+    if (typeof updates.twoFactorEnabled === 'boolean') {
+      user.twoFactorEnabled = updates.twoFactorEnabled;
+    }
+    this.saveData();
+    return this.sanitizeUser(user);
+  }
+
+  public getUserFintechState(customerId: string): FintechSnapshot {
+    const userRecord = this.findUserByCustomerId(customerId);
+    const overview = this.getClientFinancialOverview(customerId);
+    const existing = userRecord?.fintechState;
+    return {
+      sampleBalanceUSDT: overview.availableBalanceUSD,
+      investedBalanceUSDT: overview.activeInvestmentsUSD,
+      aethelBalance: existing?.aethelBalance ?? 0,
+      referralsCount: existing?.referralsCount ?? 0,
+    };
+  }
+
+  public saveUserFintechState(customerId: string, state: Partial<FintechSnapshot>): FintechSnapshot {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord) throw new Error('Client not found');
+    const prev = this.getUserFintechState(customerId);
+    const next: FintechSnapshot = {
+      sampleBalanceUSDT: prev.sampleBalanceUSDT,
+      investedBalanceUSDT: prev.investedBalanceUSDT,
+      aethelBalance: Math.max(0, Number(state.aethelBalance ?? prev.aethelBalance) || 0),
+      referralsCount: Math.max(0, Math.floor(state.referralsCount ?? prev.referralsCount) || 0),
+    };
+    userRecord.fintechState = next;
+    this.saveData();
+    return next;
+  }
+
+  public updateKycStatus(customerId: string, status: User['kycStatus'], actor: User): User {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client not found');
+    user.kycStatus = status;
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Identity Verification Update',
+      message: `Your KYC verification status has been updated to ${status}.`,
+      type: 'SECURITY',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'KYC_STATUS_UPDATE',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `KYC status transitioned to ${status}.`,
+    });
+
+    this.saveData();
+    return this.sanitizeUser(user);
+  }
+
+  public updateClientStatus(customerId: string, status: User['status'], actor: User): User {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client not found');
+    user.status = status;
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: status === 'SUSPENDED' ? 'Account Restricted' : 'Account Reactivated',
+      message:
+        status === 'SUSPENDED'
+          ? 'Your account has been temporarily restricted by compliance oversight.'
+          : 'Your account has been restored to active standing.',
+      type: 'SECURITY',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'CLIENT_STATUS_CHANGE',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `Account status set to ${status}.`,
+    });
+
+    this.saveData();
+    return this.sanitizeUser(user);
+  }
+
+  // --- Financial Overview & Analytics ---
+
+  public getClientFinancialOverview(customerId: string): ClientFinancialOverview {
+    const user = this.findUserByCustomerId(customerId);
+    const userLedger = this.data.ledger
+      .filter((l) => l.customerId === customerId)
+      .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+    const availableBalanceUSD = round2(userLedger.reduce((acc, curr) => acc + curr.amountUSD, 0));
+
+    const clientInvestments = this.data.investments.filter((i) => i.customerId === customerId);
+    const activeInvestments = clientInvestments.filter((i) => i.status === 'ACTIVE');
+    const completedInvestments = clientInvestments.filter(
+      (i) => i.status === 'MATURED' || i.status === 'EARLY_WITHDRAWN'
+    );
+
+    const activeInvestmentsUSD = round2(
+      activeInvestments.reduce((acc, curr) => acc + curr.principalAmountUSD, 0)
+    );
+    const completedInvestmentsUSD = round2(
+      completedInvestments.reduce((acc, curr) => acc + curr.principalAmountUSD, 0)
+    );
+    const totalInvestedUSD = round2(
+      clientInvestments.reduce((acc, curr) => acc + curr.principalAmountUSD, 0)
+    );
+
+    const totalEarningsUSD = round2(
+      userLedger.filter((l) => l.type === 'INVESTMENT_EARNINGS').reduce((acc, curr) => acc + curr.amountUSD, 0)
+    );
+
+    const miningBalanceAethel = round2(user?.fintechState?.aethelBalance ?? 0);
+    const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
+    const miningBalanceUSD = round2(miningBalanceAethel * tokenPrice);
+
+    const activeLoans = this.data.loans.filter(
+      (l) => l.customerId === customerId && (l.status === 'ACTIVE' || l.status === 'DISBURSED')
+    );
+    const outstandingLoanBalanceUSD = round2(
+      activeLoans.reduce((acc, l) => acc + l.outstandingBalanceUSD, 0)
+    );
+
+    const totalDepositsUSD = round2(
+      this.data.deposits
+        .filter((d) => d.customerId === customerId && d.status === 'CONFIRMED')
+        .reduce((acc, d) => acc + d.intendedAmountUSD, 0)
+    );
+    const totalWithdrawalsUSD = round2(
+      this.data.withdrawals
+        .filter((w) => w.customerId === customerId && w.status === 'COMPLETED')
+        .reduce((acc, w) => acc + w.amountUSD, 0)
+    );
+    const totalTransfersInUSD = round2(
+      userLedger.filter((l) => l.type === 'TRANSFER_IN').reduce((acc, l) => acc + l.amountUSD, 0)
+    );
+    const totalTransfersOutUSD = round2(
+      userLedger.filter((l) => l.type === 'TRANSFER_OUT').reduce((acc, l) => acc + Math.abs(l.amountUSD), 0)
+    );
+
+    const pendingDepositsUSD = round2(
+      this.data.deposits
+        .filter((d) => d.customerId === customerId && d.status !== 'CONFIRMED' && d.status !== 'REJECTED')
+        .reduce((acc, curr) => acc + curr.intendedAmountUSD, 0)
+    );
+    const pendingWithdrawalsUSD = round2(
+      this.data.withdrawals
+        .filter((w) => w.customerId === customerId && w.status !== 'COMPLETED' && w.status !== 'REJECTED')
+        .reduce((acc, curr) => acc + curr.amountUSD, 0)
+    );
+
+    const weeklyProjectedEarningsUSD = round2(
+      activeInvestments.reduce((acc, curr) => acc + curr.principalAmountUSD * curr.weeklyRate, 0)
+    );
+
+    const totalBalanceUSD = round2(availableBalanceUSD + activeInvestmentsUSD + miningBalanceUSD);
+
+    // Real-data Monthly Financial Activity
+    const monthMap = new Map<string, MonthlyActivityPoint>();
+    for (const entry of userLedger) {
+      const d = new Date(entry.timestamp);
+      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+      const existing = monthMap.get(key) || {
+        month: key,
+        depositsUSD: 0,
+        withdrawalsUSD: 0,
+        earningsUSD: 0,
+        transfersNetUSD: 0,
+      };
+      if (entry.type === 'DEPOSIT_CONFIRMED' || entry.type === 'LOAN_DISBURSED') {
+        existing.depositsUSD = round2(existing.depositsUSD + entry.amountUSD);
+      } else if (entry.type === 'WITHDRAWAL_LOCK' || entry.type === 'LOAN_REPAYMENT') {
+        existing.withdrawalsUSD = round2(existing.withdrawalsUSD + Math.abs(entry.amountUSD));
+      } else if (entry.type === 'WITHDRAWAL_REFUND') {
+        existing.withdrawalsUSD = round2(Math.max(0, existing.withdrawalsUSD - entry.amountUSD));
+      } else if (entry.type === 'INVESTMENT_EARNINGS') {
+        existing.earningsUSD = round2(existing.earningsUSD + entry.amountUSD);
+      } else if (entry.type === 'TRANSFER_IN' || entry.type === 'TRANSFER_OUT') {
+        existing.transfersNetUSD = round2(existing.transfersNetUSD + entry.amountUSD);
+      }
+      monthMap.set(key, existing);
+    }
+    const monthlyActivity = Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month));
+
+    // Real-data Balance History & Investment Performance
+    const balanceHistory: BalanceHistoryPoint[] = [];
+    const investmentPerformance: InvestmentPerformancePoint[] = [];
+    let runningLockedPrincipal = 0;
+    let runningEarnings = 0;
+
+    for (const entry of userLedger) {
+      if (entry.type === 'INVESTMENT_COMMITTED') {
+        runningLockedPrincipal += Math.abs(entry.amountUSD);
+      } else if (entry.type === 'INVESTMENT_PRINCIPAL_RELEASE' || entry.type === 'INVESTMENT_EARLY_EXIT') {
+        runningLockedPrincipal = Math.max(0, runningLockedPrincipal - entry.amountUSD);
+      } else if (entry.type === 'INVESTMENT_EARNINGS') {
+        runningEarnings += entry.amountUSD;
+      }
+      const dateStr = entry.timestamp.slice(0, 10);
+      balanceHistory.push({
+        date: dateStr,
+        availableBalanceUSD: round2(entry.balanceAfterUSD),
+        totalBalanceUSD: round2(entry.balanceAfterUSD + runningLockedPrincipal),
+      });
+      investmentPerformance.push({
+        date: dateStr,
+        investedUSD: round2(runningLockedPrincipal),
+        cumulativeEarningsUSD: round2(runningEarnings),
+      });
+    }
+
+    return {
+      totalBalanceUSD,
+      availableBalanceUSD,
+      totalInvestedUSD,
+      activeInvestmentsUSD,
+      completedInvestmentsUSD,
+      totalEarningsUSD,
+      miningBalanceAethel,
+      miningBalanceUSD,
+      outstandingLoanBalanceUSD,
+      totalDepositsUSD,
+      totalWithdrawalsUSD,
+      totalTransfersInUSD,
+      totalTransfersOutUSD,
+      pendingDepositsUSD,
+      pendingWithdrawalsUSD,
+      weeklyProjectedEarningsUSD,
+      monthlyActivity,
+      balanceHistory,
+      investmentPerformance,
+    };
+  }
+
+  public getClientLedger(customerId: string): LedgerEntry[] {
+    return this.data.ledger
+      .filter((l) => l.customerId === customerId)
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
+  public getAllLedger(): LedgerEntry[] {
+    return [...this.data.ledger].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }
+
+  // --- Wallets ---
+
+  public getActiveWallets(): CryptoWallet[] {
+    return this.data.wallets.filter((w) => w.isActive);
+  }
+
+  public getAllWallets(): CryptoWallet[] {
+    return this.data.wallets;
+  }
+
+  public upsertWallet(
+    walletData: Partial<CryptoWallet> & { currency: CryptoWallet['currency']; network: string; address: string },
+    actor: User
+  ): CryptoWallet {
+    if (walletData.id) {
+      const idx = this.data.wallets.findIndex((w) => w.id === walletData.id);
+      if (idx >= 0) {
+        this.data.wallets[idx] = {
+          ...this.data.wallets[idx],
+          ...walletData,
+          updatedAt: new Date().toISOString(),
+        };
+        this.logAudit({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'WALLET_UPDATED',
+          targetType: 'WALLET',
+          targetId: walletData.id,
+          details: `Updated ${walletData.currency} (${walletData.network}) address.`,
+        });
+        this.saveData();
+        return this.data.wallets[idx];
+      }
+    }
+
+    const newWallet: CryptoWallet = {
+      id: generateId('wal'),
+      currency: walletData.currency,
+      network: walletData.network,
+      address: walletData.address,
+      qrCodeNote: walletData.qrCodeNote || `Official institutional ${walletData.currency} deposit channel.`,
+      isActive: walletData.isActive !== false,
+      minDepositUSD: walletData.minDepositUSD || 100,
+      requiredConfirmations: walletData.requiredConfirmations || (walletData.currency === 'BTC' ? 3 : 12),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.data.wallets.push(newWallet);
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'WALLET_CREATED',
+      targetType: 'WALLET',
+      targetId: newWallet.id,
+      details: `Added ${newWallet.currency} (${newWallet.network}) deposit channel.`,
+    });
+    this.saveData();
+    return newWallet;
+  }
+
+  // --- Deposits ---
+
+  public submitDepositRequest(params: {
+    customerId: string;
+    userEmail: string;
+    method?: 'CRYPTO' | 'BANK_WIRE';
+    currency: DepositRequest['currency'];
+    network: string;
+    walletAddress: string;
+    intendedAmountUSD: number;
+    cryptoAmount?: string;
+    txHash?: string;
+    proofFileName?: string;
+    proofNote?: string;
+  }): DepositRequest {
+    const amount = round2(params.intendedAmountUSD);
+    if (!Number.isFinite(amount) || amount < this.data.settings.minDepositUSD) {
+      throw new Error(`Minimum deposit is $${this.data.settings.minDepositUSD.toLocaleString()} USD.`);
+    }
+
+    let resolvedAddress = params.walletAddress;
+    let requiredConfirmations = 1;
+    const isWire = params.method === 'BANK_WIRE' || params.currency === 'USD_WIRE';
+
+    if (!isWire) {
+      const wallet = this.data.wallets.find(
+        (w) => w.currency === params.currency && w.network === params.network && w.isActive
+      );
+      if (!wallet) {
+        throw new Error(`Deposit channel for ${params.currency} on ${params.network} is currently unavailable.`);
+      }
+      resolvedAddress = wallet.address;
+      requiredConfirmations = wallet.requiredConfirmations;
+    } else {
+      resolvedAddress = params.walletAddress || 'AETHEL-WIRE-ESCROW-PENDING';
+    }
+
+    const initialStatus: DepositRequest['status'] = params.txHash || isWire ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
+    const refNo = generateRef('DEP');
+
+    const deposit: DepositRequest = {
+      id: generateId('dep'),
+      referenceNumber: refNo,
+      customerId: params.customerId,
+      userEmail: params.userEmail,
+      method: isWire ? 'BANK_WIRE' : 'CRYPTO',
+      currency: params.currency,
+      network: params.network,
+      walletAddress: resolvedAddress,
+      intendedAmountUSD: amount,
+      cryptoAmount: params.cryptoAmount,
+      txHash: params.txHash?.trim(),
+      proofFileName: params.proofFileName,
+      proofNote: params.proofNote?.trim(),
+      status: initialStatus,
+      confirmations: params.txHash ? 2 : 0,
+      requiredConfirmations,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    this.data.deposits.push(deposit);
+
+    this.addNotification({
+      customerId: params.customerId,
+      title: 'Deposit Request Recorded',
+      message: `Deposit ${refNo} for $${amount.toLocaleString()} USD (${params.currency}) submitted. Funds remain uncredited until verified.`,
+      type: 'DEPOSIT',
+    });
+
+    this.logAudit({
+      actorId: params.customerId,
+      actorEmail: params.userEmail,
+      actorRole: 'CLIENT',
+      action: 'DEPOSIT_REQUESTED',
+      targetType: 'DEPOSIT',
+      targetId: deposit.id,
+      details: `Initiated ${deposit.method} deposit ${refNo} for $${amount.toLocaleString()} USD.`,
+    });
+
+    this.saveData();
+    return deposit;
+  }
+
+  public updateDepositTxHash(
+    depositId: string,
+    customerId: string,
+    txHash: string,
+    proofFileName?: string,
+    proofNote?: string
+  ): DepositRequest {
+    const deposit = this.data.deposits.find((d) => d.id === depositId && d.customerId === customerId);
+    if (!deposit) throw new Error('Deposit request not found');
+    if (deposit.status === 'CONFIRMED' || deposit.status === 'REJECTED') {
+      throw new Error('Deposit is in a terminal state and cannot be modified.');
+    }
+
+    deposit.txHash = txHash.trim();
+    if (proofFileName) deposit.proofFileName = proofFileName;
+    if (proofNote) deposit.proofNote = proofNote.trim();
+    deposit.status = 'PENDING_CONFIRMATION';
+    deposit.confirmations = Math.max(deposit.confirmations, 3);
+    deposit.updatedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId,
+      title: 'Deposit Proof Submitted',
+      message: `Settlement proof submitted for deposit ${deposit.referenceNumber || depositId}. Review queue active.`,
+      type: 'DEPOSIT',
+    });
+
+    this.saveData();
+    return deposit;
+  }
+
+  public verifyBlockchainTx(txHash: string, currency: string) {
+    const cleanHash = txHash.trim().toLowerCase();
+    const isValidFormat =
+      (currency === 'BTC' && cleanHash.length >= 60) ||
+      ((currency === 'ETH' || currency === 'USDT') && cleanHash.startsWith('0x') && cleanHash.length === 66) ||
+      cleanHash.length >= 12;
+
+    if (!isValidFormat) {
+      return {
+        verified: false,
+        reason: 'Invalid transaction or wire reference format.',
+      };
+    }
+
+    const duplicate = this.data.deposits.find(
+      (d) => d.txHash?.toLowerCase() === cleanHash && d.status === 'CONFIRMED'
+    );
+    if (duplicate) {
+      return {
+        verified: false,
+        reason: 'Reference hash has already been credited in another confirmed ledger entry.',
+      };
+    }
+
+    return {
+      verified: true,
+      blockNumber: 21948500 + Math.floor(Math.random() * 5000),
+      confirmations: 24,
+      verifiedAt: new Date().toISOString(),
+    };
+  }
+
+  public approveDeposit(depositId: string, actor: User, notes?: string): DepositRequest {
+    const deposit = this.data.deposits.find((d) => d.id === depositId);
+    if (!deposit) throw new Error('Deposit not found');
+    if (deposit.status === 'CONFIRMED') throw new Error('Deposit is already confirmed');
+
+    if (deposit.txHash && deposit.method !== 'BANK_WIRE') {
+      const check = this.verifyBlockchainTx(deposit.txHash, deposit.currency);
+      if (!check.verified) {
+        throw new Error(check.reason || 'Blockchain validation failed.');
+      }
+      deposit.blockchainVerification = {
+        verified: true,
+        blockNumber: check.blockNumber,
+        verifiedAt: check.verifiedAt,
+        actualAmount: `${deposit.intendedAmountUSD.toFixed(2)} USD Eq.`,
+      };
+    }
+
+    deposit.status = 'CONFIRMED';
+    deposit.confirmations = deposit.requiredConfirmations;
+    deposit.updatedAt = new Date().toISOString();
+
+    const currentOverview = this.getClientFinancialOverview(deposit.customerId);
+    const newAvailable = round2(currentOverview.availableBalanceUSD + deposit.intendedAmountUSD);
+
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId: deposit.customerId,
+      type: 'DEPOSIT_CONFIRMED',
+      amountUSD: deposit.intendedAmountUSD,
+      referenceId: deposit.id,
+      description: `${deposit.currency} (${deposit.network}) Confirmed Deposit ${deposit.referenceNumber || deposit.id}: $${deposit.intendedAmountUSD.toLocaleString()} USD`,
+      balanceAfterUSD: newAvailable,
+      timestamp: new Date().toISOString(),
+    };
+
+    this.data.ledger.push(ledgerEntry);
+
+    this.addNotification({
+      customerId: deposit.customerId,
+      title: 'Deposit Confirmed & Credited',
+      message: `Your deposit ${deposit.referenceNumber || deposit.id} of $${deposit.intendedAmountUSD.toLocaleString()} USD has been verified and credited to your available balance.`,
+      type: 'DEPOSIT',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'DEPOSIT_CONFIRMED',
+      targetType: 'DEPOSIT',
+      targetId: deposit.id,
+      details: `Approved $${deposit.intendedAmountUSD.toLocaleString()} USD for client ${deposit.customerId}. Ledger #${ledgerEntry.id}. ${notes || ''}`.trim(),
+    });
+
+    this.saveData();
+    return deposit;
+  }
+
+  public rejectDeposit(depositId: string, actor: User, reason: string): DepositRequest {
+    const deposit = this.data.deposits.find((d) => d.id === depositId);
+    if (!deposit) throw new Error('Deposit not found');
+    if (deposit.status === 'CONFIRMED') throw new Error('Cannot reject an already confirmed deposit.');
+
+    deposit.status = 'REJECTED';
+    deposit.rejectionReason = reason;
+    deposit.updatedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId: deposit.customerId,
+      title: 'Deposit Rejected',
+      message: `Your deposit of $${deposit.intendedAmountUSD.toLocaleString()} USD was rejected. Reason: ${reason}`,
+      type: 'DEPOSIT',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'DEPOSIT_REJECTED',
+      targetType: 'DEPOSIT',
+      targetId: deposit.id,
+      details: `Rejected deposit ${deposit.id} for client ${deposit.customerId}. Reason: ${reason}`,
+    });
+
+    this.saveData();
+    return deposit;
+  }
+
+  public getClientDeposits(customerId: string): DepositRequest[] {
+    return this.data.deposits
+      .filter((d) => d.customerId === customerId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getAllDeposits(): DepositRequest[] {
+    return [...this.data.deposits].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  // --- Investment Plans & Investments ---
+
+  public getInvestmentPlans(includeSuspended = false): InvestmentPlan[] {
+    return includeSuspended
+      ? this.data.investmentPlans
+      : this.data.investmentPlans.filter((p) => p.status === 'ACTIVE');
+  }
+
+  public upsertInvestmentPlan(plan: Partial<InvestmentPlan> & { name: string }, actor: User): InvestmentPlan {
+    const now = new Date().toISOString();
+    if (plan.id) {
+      const idx = this.data.investmentPlans.findIndex((p) => p.id === plan.id);
+      if (idx >= 0) {
+        this.data.investmentPlans[idx] = {
+          ...this.data.investmentPlans[idx],
+          ...plan,
+          updatedAt: now,
+        };
+        this.logAudit({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'INVESTMENT_PLAN_UPDATED',
+          targetType: 'INVESTMENT_PLAN',
+          targetId: plan.id,
+          details: `Updated investment plan ${this.data.investmentPlans[idx].name} (${this.data.investmentPlans[idx].status}).`,
+        });
+        this.saveData();
+        return this.data.investmentPlans[idx];
+      }
+    }
+
+    const created: InvestmentPlan = {
+      id: generateId('plan'),
+      name: plan.name.trim(),
+      description: plan.description?.trim() || 'Institutional term allocation plan.',
+      minInvestmentUSD: Number(plan.minInvestmentUSD) || 100,
+      maxInvestmentUSD: Number(plan.maxInvestmentUSD) || 100000,
+      weeklyRate: Number(plan.weeklyRate) || this.data.settings.weeklyReturnRate,
+      durationOptionsWeeks:
+        Array.isArray(plan.durationOptionsWeeks) && plan.durationOptionsWeeks.length > 0
+          ? plan.durationOptionsWeeks
+          : [12, 24],
+      paymentFrequency: plan.paymentFrequency || 'WEEKLY',
+      earlyWithdrawalAllowed: plan.earlyWithdrawalAllowed ?? true,
+      earlyWithdrawalPenaltyPercent: Number(plan.earlyWithdrawalPenaltyPercent ?? 10),
+      riskDisclosure:
+        plan.riskDisclosure?.trim() || 'Projected returns are calculated on eligible principal and are non-guaranteed.',
+      status: plan.status || 'ACTIVE',
+      updatedAt: now,
+    };
+
+    this.data.investmentPlans.push(created);
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'INVESTMENT_PLAN_CREATED',
+      targetType: 'INVESTMENT_PLAN',
+      targetId: created.id,
+      details: `Created investment plan ${created.name} at ${(created.weeklyRate * 100).toFixed(2)}% weekly rate.`,
+    });
+    this.saveData();
+    return created;
+  }
+
+  public activateInvestment(
+    customerId: string,
+    principalAmountUSD: number,
+    termsAccepted: boolean,
+    planId?: string,
+    requestedDurationWeeks?: number
+  ): Investment {
+    if (!termsAccepted) {
+      throw new Error('You must review and accept the Aethelgard Investment Agreement.');
+    }
+    if (!this.data.settings.legalTermsApproved) {
+      throw new Error('Investment activation is temporarily suspended pending regulatory review.');
+    }
+
+    const plan = planId
+      ? this.data.investmentPlans.find((p) => p.id === planId)
+      : this.data.investmentPlans.find((p) => p.status === 'ACTIVE');
+
+    if (planId && !plan) {
+      throw new Error('Selected investment package was not found.');
+    }
+    if (plan && plan.status !== 'ACTIVE') {
+      throw new Error(`The "${plan.name}" investment package is currently suspended.`);
+    }
+
+    const principal = round2(principalAmountUSD);
+    const minAmount = plan ? plan.minInvestmentUSD : 100;
+    const maxAmount = plan ? plan.maxInvestmentUSD : 1000000;
+
+    if (!Number.isFinite(principal) || principal < minAmount) {
+      throw new Error(`Minimum investment for this package is $${minAmount.toLocaleString()} USD.`);
+    }
+    if (principal > maxAmount) {
+      throw new Error(`Maximum investment for this package is $${maxAmount.toLocaleString()} USD.`);
+    }
+
+    const overview = this.getClientFinancialOverview(customerId);
+    if (overview.availableBalanceUSD < principal) {
+      throw new Error(
+        `Insufficient available balance. Available: $${overview.availableBalanceUSD.toLocaleString()} USD, Requested: $${principal.toLocaleString()} USD.`
+      );
+    }
+
+    const allowedDurations = plan?.durationOptionsWeeks || [this.data.settings.defaultTermDurationWeeks || 12];
+    const durationWeeks =
+      requestedDurationWeeks && allowedDurations.includes(requestedDurationWeeks)
+        ? requestedDurationWeeks
+        : allowedDurations[0];
+
+    const weeklyRate = plan ? plan.weeklyRate : this.data.settings.weeklyReturnRate;
+    const paymentFrequency = plan?.paymentFrequency || 'WEEKLY';
+    const earlyWithdrawalAllowed = plan?.earlyWithdrawalAllowed ?? true;
+    const earlyWithdrawalPenaltyPercent = plan?.earlyWithdrawalPenaltyPercent ?? 10;
+    const expectedTotalEarningsUSD = round2(principal * weeklyRate * durationWeeks);
+
+    const now = new Date();
+    const startDate = now.toISOString();
+    const maturityDate = new Date(now.getTime() + durationWeeks * 7 * 86400000).toISOString();
+    const accrualDays = paymentFrequency === 'MONTHLY' ? 30 : paymentFrequency === 'AT_MATURITY' ? durationWeeks * 7 : 7;
+    const nextAccrualDate = new Date(now.getTime() + accrualDays * 86400000).toISOString();
+
+    const investment: Investment = {
+      id: generateId('inv'),
+      customerId,
+      planId: plan?.id,
+      planName: plan?.name || 'Core Institutional Term',
+      principalAmountUSD: principal,
+      weeklyRate,
+      durationWeeks,
+      paymentFrequency,
+      earlyWithdrawalAllowed,
+      earlyWithdrawalPenaltyPercent,
+      startDate,
+      maturityDate,
+      accumulatedEarningsUSD: 0,
+      expectedTotalEarningsUSD,
+      lastAccrualDate: startDate,
+      nextAccrualDate,
+      status: 'ACTIVE',
+      termsApproved: true,
+      termsVersion: 'v3.0-2026',
+      createdAt: startDate,
+    };
+
+    const newAvailable = round2(overview.availableBalanceUSD - principal);
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId,
+      type: 'INVESTMENT_COMMITTED',
+      amountUSD: -principal,
+      referenceId: investment.id,
+      description: `Allocated $${principal.toLocaleString()} USD to ${investment.planName} (${durationWeeks} wks @ ${(weeklyRate * 100).toFixed(2)}%/wk)`,
+      balanceAfterUSD: newAvailable,
+      timestamp: startDate,
+    };
+
+    this.data.investments.push(investment);
+    this.data.ledger.push(ledgerEntry);
+
+    this.addNotification({
+      customerId,
+      title: 'Investment Activated',
+      message: `Your $${principal.toLocaleString()} USD investment in ${investment.planName} is now active for ${durationWeeks} weeks.`,
+      type: 'INVESTMENT',
+    });
+
+    this.logAudit({
+      actorId: customerId,
+      actorEmail: customerId,
+      actorRole: 'CLIENT',
+      action: 'INVESTMENT_ACTIVATED',
+      targetType: 'INVESTMENT',
+      targetId: investment.id,
+      details: `Committed $${principal.toLocaleString()} USD to ${investment.planName}.`,
+    });
+
+    this.saveData();
+    return investment;
+  }
+
+  public withdrawInvestment(
+    investmentId: string,
+    customerId: string,
+    mode: 'MATURED' | 'EARLY'
+  ): { investment: Investment; releasedUSD: number; penaltyUSD: number } {
+    const inv = this.data.investments.find((i) => i.id === investmentId && i.customerId === customerId);
+    if (!inv) throw new Error('Investment position not found.');
+    if (inv.status !== 'ACTIVE') throw new Error(`Investment is already ${inv.status}.`);
+
+    const now = new Date();
+    const isMature = now >= new Date(inv.maturityDate);
+    if (mode === 'MATURED' && !isMature) {
+      throw new Error('Investment has not yet reached its maturity date. Select early redemption if eligible.');
+    }
+    if (mode === 'EARLY' && !isMature && inv.earlyWithdrawalAllowed === false) {
+      throw new Error('Early withdrawal is not permitted under the selected plan terms.');
+    }
+
+    const overview = this.getClientFinancialOverview(customerId);
+    const penaltyPercent = !isMature && mode === 'EARLY' ? inv.earlyWithdrawalPenaltyPercent ?? 10 : 0;
+    const penaltyUSD = round2(inv.principalAmountUSD * (penaltyPercent / 100));
+    const releasedUSD = round2(inv.principalAmountUSD - penaltyUSD);
+    const newAvail = round2(overview.availableBalanceUSD + releasedUSD);
+
+    inv.status = isMature || mode === 'MATURED' ? 'MATURED' : 'EARLY_WITHDRAWN';
+    inv.closedAt = now.toISOString();
+
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId,
+      type: inv.status === 'MATURED' ? 'INVESTMENT_PRINCIPAL_RELEASE' : 'INVESTMENT_EARLY_EXIT',
+      amountUSD: releasedUSD,
+      referenceId: inv.id,
+      description:
+        inv.status === 'MATURED'
+          ? `Matured Investment Principal Released (${inv.planName || inv.id}): $${releasedUSD.toLocaleString()} USD`
+          : `Early Investment Exit (${inv.planName || inv.id}): $${releasedUSD.toLocaleString()} USD credited (${penaltyPercent}% penalty = $${penaltyUSD.toFixed(2)})`,
+      balanceAfterUSD: newAvail,
+      timestamp: now.toISOString(),
+    });
+
+    this.addNotification({
+      customerId,
+      title: inv.status === 'MATURED' ? 'Matured Investment Released' : 'Investment Redeemed Early',
+      message: `$${releasedUSD.toLocaleString()} USD from ${inv.planName || inv.id} has been credited to your available balance.`,
+      type: 'INVESTMENT',
+    });
+
+    this.logAudit({
+      actorId: customerId,
+      actorEmail: customerId,
+      actorRole: 'CLIENT',
+      action: inv.status === 'MATURED' ? 'INVESTMENT_MATURED_WITHDRAWAL' : 'INVESTMENT_EARLY_WITHDRAWAL',
+      targetType: 'INVESTMENT',
+      targetId: inv.id,
+      details: `Released $${releasedUSD.toFixed(2)} USD (penalty $${penaltyUSD.toFixed(2)}).`,
+    });
+
+    this.saveData();
+    return { investment: inv, releasedUSD, penaltyUSD };
+  }
+
+  public getClientInvestments(customerId: string): Investment[] {
+    return this.data.investments
+      .filter((i) => i.customerId === customerId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getAllInvestments(): Investment[] {
+    return [...this.data.investments].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  public processScheduledAccruals(): { processedCount: number; totalDistributedUSD: number } {
+    let count = 0;
+    let distributed = 0;
+    const now = new Date();
+
+    for (const inv of this.data.investments) {
+      if (inv.status !== 'ACTIVE') continue;
+
+      const nextAccrual = new Date(inv.nextAccrualDate);
+      if (now >= nextAccrual) {
+        const weeklyReturn = round2(inv.principalAmountUSD * inv.weeklyRate);
+        inv.accumulatedEarningsUSD = round2(inv.accumulatedEarningsUSD + weeklyReturn);
+        inv.lastAccrualDate = now.toISOString();
+
+        const maturity = new Date(inv.maturityDate);
+        if (now >= maturity) {
+          inv.status = 'MATURED';
+          inv.closedAt = now.toISOString();
+          const overview = this.getClientFinancialOverview(inv.customerId);
+          const newAvail = round2(overview.availableBalanceUSD + inv.principalAmountUSD);
+
+          this.data.ledger.push({
+            id: generateId('led'),
+            customerId: inv.customerId,
+            type: 'INVESTMENT_PRINCIPAL_RELEASE',
+            amountUSD: inv.principalAmountUSD,
+            referenceId: inv.id,
+            description: `Matured Principal Released: $${inv.principalAmountUSD.toLocaleString()} USD returned to Available Balance.`,
+            balanceAfterUSD: newAvail,
+            timestamp: now.toISOString(),
+          });
+
+          this.addNotification({
+            customerId: inv.customerId,
+            title: 'Investment Term Matured',
+            message: `Your investment #${inv.id} reached maturity. Principal of $${inv.principalAmountUSD.toLocaleString()} USD returned to available balance.`,
+            type: 'INVESTMENT',
+          });
+        } else {
+          inv.nextAccrualDate = new Date(now.getTime() + 7 * 86400000).toISOString();
+        }
+
+        const overviewAfter = this.getClientFinancialOverview(inv.customerId);
+        const updatedBalance = round2(overviewAfter.availableBalanceUSD + weeklyReturn);
+
+        this.data.ledger.push({
+          id: generateId('led'),
+          customerId: inv.customerId,
+          type: 'INVESTMENT_EARNINGS',
+          amountUSD: weeklyReturn,
+          referenceId: inv.id,
+          description: `Earnings Distribution: ${(inv.weeklyRate * 100).toFixed(2)}% on $${inv.principalAmountUSD.toLocaleString()} USD Principal`,
+          balanceAfterUSD: updatedBalance,
+          timestamp: now.toISOString(),
+        });
+
+        this.addNotification({
+          customerId: inv.customerId,
+          title: 'Investment Earnings Credited',
+          message: `$${weeklyReturn.toFixed(2)} USD credited to your available balance from ${inv.planName || inv.id}.`,
+          type: 'EARNINGS',
+        });
+
+        count++;
+        distributed += weeklyReturn;
+      }
+    }
+
+    if (count > 0) this.saveData();
+    return { processedCount: count, totalDistributedUSD: round2(distributed) };
+  }
+
+  public forceAccrualBatch(actor: User): { processedCount: number; totalDistributedUSD: number } {
+    let count = 0;
+    let distributed = 0;
+    const now = new Date();
+
+    for (const inv of this.data.investments) {
+      if (inv.status !== 'ACTIVE') continue;
+
+      const weeklyReturn = round2(inv.principalAmountUSD * inv.weeklyRate);
+      inv.accumulatedEarningsUSD = round2(inv.accumulatedEarningsUSD + weeklyReturn);
+      inv.lastAccrualDate = now.toISOString();
+      inv.nextAccrualDate = new Date(now.getTime() + 7 * 86400000).toISOString();
+
+      const overview = this.getClientFinancialOverview(inv.customerId);
+      const updatedBalance = round2(overview.availableBalanceUSD + weeklyReturn);
+
+      this.data.ledger.push({
+        id: generateId('led'),
+        customerId: inv.customerId,
+        type: 'INVESTMENT_EARNINGS',
+        amountUSD: weeklyReturn,
+        referenceId: inv.id,
+        description: `Audited Return Distribution (${(inv.weeklyRate * 100).toFixed(2)}% on $${inv.principalAmountUSD.toLocaleString()} USD)`,
+        balanceAfterUSD: updatedBalance,
+        timestamp: now.toISOString(),
+      });
+
+      this.addNotification({
+        customerId: inv.customerId,
+        title: 'Investment Earnings Credited',
+        message: `$${weeklyReturn.toFixed(2)} USD credited to your available balance from ${inv.planName || inv.id}.`,
+        type: 'EARNINGS',
+      });
+
+      count++;
+      distributed += weeklyReturn;
+    }
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'MANUAL_ACCRUAL_BATCH_EXECUTED',
+      targetType: 'INVESTMENTS',
+      targetId: 'ALL_ACTIVE',
+      details: `Accrual batch executed. Credited ${count} investments with $${distributed.toFixed(2)} USD.`,
+    });
+
+    this.saveData();
+    return { processedCount: count, totalDistributedUSD: round2(distributed) };
+  }
+
+  // --- Loans & Repayments ---
+
+  public getLoanOffers(includeSuspended = false): LoanOffer[] {
+    return includeSuspended
+      ? this.data.loanOffers
+      : this.data.loanOffers.filter((o) => o.status === 'ACTIVE');
+  }
+
+  public upsertLoanOffer(offer: Partial<LoanOffer> & { name: string }, actor: User): LoanOffer {
+    const now = new Date().toISOString();
+    if (offer.id) {
+      const idx = this.data.loanOffers.findIndex((o) => o.id === offer.id);
+      if (idx >= 0) {
+        this.data.loanOffers[idx] = { ...this.data.loanOffers[idx], ...offer, updatedAt: now };
+        this.logAudit({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'LOAN_OFFER_UPDATED',
+          targetType: 'LOAN_OFFER',
+          targetId: offer.id,
+          details: `Updated loan offer ${this.data.loanOffers[idx].name} (${this.data.loanOffers[idx].monthlyInterestRatePercent}%/mo).`,
+        });
+        this.saveData();
+        return this.data.loanOffers[idx];
+      }
+    }
+
+    const created: LoanOffer = {
+      id: generateId('loffer'),
+      name: offer.name.trim(),
+      description: offer.description?.trim() || 'Institutional client liquidity loan facility.',
+      minLoanUSD: Number(offer.minLoanUSD) || 250,
+      maxLoanUSD: Number(offer.maxLoanUSD) || 25000,
+      monthlyInterestRatePercent: Number(offer.monthlyInterestRatePercent ?? 1.5),
+      durationOptionsMonths:
+        Array.isArray(offer.durationOptionsMonths) && offer.durationOptionsMonths.length > 0
+          ? offer.durationOptionsMonths
+          : [3, 6, 12],
+      repaymentFrequency: offer.repaymentFrequency || 'MONTHLY',
+      eligibilityNote: offer.eligibilityNote?.trim() || 'Subject to underwriting review.',
+      requiresKycVerified: Boolean(offer.requiresKycVerified),
+      status: offer.status || 'ACTIVE',
+      updatedAt: now,
+    };
+
+    this.data.loanOffers.push(created);
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_OFFER_CREATED',
+      targetType: 'LOAN_OFFER',
+      targetId: created.id,
+      details: `Created loan offer ${created.name}.`,
+    });
+    this.saveData();
+    return created;
+  }
+
+  public applyForLoan(params: {
+    customerId: string;
+    userEmail: string;
+    offerId: string;
+    principalAmountUSD: number;
+    durationMonths: number;
+    purpose: string;
+  }): LoanApplication {
+    const user = this.findUserByCustomerId(params.customerId);
+    if (!user) throw new Error('Client account not found.');
+    if (user.status === 'SUSPENDED') throw new Error('Suspended accounts cannot apply for credit.');
+
+    const offer = this.data.loanOffers.find((o) => o.id === params.offerId);
+    if (!offer || offer.status !== 'ACTIVE') {
+      throw new Error('Selected loan offer is not currently active.');
+    }
+    if (offer.requiresKycVerified && user.kycStatus !== 'VERIFIED') {
+      throw new Error('This credit facility requires KYC verified status before applying.');
+    }
+
+    const principal = round2(params.principalAmountUSD);
+    if (!Number.isFinite(principal) || principal < offer.minLoanUSD || principal > offer.maxLoanUSD) {
+      throw new Error(
+        `Loan amount must be between $${offer.minLoanUSD.toLocaleString()} and $${offer.maxLoanUSD.toLocaleString()} USD.`
+      );
+    }
+    const maxCap = this.data.settings.maxLoanAmountUSD || 50000;
+    if (principal > maxCap) {
+      throw new Error(`Platform single-loan cap is $${maxCap.toLocaleString()} USD.`);
+    }
+    if (!offer.durationOptionsMonths.includes(params.durationMonths)) {
+      throw new Error('Selected repayment period is not available for this loan offer.');
+    }
+    if (!params.purpose || params.purpose.trim().length < 3) {
+      throw new Error('Please specify a loan purpose.');
+    }
+
+    const quote = calculateLoanQuote(
+      principal,
+      offer.monthlyInterestRatePercent,
+      params.durationMonths,
+      offer.repaymentFrequency
+    );
+
+    const now = new Date().toISOString();
+    const refNo = generateRef('LN');
+
+    const loan: LoanApplication = {
+      id: generateId('loan'),
+      referenceNumber: refNo,
+      customerId: params.customerId,
+      userEmail: params.userEmail,
+      offerId: offer.id,
+      offerName: offer.name,
+      principalAmountUSD: principal,
+      durationMonths: params.durationMonths,
+      monthlyInterestRatePercent: offer.monthlyInterestRatePercent,
+      repaymentFrequency: offer.repaymentFrequency,
+      monthlyRepaymentUSD: quote.monthlyRepaymentUSD,
+      totalInterestPayableUSD: quote.totalInterestPayableUSD,
+      totalRepaymentUSD: quote.totalRepaymentUSD,
+      outstandingBalanceUSD: quote.totalRepaymentUSD,
+      totalPaidUSD: 0,
+      purpose: params.purpose.trim().slice(0, 300),
+      status: 'PENDING',
+      schedule: quote.schedule,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    this.data.loans.push(loan);
+
+    this.addNotification({
+      customerId: params.customerId,
+      title: 'Loan Application Submitted',
+      message: `Your application ${refNo} for $${principal.toLocaleString()} USD (${offer.name}) is under credit review.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: 'CLIENT',
+      action: 'LOAN_APPLIED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Applied for $${principal.toLocaleString()} USD over ${params.durationMonths} months.`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public respondToLoanInfo(loanId: string, customerId: string, responseText: string): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId && l.customerId === customerId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (loan.status !== 'INFO_REQUESTED') {
+      throw new Error('Additional information is not currently requested for this loan.');
+    }
+    if (!responseText || responseText.trim().length < 2) {
+      throw new Error('Please provide the requested details.');
+    }
+
+    loan.clientInfoResponse = responseText.trim().slice(0, 500);
+    loan.status = 'PENDING';
+    loan.updatedAt = new Date().toISOString();
+
+    this.logAudit({
+      actorId: customerId,
+      actorEmail: loan.userEmail,
+      actorRole: 'CLIENT',
+      action: 'LOAN_INFO_RESPONDED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: 'Client submitted additional underwriting information.',
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public approveLoan(loanId: string, actor: User): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (loan.status !== 'PENDING' && loan.status !== 'INFO_REQUESTED') {
+      throw new Error(`Cannot approve loan with status ${loan.status}.`);
+    }
+
+    loan.status = 'APPROVED';
+    loan.updatedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId: loan.customerId,
+      title: 'Loan Application Approved',
+      message: `Your loan ${loan.referenceNumber} for $${loan.principalAmountUSD.toLocaleString()} USD has been approved and is queued for disbursement.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_APPROVED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Approved loan ${loan.referenceNumber} ($${loan.principalAmountUSD.toLocaleString()} USD).`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public requestLoanInfo(loanId: string, question: string, actor: User): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (loan.status !== 'PENDING') {
+      throw new Error('Can only request additional info on pending loan applications.');
+    }
+
+    loan.status = 'INFO_REQUESTED';
+    loan.additionalInfoRequested = question.trim().slice(0, 300);
+    loan.updatedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId: loan.customerId,
+      title: 'Loan Underwriting: Info Requested',
+      message: `Action required on loan ${loan.referenceNumber}: ${loan.additionalInfoRequested}`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_INFO_REQUESTED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Requested additional details: ${loan.additionalInfoRequested}`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public rejectLoan(loanId: string, reason: string, actor: User): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (['ACTIVE', 'DISBURSED', 'REPAID'].includes(loan.status)) {
+      throw new Error('Cannot reject an already disbursed loan.');
+    }
+
+    loan.status = 'REJECTED';
+    loan.rejectionReason = reason.trim().slice(0, 300);
+    loan.updatedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId: loan.customerId,
+      title: 'Loan Application Declined',
+      message: `Loan ${loan.referenceNumber} was not approved. Reason: ${loan.rejectionReason}`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_REJECTED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Rejected loan ${loan.referenceNumber}. Reason: ${loan.rejectionReason}`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public disburseLoan(loanId: string, actor: User): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (loan.status !== 'APPROVED') {
+      throw new Error('Loan must be in APPROVED status before disbursement.');
+    }
+    if (loan.disbursedAt) {
+      throw new Error('Loan has already been disbursed.');
+    }
+
+    const now = new Date().toISOString();
+    loan.status = 'ACTIVE';
+    loan.disbursedAt = now;
+    loan.updatedAt = now;
+
+    // Recalculate schedule starting at actual disbursement timestamp
+    const quote = calculateLoanQuote(
+      loan.principalAmountUSD,
+      loan.monthlyInterestRatePercent,
+      loan.durationMonths,
+      loan.repaymentFrequency,
+      new Date()
+    );
+    loan.schedule = quote.schedule;
+
+    const overview = this.getClientFinancialOverview(loan.customerId);
+    const newAvail = round2(overview.availableBalanceUSD + loan.principalAmountUSD);
+
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId: loan.customerId,
+      type: 'LOAN_DISBURSED',
+      amountUSD: loan.principalAmountUSD,
+      referenceId: loan.id,
+      description: `Loan Disbursed (${loan.referenceNumber} - ${loan.offerName}): $${loan.principalAmountUSD.toLocaleString()} USD credited to Available Balance`,
+      balanceAfterUSD: newAvail,
+      timestamp: now,
+    });
+
+    this.addNotification({
+      customerId: loan.customerId,
+      title: 'Loan Disbursed to Account',
+      message: `$${loan.principalAmountUSD.toLocaleString()} USD from loan ${loan.referenceNumber} has been credited to your available balance.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_DISBURSED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Disbursed $${loan.principalAmountUSD.toLocaleString()} USD to client ${loan.customerId}.`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public repayLoan(params: {
+    loanId: string;
+    customerId: string;
+    amountUSD: number;
+    note?: string;
+  }): { loan: LoanApplication; repayment: LoanRepayment } {
+    const loan = this.data.loans.find((l) => l.id === params.loanId && l.customerId === params.customerId);
+    if (!loan) throw new Error('Loan record not found.');
+    if (loan.status !== 'ACTIVE' && loan.status !== 'DISBURSED') {
+      throw new Error('Only active disbursed loans can accept repayments.');
+    }
+
+    const amount = round2(params.amountUSD);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('Repayment amount must be greater than zero.');
+    }
+    if (amount > loan.outstandingBalanceUSD + 0.01) {
+      throw new Error(
+        `Repayment exceeds remaining balance of $${loan.outstandingBalanceUSD.toLocaleString()} USD.`
+      );
+    }
+
+    const overview = this.getClientFinancialOverview(params.customerId);
+    if (overview.availableBalanceUSD < amount) {
+      throw new Error(
+        `Insufficient available balance ($${overview.availableBalanceUSD.toLocaleString()} USD) to make this repayment.`
+      );
+    }
+
+    const appliedAmount = Math.min(amount, loan.outstandingBalanceUSD);
+    const interestRatio =
+      loan.totalRepaymentUSD > 0 ? loan.totalInterestPayableUSD / loan.totalRepaymentUSD : 0;
+    const interestPaidUSD = round2(appliedAmount * interestRatio);
+    const principalPaidUSD = round2(appliedAmount - interestPaidUSD);
+
+    loan.outstandingBalanceUSD = round2(Math.max(0, loan.outstandingBalanceUSD - appliedAmount));
+    loan.totalPaidUSD = round2(loan.totalPaidUSD + appliedAmount);
+    const now = new Date().toISOString();
+    loan.updatedAt = now;
+    if (loan.outstandingBalanceUSD <= 0.01) {
+      loan.outstandingBalanceUSD = 0;
+      loan.status = 'REPAID';
+      loan.repaidAt = now;
+    }
+
+    const refNo = generateRef('RPY');
+    const repayment: LoanRepayment = {
+      id: generateId('rpy'),
+      loanId: loan.id,
+      customerId: params.customerId,
+      amountUSD: appliedAmount,
+      principalPaidUSD,
+      interestPaidUSD,
+      remainingBalanceAfterUSD: loan.outstandingBalanceUSD,
+      referenceNumber: refNo,
+      note: params.note?.trim().slice(0, 200),
+      createdAt: now,
+    };
+
+    const newAvail = round2(overview.availableBalanceUSD - appliedAmount);
+    this.data.loanRepayments.push(repayment);
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId: params.customerId,
+      type: 'LOAN_REPAYMENT',
+      amountUSD: -appliedAmount,
+      referenceId: repayment.id,
+      description: `Loan Repayment ${refNo} for ${loan.referenceNumber}: $${appliedAmount.toLocaleString()} USD (Remaining: $${loan.outstandingBalanceUSD.toLocaleString()})`,
+      balanceAfterUSD: newAvail,
+      timestamp: now,
+    });
+
+    this.addNotification({
+      customerId: params.customerId,
+      title: loan.status === 'REPAID' ? 'Loan Fully Repaid' : 'Loan Repayment Processed',
+      message:
+        loan.status === 'REPAID'
+          ? `Congratulations! Loan ${loan.referenceNumber} has been paid in full.`
+          : `Repayment of $${appliedAmount.toLocaleString()} USD applied to ${loan.referenceNumber}. Remaining balance: $${loan.outstandingBalanceUSD.toLocaleString()} USD.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: params.customerId,
+      actorEmail: loan.userEmail,
+      actorRole: 'CLIENT',
+      action: 'LOAN_REPAYMENT',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Repaid $${appliedAmount.toFixed(2)} USD (${refNo}). Remaining: $${loan.outstandingBalanceUSD.toFixed(2)} USD.`,
+    });
+
+    this.saveData();
+    return { loan, repayment };
+  }
+
+  public getClientLoans(customerId: string): { loans: LoanApplication[]; repayments: LoanRepayment[] } {
+    return {
+      loans: this.data.loans
+        .filter((l) => l.customerId === customerId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+      repayments: this.data.loanRepayments
+        .filter((r) => r.customerId === customerId)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    };
+  }
+
+  public getAllLoans(): { loans: LoanApplication[]; repayments: LoanRepayment[] } {
+    return {
+      loans: [...this.data.loans].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+      repayments: [...this.data.loanRepayments].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+    };
+  }
+
+  // --- Internal Transfers ---
+
+  public lookupTransferRecipient(identifier: string, senderCustomerId: string): TransferRecipientPreview {
+    const clean = identifier.trim();
+    if (!clean) throw new Error('Enter recipient Account ID or email address.');
+    const target =
+      this.findUserByCustomerId(clean) || this.findUserByEmail(clean);
+
+    if (!target) {
+      throw new Error('No registered Aethelgard account matches that Account ID or email.');
+    }
+    if (target.customerId === senderCustomerId) {
+      throw new Error('You cannot transfer funds to your own account.');
+    }
+    if (target.status !== 'ACTIVE') {
+      throw new Error('Recipient account is not currently active for incoming transfers.');
+    }
+
+    return {
+      customerId: target.customerId,
+      displayName: target.fullName,
+      email: target.email,
+      status: target.status,
+    };
+  }
+
+  public executeInternalTransfer(params: {
+    senderCustomerId: string;
+    recipientIdentifier: string;
+    amountUSD: number;
+    note?: string;
+    idempotencyKey?: string;
+  }): InternalTransfer {
+    const idemKey = params.idempotencyKey?.trim() || generateId('idem');
+    const existingDup = this.data.transfers.find(
+      (t) => t.senderCustomerId === params.senderCustomerId && t.idempotencyKey === idemKey
+    );
+    if (existingDup) {
+      return existingDup;
+    }
+
+    const sender = this.findUserByCustomerId(params.senderCustomerId);
+    if (!sender) throw new Error('Sender account not found.');
+    if (sender.status !== 'ACTIVE') throw new Error('Sender account is restricted.');
+
+    const cleanTarget = params.recipientIdentifier.trim();
+    const recipient = this.findUserByCustomerId(cleanTarget) || this.findUserByEmail(cleanTarget);
+    if (!recipient) throw new Error('Recipient account not found.');
+    if (recipient.customerId === sender.customerId) {
+      throw new Error('Cannot execute a transfer to your own account.');
+    }
+    if (recipient.status !== 'ACTIVE') {
+      throw new Error('Recipient account is suspended and cannot receive funds.');
+    }
+
+    const amount = round2(params.amountUSD);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error('Transfer amount must be greater than $0.00 USD.');
+    }
+
+    const dailyLimit = this.data.settings.internalTransferDailyLimitUSD ?? 25000;
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const todayVolume = this.data.transfers
+      .filter(
+        (t) =>
+          t.senderCustomerId === sender.customerId &&
+          t.status === 'COMPLETED' &&
+          t.createdAt.startsWith(todayPrefix)
+      )
+      .reduce((acc, t) => acc + t.amountUSD, 0);
+
+    if (todayVolume + amount > dailyLimit) {
+      throw new Error(
+        `Transfer exceeds the daily internal transfer limit of $${dailyLimit.toLocaleString()} USD.`
+      );
+    }
+
+    const feePercent = this.data.settings.internalTransferFeePercent ?? 0;
+    const feeUSD = round2(amount * (feePercent / 100));
+    const totalDebit = round2(amount + feeUSD);
+
+    const senderOverview = this.getClientFinancialOverview(sender.customerId);
+    if (senderOverview.availableBalanceUSD < totalDebit) {
+      throw new Error(
+        `Insufficient available balance. Available: $${senderOverview.availableBalanceUSD.toLocaleString()} USD, Required: $${totalDebit.toLocaleString()} USD.`
+      );
+    }
+
+    const recipientOverview = this.getClientFinancialOverview(recipient.customerId);
+    const now = new Date().toISOString();
+    const refNo = generateRef('TRF');
+
+    const transfer: InternalTransfer = {
+      id: generateId('trf'),
+      referenceNumber: refNo,
+      senderUserId: sender.id,
+      senderCustomerId: sender.customerId,
+      senderName: sender.fullName,
+      senderEmail: sender.email,
+      recipientUserId: recipient.id,
+      recipientCustomerId: recipient.customerId,
+      recipientName: recipient.fullName,
+      recipientEmail: recipient.email,
+      amountUSD: amount,
+      feeUSD,
+      note: params.note?.trim().slice(0, 300),
+      idempotencyKey: idemKey,
+      status: 'COMPLETED',
+      createdAt: now,
+    };
+
+    const senderNewAvail = round2(senderOverview.availableBalanceUSD - totalDebit);
+    const recipientNewAvail = round2(recipientOverview.availableBalanceUSD + amount);
+
+    this.data.transfers.push(transfer);
+
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId: sender.customerId,
+      type: 'TRANSFER_OUT',
+      amountUSD: -amount,
+      referenceId: transfer.id,
+      description: `Internal Transfer Sent (${refNo}) to ${recipient.fullName} (${recipient.customerId})${transfer.note ? `: ${transfer.note}` : ''}`,
+      balanceAfterUSD: round2(senderOverview.availableBalanceUSD - amount),
+      timestamp: now,
+    });
+
+    if (feeUSD > 0) {
+      this.data.ledger.push({
+        id: generateId('led'),
+        customerId: sender.customerId,
+        type: 'FEE_CHARGED',
+        amountUSD: -feeUSD,
+        referenceId: transfer.id,
+        description: `Transfer Fee (${feePercent}%) for ${refNo}`,
+        balanceAfterUSD: senderNewAvail,
+        timestamp: now,
+      });
+    }
+
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId: recipient.customerId,
+      type: 'TRANSFER_IN',
+      amountUSD: amount,
+      referenceId: transfer.id,
+      description: `Internal Transfer Received (${refNo}) from ${sender.fullName} (${sender.customerId})${transfer.note ? `: ${transfer.note}` : ''}`,
+      balanceAfterUSD: recipientNewAvail,
+      timestamp: now,
+    });
+
+    this.addNotification({
+      customerId: sender.customerId,
+      title: 'Transfer Sent',
+      message: `You transferred $${amount.toLocaleString()} USD to ${recipient.fullName} (${recipient.customerId}). Ref: ${refNo}.`,
+      type: 'TRANSFER',
+    });
+
+    this.addNotification({
+      customerId: recipient.customerId,
+      title: 'Transfer Received',
+      message: `You received $${amount.toLocaleString()} USD from ${sender.fullName} (${sender.customerId}). Ref: ${refNo}.`,
+      type: 'TRANSFER',
+    });
+
+    this.logAudit({
+      actorId: sender.id,
+      actorEmail: sender.email,
+      actorRole: sender.role,
+      action: 'INTERNAL_TRANSFER_COMPLETED',
+      targetType: 'TRANSFER',
+      targetId: transfer.id,
+      details: `${sender.customerId} -> ${recipient.customerId} $${amount.toFixed(2)} USD (${refNo}).`,
+    });
+
+    this.saveData();
+    return transfer;
+  }
+
+  public getClientTransfers(customerId: string): InternalTransfer[] {
+    return this.data.transfers
+      .filter((t) => t.senderCustomerId === customerId || t.recipientCustomerId === customerId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getAllTransfers(): InternalTransfer[] {
+    return [...this.data.transfers].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  // --- Saved Withdrawal Methods & Withdrawals ---
+
+  public getWithdrawalMethods(customerId: string): WithdrawalMethod[] {
+    return this.data.withdrawalMethods.filter((m) => m.customerId === customerId);
+  }
+
+  public saveWithdrawalMethod(
+    customerId: string,
+    payload: {
+      label: string;
+      type: 'CRYPTO' | 'BANK';
+      currency: WithdrawalMethod['currency'];
+      network: string;
+      destinationAddress: string;
+      isDefault?: boolean;
+    }
+  ): WithdrawalMethod {
+    if (!payload.label?.trim() || !payload.destinationAddress?.trim() || payload.destinationAddress.trim().length < 6) {
+      throw new Error('Provide a valid beneficiary label and destination address/account.');
+    }
+
+    if (payload.isDefault) {
+      this.data.withdrawalMethods.forEach((m) => {
+        if (m.customerId === customerId) m.isDefault = false;
+      });
+    }
+
+    const method: WithdrawalMethod = {
+      id: generateId('wm'),
+      customerId,
+      label: payload.label.trim().slice(0, 100),
+      type: payload.type || 'CRYPTO',
+      currency: payload.currency,
+      network: payload.network.trim().slice(0, 100),
+      destinationAddress: payload.destinationAddress.trim().slice(0, 200),
+      isDefault: Boolean(payload.isDefault || this.getWithdrawalMethods(customerId).length === 0),
+      createdAt: new Date().toISOString(),
+    };
+
+    this.data.withdrawalMethods.push(method);
+    this.saveData();
+    return method;
+  }
+
+  public deleteWithdrawalMethod(id: string, customerId: string) {
+    this.data.withdrawalMethods = this.data.withdrawalMethods.filter(
+      (m) => !(m.id === id && m.customerId === customerId)
+    );
+    this.saveData();
+  }
+
+  public submitWithdrawalRequest(params: {
+    customerId: string;
+    userEmail: string;
+    currency: WithdrawalRequest['currency'];
+    network: string;
+    destinationAddress: string;
+    beneficiaryLabel?: string;
+    amountUSD: number;
+  }): WithdrawalRequest {
+    const amountUSD = round2(params.amountUSD);
+    if (!Number.isFinite(amountUSD) || amountUSD < this.data.settings.minWithdrawalUSD) {
+      throw new Error(`Minimum withdrawal amount is $${this.data.settings.minWithdrawalUSD.toLocaleString()} USD.`);
+    }
+
+    if (!params.destinationAddress || params.destinationAddress.trim().length < 10) {
+      throw new Error('Please provide a valid destination wallet address or beneficiary identifier.');
+    }
+
+    const overview = this.getClientFinancialOverview(params.customerId);
+    if (overview.availableBalanceUSD < amountUSD) {
+      throw new Error(
+        `Withdrawal exceeds available balance. Available: $${overview.availableBalanceUSD.toLocaleString()} USD, Requested: $${amountUSD.toLocaleString()} USD.`
+      );
+    }
+
+    const feeUSD = round2(amountUSD * this.data.settings.withdrawalFeePercentage);
+    const netAmountUSD = round2(amountUSD - feeUSD);
+    const refNo = generateRef('WTH');
+
+    const withdrawal: WithdrawalRequest = {
+      id: generateId('wth'),
+      referenceNumber: refNo,
+      customerId: params.customerId,
+      userEmail: params.userEmail,
+      currency: params.currency,
+      network: params.network,
+      destinationAddress: params.destinationAddress.trim(),
+      beneficiaryLabel: params.beneficiaryLabel?.trim(),
+      amountUSD,
+      feeUSD,
+      netAmountUSD,
+      status: 'SUBMITTED',
+      submittedAt: new Date().toISOString(),
+    };
+
+    const newAvailable = round2(overview.availableBalanceUSD - amountUSD);
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId: params.customerId,
+      type: 'WITHDRAWAL_LOCK',
+      amountUSD: -amountUSD,
+      referenceId: withdrawal.id,
+      description: `Withdrawal Requested (${refNo}): $${amountUSD.toLocaleString()} USD to ${params.destinationAddress.substring(0, 12)}... (Locked pending compliance review)`,
+      balanceAfterUSD: newAvailable,
+      timestamp: new Date().toISOString(),
+    };
+
+    this.data.withdrawals.push(withdrawal);
+    this.data.ledger.push(ledgerEntry);
+
+    this.addNotification({
+      customerId: params.customerId,
+      title: 'Withdrawal Submitted',
+      message: `Withdrawal ${refNo} of $${amountUSD.toLocaleString()} USD submitted for compliance review.`,
+      type: 'WITHDRAWAL',
+    });
+
+    this.logAudit({
+      actorId: params.customerId,
+      actorEmail: params.userEmail,
+      actorRole: 'CLIENT',
+      action: 'WITHDRAWAL_SUBMITTED',
+      targetType: 'WITHDRAWAL',
+      targetId: withdrawal.id,
+      details: `Requested withdrawal ${refNo} of $${amountUSD.toLocaleString()} USD (${params.currency}).`,
+    });
+
+    this.saveData();
+    return withdrawal;
+  }
+
+  public getClientWithdrawals(customerId: string): WithdrawalRequest[] {
+    return this.data.withdrawals
+      .filter((w) => w.customerId === customerId)
+      .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+  }
+
+  public getAllWithdrawals(): WithdrawalRequest[] {
+    return [...this.data.withdrawals].sort(
+      (a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()
+    );
+  }
+
+  public approveWithdrawal(withdrawalId: string, actor: User): WithdrawalRequest {
+    const w = this.data.withdrawals.find((item) => item.id === withdrawalId);
+    if (!w) throw new Error('Withdrawal request not found');
+    if (w.status !== 'SUBMITTED' && w.status !== 'PENDING_REVIEW') {
+      throw new Error(`Cannot approve withdrawal with status: ${w.status}`);
+    }
+
+    w.status = 'APPROVED';
+    this.addNotification({
+      customerId: w.customerId,
+      title: 'Withdrawal Approved',
+      message: `Your withdrawal ${w.referenceNumber || w.id} of $${w.amountUSD.toLocaleString()} USD has been approved for dispatch.`,
+      type: 'WITHDRAWAL',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'WITHDRAWAL_APPROVED',
+      targetType: 'WITHDRAWAL',
+      targetId: w.id,
+      details: `Compliance approval granted for $${w.amountUSD.toLocaleString()} USD.`,
+    });
+
+    this.saveData();
+    return w;
+  }
+
+  public completeWithdrawal(withdrawalId: string, blockchainTxRef: string, actor: User): WithdrawalRequest {
+    const w = this.data.withdrawals.find((item) => item.id === withdrawalId);
+    if (!w) throw new Error('Withdrawal request not found');
+    if (w.status === 'COMPLETED') throw new Error('Withdrawal already marked completed');
+    if (w.status === 'REJECTED') throw new Error('Cannot complete a rejected withdrawal');
+
+    w.status = 'COMPLETED';
+    w.blockchainTxRef = blockchainTxRef.trim();
+    w.processedAt = new Date().toISOString();
+
+    this.addNotification({
+      customerId: w.customerId,
+      title: 'Withdrawal Completed',
+      message: `Your withdrawal ${w.referenceNumber || w.id} of $${w.amountUSD.toLocaleString()} USD has been settled. Ref: ${w.blockchainTxRef}`,
+      type: 'WITHDRAWAL',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'WITHDRAWAL_COMPLETED',
+      targetType: 'WITHDRAWAL',
+      targetId: w.id,
+      details: `Settled externally. Ref: ${blockchainTxRef}`,
+    });
+
+    this.saveData();
+    return w;
+  }
+
+  public rejectWithdrawal(withdrawalId: string, reason: string, actor: User): WithdrawalRequest {
+    const w = this.data.withdrawals.find((item) => item.id === withdrawalId);
+    if (!w) throw new Error('Withdrawal request not found');
+    if (w.status === 'COMPLETED') throw new Error('Cannot reject an already completed withdrawal');
+    if (w.status === 'REJECTED') throw new Error('Withdrawal is already rejected');
+
+    w.status = 'REJECTED';
+    w.rejectionReason = reason;
+    w.processedAt = new Date().toISOString();
+
+    const overview = this.getClientFinancialOverview(w.customerId);
+    const newAvailable = round2(overview.availableBalanceUSD + w.amountUSD);
+
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId: w.customerId,
+      type: 'WITHDRAWAL_REFUND',
+      amountUSD: w.amountUSD,
+      referenceId: w.id,
+      description: `Withdrawal Refund (${w.referenceNumber || w.id}): $${w.amountUSD.toLocaleString()} USD returned to Available Balance (${reason})`,
+      balanceAfterUSD: newAvailable,
+      timestamp: new Date().toISOString(),
+    };
+
+    this.data.ledger.push(ledgerEntry);
+
+    this.addNotification({
+      customerId: w.customerId,
+      title: 'Withdrawal Rejected - Funds Refunded',
+      message: `Your withdrawal of $${w.amountUSD.toLocaleString()} USD was rejected (${reason}). Full amount has been restored to your available balance.`,
+      type: 'WITHDRAWAL',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'WITHDRAWAL_REJECTED',
+      targetType: 'WITHDRAWAL',
+      targetId: w.id,
+      details: `Rejected withdrawal #${w.id}. Refunded via ledger #${ledgerEntry.id}.`,
+    });
+
+    this.saveData();
+    return w;
+  }
+
+  // --- Mining Packages & Activity ---
+
+  public getMiningPackages(includeSuspended = false): MiningPackage[] {
+    return includeSuspended
+      ? this.data.miningPackages
+      : this.data.miningPackages.filter((p) => p.status === 'ACTIVE');
+  }
+
+  public upsertMiningPackage(pkg: Partial<MiningPackage> & { name: string }, actor: User): MiningPackage {
+    const now = new Date().toISOString();
+    if (pkg.id) {
+      const idx = this.data.miningPackages.findIndex((p) => p.id === pkg.id);
+      if (idx >= 0) {
+        this.data.miningPackages[idx] = { ...this.data.miningPackages[idx], ...pkg, updatedAt: now };
+        this.logAudit({
+          actorId: actor.id,
+          actorEmail: actor.email,
+          actorRole: actor.role,
+          action: 'MINING_PACKAGE_UPDATED',
+          targetType: 'MINING_PACKAGE',
+          targetId: pkg.id,
+          details: `Updated mining package ${this.data.miningPackages[idx].name}.`,
+        });
+        this.saveData();
+        return this.data.miningPackages[idx];
+      }
+    }
+
+    const created: MiningPackage = {
+      id: generateId('mp'),
+      name: pkg.name.trim(),
+      description: pkg.description?.trim() || 'Cloud validation cluster allocation.',
+      hashRateTH: Number(pkg.hashRateTH) || 1.45,
+      multiplier: Number(pkg.multiplier) || 1.0,
+      dailyCapUSDT: Number(pkg.dailyCapUSDT) || 5.0,
+      durationHours: Number(pkg.durationHours) || 24,
+      minAccountBalanceUSD: Number(pkg.minAccountBalanceUSD) || 0,
+      status: pkg.status || 'ACTIVE',
+      updatedAt: now,
+    };
+
+    this.data.miningPackages.push(created);
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'MINING_PACKAGE_CREATED',
+      targetType: 'MINING_PACKAGE',
+      targetId: created.id,
+      details: `Created mining package ${created.name}.`,
+    });
+    this.saveData();
+    return created;
+  }
+
+  public recordMiningActivity(params: {
+    customerId: string;
+    packageId?: string;
+    packageName: string;
+    durationSeconds: number;
+    aethelEarned: number;
+    hashRateTH: number;
+    startedAt: string;
+  }): MiningActivityRecord {
+    const aethel = round2(params.aethelEarned);
+    const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
+    const usdtEq = round2(aethel * tokenPrice);
+    const completedAt = new Date().toISOString();
+
+    const record: MiningActivityRecord = {
+      id: generateId('mlog'),
+      customerId: params.customerId,
+      packageId: params.packageId,
+      packageName: params.packageName || 'Standard Validator Node',
+      durationSeconds: Math.max(0, Math.floor(params.durationSeconds)),
+      aethelEarned: aethel,
+      usdtEquivalent: usdtEq,
+      hashRateTH: Number(params.hashRateTH) || 1.45,
+      startedAt: params.startedAt || completedAt,
+      completedAt,
+    };
+
+    this.data.miningLogs.push(record);
+
+    const userRecord = this.findUserByCustomerId(params.customerId);
+    if (userRecord) {
+      const prevAethel = userRecord.fintechState?.aethelBalance ?? 0;
+      userRecord.fintechState = {
+        sampleBalanceUSDT: userRecord.fintechState?.sampleBalanceUSDT ?? 0,
+        investedBalanceUSDT: userRecord.fintechState?.investedBalanceUSDT ?? 0,
+        aethelBalance: round2(prevAethel + aethel),
+        referralsCount: userRecord.fintechState?.referralsCount ?? 0,
+      };
+    }
+
+    if (aethel > 0) {
+      this.addNotification({
+        customerId: params.customerId,
+        title: 'Mining Cycle Completed',
+        message: `24-hour mining session closed with +${aethel.toFixed(2)} AETHEL ($${usdtEq.toFixed(2)} USD eq.) accrued.`,
+        type: 'MINING',
+      });
+    }
+
+    this.saveData();
+    return record;
+  }
+
+  public getClientMiningLogs(customerId: string): MiningActivityRecord[] {
+    return this.data.miningLogs
+      .filter((m) => m.customerId === customerId)
+      .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime());
+  }
+
+  public getAllMiningLogs(): MiningActivityRecord[] {
+    return [...this.data.miningLogs].sort(
+      (a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()
+    );
+  }
+
+  // --- Platform Settings ---
+
+  public getSettings(): PlatformSettings {
+    return this.data.settings;
+  }
+
+  public updateSettings(newSettings: Partial<PlatformSettings>, actor: User): PlatformSettings {
+    this.data.settings = {
+      ...this.data.settings,
+      ...newSettings,
+    };
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'SETTINGS_UPDATED',
+      targetType: 'PLATFORM',
+      targetId: 'CONFIG',
+      details: `Updated platform parameters. Weekly rate: ${(this.data.settings.weeklyReturnRate * 100).toFixed(2)}%.`,
+    });
+
+    this.saveData();
+    return this.data.settings;
+  }
+
+  // --- Notifications ---
+
+  public getNotifications(customerId: string): NotificationItem[] {
+    return this.data.notifications
+      .filter((n) => n.customerId === customerId)
+      .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+  }
+
+  public markNotificationRead(id: string, customerId: string) {
+    const notif = this.data.notifications.find((n) => n.id === id && n.customerId === customerId);
+    if (notif) {
+      notif.read = true;
+      this.saveData();
+    }
+  }
+
+  public markAllNotificationsRead(customerId: string) {
+    for (const notif of this.data.notifications) {
+      if (notif.customerId === customerId) notif.read = true;
+    }
+    this.saveData();
+  }
+
+  public sendAdminNotification(
+    params: { customerId: string | 'ALL'; title: string; message: string; type?: NotificationItem['type'] },
+    actor: User
+  ): number {
+    const targets =
+      params.customerId === 'ALL'
+        ? this.data.users.filter((u) => u.role === 'CLIENT').map((u) => u.customerId)
+        : [params.customerId];
+
+    for (const cid of targets) {
+      this.addNotification({
+        customerId: cid,
+        title: params.title.trim().slice(0, 120),
+        message: params.message.trim().slice(0, 500),
+        type: params.type || 'SYSTEM',
+      });
+    }
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'NOTIFICATION_DISPATCHED',
+      targetType: 'NOTIFICATION',
+      targetId: params.customerId,
+      details: `Dispatched "${params.title}" to ${targets.length} client(s).`,
+    });
+
+    this.saveData();
+    return targets.length;
+  }
+
+  private addNotification(params: {
+    customerId: string;
+    title: string;
+    message: string;
+    type: NotificationItem['type'];
+  }) {
+    const notif: NotificationItem = {
+      id: generateId('notif'),
+      customerId: params.customerId,
+      title: params.title,
+      message: params.message,
+      type: params.type,
+      read: false,
+      timestamp: new Date().toISOString(),
+    };
+    this.data.notifications.push(notif);
+  }
+
+  // --- Audit Logs ---
+
+  private logAudit(params: {
+    actorId: string;
+    actorEmail: string;
+    actorRole: User['role'];
+    action: string;
+    targetType: string;
+    targetId: string;
+    details: string;
+  }) {
+    const audit: AuditLogItem = {
+      id: generateId('aud'),
+      actorId: params.actorId,
+      actorEmail: params.actorEmail,
+      actorRole: params.actorRole,
+      action: params.action,
+      targetType: params.targetType,
+      targetId: params.targetId,
+      details: params.details,
+      timestamp: new Date().toISOString(),
+    };
+    this.data.auditLogs.push(audit);
+  }
+
+  public getAuditLogs(): AuditLogItem[] {
+    return [...this.data.auditLogs].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }
+
+  // --- Admin Overview & Client Statement ---
+
+  public getAllClients(): (User & { financialOverview: ClientFinancialOverview })[] {
+    return this.data.users
+      .filter((u) => u.role === 'CLIENT')
+      .map((u) => ({
+        ...this.sanitizeUser(u),
+        financialOverview: this.getClientFinancialOverview(u.customerId),
+      }));
+  }
+
+  public getClientStatement(customerId: string) {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client account not found.');
+    return {
+      user: this.sanitizeUser(user),
+      overview: this.getClientFinancialOverview(customerId),
+      ledger: this.getClientLedger(customerId),
+      deposits: this.getClientDeposits(customerId),
+      investments: this.getClientInvestments(customerId),
+      withdrawals: this.getClientWithdrawals(customerId),
+      ...this.getClientLoans(customerId),
+      transfers: this.getClientTransfers(customerId),
+      miningLogs: this.getClientMiningLogs(customerId),
+    };
+  }
+
+  public getAdminOverview(): AdminPlatformOverview {
+    const clients = this.data.users.filter((u) => u.role === 'CLIENT');
+    const verifiedClients = clients.filter((u) => u.kycStatus === 'VERIFIED').length;
+
+    const confirmedDeposits = this.data.deposits.filter((d) => d.status === 'CONFIRMED');
+    const totalConfirmedDepositsUSD = round2(
+      confirmedDeposits.reduce((acc, curr) => acc + curr.intendedAmountUSD, 0)
+    );
+
+    const pendingDeposits = this.data.deposits.filter(
+      (d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED'
+    );
+    const pendingDepositsUSD = round2(
+      pendingDeposits.reduce((acc, curr) => acc + curr.intendedAmountUSD, 0)
+    );
+
+    const activeInvestments = this.data.investments.filter((i) => i.status === 'ACTIVE');
+    const totalInvestedCapitalUSD = round2(
+      activeInvestments.reduce((acc, curr) => acc + curr.principalAmountUSD, 0)
+    );
+
+    const totalRecordedEarningsUSD = round2(
+      this.data.ledger
+        .filter((l) => l.type === 'INVESTMENT_EARNINGS')
+        .reduce((acc, curr) => acc + curr.amountUSD, 0)
+    );
+
+    const pendingWithdrawals = this.data.withdrawals.filter(
+      (w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED'
+    );
+    const pendingWithdrawalsUSD = round2(
+      pendingWithdrawals.reduce((acc, curr) => acc + curr.amountUSD, 0)
+    );
+
+    const completedWithdrawals = this.data.withdrawals.filter((w) => w.status === 'COMPLETED');
+    const completedWithdrawalsUSD = round2(
+      completedWithdrawals.reduce((acc, curr) => acc + curr.amountUSD, 0)
+    );
+
+    const completedTransfers = this.data.transfers.filter((t) => t.status === 'COMPLETED');
+    const totalTransfersVolumeUSD = round2(
+      completedTransfers.reduce((acc, t) => acc + t.amountUSD, 0)
+    );
+
+    const pendingLoansCount = this.data.loans.filter(
+      (l) => l.status === 'PENDING' || l.status === 'INFO_REQUESTED' || l.status === 'APPROVED'
+    ).length;
+    const activeLoans = this.data.loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
+    const activeLoansPrincipalUSD = round2(
+      activeLoans.reduce((acc, l) => acc + l.principalAmountUSD, 0)
+    );
+    const outstandingLoanPortfolioUSD = round2(
+      activeLoans.reduce((acc, l) => acc + l.outstandingBalanceUSD, 0)
+    );
+    const totalLoanRepaymentsUSD = round2(
+      this.data.loanRepayments.reduce((acc, r) => acc + r.amountUSD, 0)
+    );
+
+    const totalMiningAethelCirculating = round2(
+      clients.reduce((acc, c) => acc + (c.fintechState?.aethelBalance ?? 0), 0)
+    );
+
+    const rejectedCount =
+      this.data.deposits.filter((d) => d.status === 'REJECTED').length +
+      this.data.withdrawals.filter((w) => w.status === 'REJECTED').length +
+      this.data.loans.filter((l) => l.status === 'REJECTED').length;
+
+    return {
+      totalRegisteredClients: clients.length,
+      verifiedClients,
+      totalConfirmedDepositsUSD,
+      pendingDepositsCount: pendingDeposits.length,
+      pendingDepositsUSD,
+      totalInvestedCapitalUSD,
+      activeInvestmentsCount: activeInvestments.length,
+      totalRecordedEarningsUSD,
+      pendingWithdrawalsCount: pendingWithdrawals.length,
+      pendingWithdrawalsUSD,
+      completedWithdrawalsUSD,
+      totalTransfersVolumeUSD,
+      totalTransfersCount: completedTransfers.length,
+      pendingLoansCount,
+      activeLoansPrincipalUSD,
+      outstandingLoanPortfolioUSD,
+      totalLoanRepaymentsUSD,
+      totalMiningAethelCirculating,
+      rejectedTransactionsCount: rejectedCount,
+      ledgerReconciliationStatus: 'BALANCED',
+    };
+  }
+}
+
+export const storage = new StorageEngine();

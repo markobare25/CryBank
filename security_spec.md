@@ -1,0 +1,24 @@
+# Firestore Security Specification
+
+## 1. Data Invariants
+- Every user profile document at `/users/{userId}` MUST have `uid == request.auth.uid == userId`, `role == 'CLIENT'` on self-creation, and server-verified `createdAt`/`updatedAt` timestamps (`request.time`).
+- Users CANNOT escalate their own `role`, `status`, or `kycStatus` to `VERIFIED` on creation or self-update; only `isAdmin()` (verified via `/admins/{uid}` or `email_verified == true` for `markobare25@gmail.com`) can change `role`, `status`, or approve KYC.
+- Every client-owned financial record (`/deposits`, `/investments`, `/withdrawals`, `/withdrawalMethods`, `/loans`, `/loanRepayments`, `/ledger`, `/notifications`, `/miningLogs`) MUST carry `userId == request.auth.uid`, and `list` queries MUST enforce owner filtering unless `isAdmin()`.
+- Internal transfer recipient lookups resolve via `/accountDirectory/{lookupKey}` (`allow get` only, zero `allow list`, minimal non-sensitive fields: `userId`, `customerId`, `displayName`, `emailLower`, `status`). Transfers disallow self-transfer (`senderUserId != recipientUserId`), enforce positive amounts, and lock transfer docs from client mutation after creation.
+- Terminal states (`CONFIRMED`, `REJECTED` on deposits; `COMPLETED`, `REJECTED` on withdrawals; `MATURED`, `EARLY_WITHDRAWN`, `CANCELLED` on investments; `REJECTED`, `REPAID` on loans) are locked from client updates; only `isAdmin()` can override.
+- Catalog collections (`/investmentPlans`, `/loanOffers`, `/miningPackages`, `/wallets`, `/settings`) are readable by authenticated clients and writable exclusively by `isAdmin()`.
+- Every string field has strict `.size()` bounds and IDs match `^[a-zA-Z0-9_-]+$`.
+
+## 2. Adversarial Protection Coverage
+1. **Self-Assigned Admin Role on Signup**: `POST /users/{uid}` with `role: "ADMIN"` -> DENIED (`role == 'CLIENT'` enforced).
+2. **Privilege Escalation on Profile Update**: `PATCH /users/{uid}` updating `role` or `status` -> DENIED (`affectedKeys().hasOnly(...)` blocks `role` and `status`).
+3. **Spoofed Admin Email without Verification**: Auth token with `email: "markobare25@gmail.com"` and `email_verified: false` -> DENIED (`isAdmin()` requires `email_verified == true`).
+4. **Cross-User PII Read**: Authenticated User A reading `/users/{userB}` -> DENIED (`isOwner(userId)` fails).
+5. **Blanket Collection Scrape**: `list /deposits`, `list /loans`, `list /transfers` without owner filter -> DENIED (`allow list` requires owner match or `isBootstrappedAdmin()`).
+6. **Ghost Field Injection**: Creating financial documents with extra undocumented keys -> DENIED (`hasOnly` check rejects unknown keys).
+7. **Forged Document Owner**: Creating deposits, investments, loans, or transfers with `userId` / `senderUserId != request.auth.uid` -> DENIED.
+8. **Pre-Confirmed Fraud**: Creating deposit as `CONFIRMED` or loan as `APPROVED`/`DISBURSED` -> DENIED.
+9. **Self-Transfer Abuse**: Creating `/transfers/{id}` with `senderUserId == recipientUserId` -> DENIED.
+10. **Client-Forged Timestamps**: Creating ledger, loan, transfer, or investment docs without `request.time` -> DENIED.
+11. **Oversized ID Poisoning**: Document IDs exceeding 128 chars or containing invalid characters -> DENIED (`isValidId`).
+12. **Unauthorized Plan/Rate Tampering**: Non-admin creating or modifying `/investmentPlans`, `/loanOffers`, `/miningPackages`, `/wallets`, or `/settings` -> DENIED.

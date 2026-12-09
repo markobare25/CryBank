@@ -1,0 +1,484 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account, KYC status, role, and persisted account state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "country": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
+        "kycStatus": { "type": "string", "enum": ["UNVERIFIED", "SUBMITTED", "VERIFIED", "REJECTED"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "twoFactorEnabled": { "type": "boolean" },
+        "referralCode": { "type": "string", "maxLength": 40 },
+        "sampleBalanceUSDT": { "type": "number" },
+        "investedBalanceUSDT": { "type": "number" },
+        "aethelBalance": { "type": "number" },
+        "referralsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "customerId", "fullName", "email", "role", "kycStatus", "status", "twoFactorEnabled", "createdAt", "updatedAt"]
+    },
+    "AccountDirectoryEntry": {
+      "title": "AccountDirectoryEntry",
+      "description": "Minimal non-sensitive recipient lookup index for verified internal transfers.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "emailLower": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "displayName", "emailLower", "status", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted administrator access marker keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "CryptoWallet": {
+      "title": "CryptoWallet",
+      "description": "Company cryptocurrency deposit channel configuration.",
+      "type": "object",
+      "properties": {
+        "currency": { "type": "string", "enum": ["BTC", "ETH", "USDT"] },
+        "network": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "address": { "type": "string", "minLength": 10, "maxLength": 200 },
+        "qrCodeNote": { "type": "string", "maxLength": 500 },
+        "isActive": { "type": "boolean" },
+        "minDepositUSD": { "type": "number" },
+        "requiredConfirmations": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["currency", "network", "address", "isActive", "minDepositUSD", "requiredConfirmations", "updatedAt"]
+    },
+    "DepositRequest": {
+      "title": "DepositRequest",
+      "description": "Client deposit request and verification state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "userEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "method": { "type": "string", "enum": ["CRYPTO", "BANK_WIRE"] },
+        "currency": { "type": "string", "enum": ["BTC", "ETH", "USDT", "USD_WIRE"] },
+        "network": { "type": "string", "maxLength": 100 },
+        "walletAddress": { "type": "string", "maxLength": 200 },
+        "intendedAmountUSD": { "type": "number" },
+        "cryptoAmount": { "type": "string", "maxLength": 64 },
+        "txHash": { "type": "string", "maxLength": 160 },
+        "proofFileName": { "type": "string", "maxLength": 255 },
+        "proofNote": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["AWAITING_PAYMENT", "PENDING_CONFIRMATION", "UNDER_REVIEW", "CONFIRMED", "REJECTED"] },
+        "confirmations": { "type": "number" },
+        "requiredConfirmations": { "type": "number" },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "userEmail", "currency", "network", "walletAddress", "intendedAmountUSD", "status", "confirmations", "requiredConfirmations", "createdAt", "updatedAt"]
+    },
+    "InvestmentPlan": {
+      "title": "InvestmentPlan",
+      "description": "Admin-configured investment package with rate and term rules.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "minInvestmentUSD": { "type": "number" },
+        "maxInvestmentUSD": { "type": "number" },
+        "weeklyRate": { "type": "number" },
+        "durationOptionsWeeks": { "type": "array" },
+        "paymentFrequency": { "type": "string", "enum": ["WEEKLY", "MONTHLY", "AT_MATURITY"] },
+        "earlyWithdrawalAllowed": { "type": "boolean" },
+        "earlyWithdrawalPenaltyPercent": { "type": "number" },
+        "riskDisclosure": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "minInvestmentUSD", "maxInvestmentUSD", "weeklyRate", "durationOptionsWeeks", "paymentFrequency", "earlyWithdrawalAllowed", "earlyWithdrawalPenaltyPercent", "status", "updatedAt"]
+    },
+    "Investment": {
+      "title": "Investment",
+      "description": "Client term investment allocation and accrued earnings.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 120 },
+        "principalAmountUSD": { "type": "number" },
+        "weeklyRate": { "type": "number" },
+        "durationWeeks": { "type": "number" },
+        "paymentFrequency": { "type": "string", "enum": ["WEEKLY", "MONTHLY", "AT_MATURITY"] },
+        "earlyWithdrawalAllowed": { "type": "boolean" },
+        "earlyWithdrawalPenaltyPercent": { "type": "number" },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "maturityDate": { "type": "string", "maxLength": 64 },
+        "accumulatedEarningsUSD": { "type": "number" },
+        "expectedTotalEarningsUSD": { "type": "number" },
+        "lastAccrualDate": { "type": "string", "maxLength": 64 },
+        "nextAccrualDate": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["ACTIVE", "MATURED", "EARLY_WITHDRAWN", "CANCELLED"] },
+        "termsApproved": { "type": "boolean" },
+        "termsVersion": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "principalAmountUSD", "weeklyRate", "durationWeeks", "startDate", "maturityDate", "accumulatedEarningsUSD", "lastAccrualDate", "nextAccrualDate", "status", "termsApproved", "termsVersion", "createdAt", "updatedAt"]
+    },
+    "WithdrawalMethod": {
+      "title": "WithdrawalMethod",
+      "description": "Saved beneficiary payout address or bank destination.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "label": { "type": "string", "maxLength": 100 },
+        "type": { "type": "string", "enum": ["CRYPTO", "BANK"] },
+        "currency": { "type": "string", "enum": ["BTC", "ETH", "USDT", "USD_WIRE"] },
+        "network": { "type": "string", "maxLength": 100 },
+        "destinationAddress": { "type": "string", "maxLength": 200 },
+        "isDefault": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "label", "type", "currency", "network", "destinationAddress", "isDefault", "createdAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Client withdrawal request awaiting compliance review and dispatch.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "enum": ["BTC", "ETH", "USDT", "USD_WIRE"] },
+        "network": { "type": "string", "maxLength": 100 },
+        "destinationAddress": { "type": "string", "maxLength": 200 },
+        "beneficiaryLabel": { "type": "string", "maxLength": 100 },
+        "amountUSD": { "type": "number" },
+        "feeUSD": { "type": "number" },
+        "netAmountUSD": { "type": "number" },
+        "status": { "type": "string", "enum": ["SUBMITTED", "PENDING_REVIEW", "APPROVED", "PROCESSING", "COMPLETED", "REJECTED"] },
+        "blockchainTxRef": { "type": "string", "maxLength": 160 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "userEmail", "currency", "network", "destinationAddress", "amountUSD", "feeUSD", "netAmountUSD", "status", "submittedAt", "updatedAt"]
+    },
+    "LoanOffer": {
+      "title": "LoanOffer",
+      "description": "Admin-configured credit facility offer.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "minLoanUSD": { "type": "number" },
+        "maxLoanUSD": { "type": "number" },
+        "monthlyInterestRatePercent": { "type": "number" },
+        "durationOptionsMonths": { "type": "array" },
+        "repaymentFrequency": { "type": "string", "enum": ["MONTHLY", "BIWEEKLY"] },
+        "eligibilityNote": { "type": "string", "maxLength": 300 },
+        "requiresKycVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "minLoanUSD", "maxLoanUSD", "monthlyInterestRatePercent", "durationOptionsMonths", "repaymentFrequency", "requiresKycVerified", "status", "updatedAt"]
+    },
+    "LoanApplication": {
+      "title": "LoanApplication",
+      "description": "Client loan application, underwriting status, disbursement and balance tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "userEmail": { "type": "string", "maxLength": 200 },
+        "offerId": { "type": "string", "maxLength": 64 },
+        "offerName": { "type": "string", "maxLength": 120 },
+        "principalAmountUSD": { "type": "number" },
+        "durationMonths": { "type": "number" },
+        "monthlyInterestRatePercent": { "type": "number" },
+        "repaymentFrequency": { "type": "string", "enum": ["MONTHLY", "BIWEEKLY"] },
+        "monthlyRepaymentUSD": { "type": "number" },
+        "totalInterestPayableUSD": { "type": "number" },
+        "totalRepaymentUSD": { "type": "number" },
+        "outstandingBalanceUSD": { "type": "number" },
+        "totalPaidUSD": { "type": "number" },
+        "purpose": { "type": "string", "maxLength": 300 },
+        "additionalInfoRequested": { "type": "string", "maxLength": 300 },
+        "clientInfoResponse": { "type": "string", "maxLength": 500 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["PENDING", "INFO_REQUESTED", "APPROVED", "DISBURSED", "ACTIVE", "REJECTED", "REPAID"] },
+        "schedule": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "referenceNumber", "customerId", "userEmail", "offerId", "offerName", "principalAmountUSD", "durationMonths", "monthlyInterestRatePercent", "repaymentFrequency", "monthlyRepaymentUSD", "totalInterestPayableUSD", "totalRepaymentUSD", "outstandingBalanceUSD", "totalPaidUSD", "purpose", "status", "createdAt", "updatedAt"]
+    },
+    "LoanRepayment": {
+      "title": "LoanRepayment",
+      "description": "Loan installment or payoff record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "loanId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "amountUSD": { "type": "number" },
+        "principalPaidUSD": { "type": "number" },
+        "interestPaidUSD": { "type": "number" },
+        "remainingBalanceAfterUSD": { "type": "number" },
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "loanId", "customerId", "amountUSD", "principalPaidUSD", "interestPaidUSD", "remainingBalanceAfterUSD", "referenceNumber", "createdAt"]
+    },
+    "InternalTransfer": {
+      "title": "InternalTransfer",
+      "description": "Verified internal account-to-account transfer.",
+      "type": "object",
+      "properties": {
+        "referenceNumber": { "type": "string", "maxLength": 64 },
+        "senderUserId": { "type": "string", "maxLength": 128 },
+        "senderCustomerId": { "type": "string", "maxLength": 32 },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "senderEmail": { "type": "string", "maxLength": 200 },
+        "recipientUserId": { "type": "string", "maxLength": 128 },
+        "recipientCustomerId": { "type": "string", "maxLength": 32 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "recipientEmail": { "type": "string", "maxLength": 200 },
+        "amountUSD": { "type": "number" },
+        "feeUSD": { "type": "number" },
+        "note": { "type": "string", "maxLength": 300 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["COMPLETED", "REVERSED", "FAILED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceNumber", "senderUserId", "senderCustomerId", "senderName", "senderEmail", "recipientUserId", "recipientCustomerId", "recipientName", "recipientEmail", "amountUSD", "feeUSD", "idempotencyKey", "status", "createdAt"]
+    },
+    "MiningPackage": {
+      "title": "MiningPackage",
+      "description": "Admin-managed computational mining allocation tier.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "hashRateTH": { "type": "number" },
+        "multiplier": { "type": "number" },
+        "dailyCapUSDT": { "type": "number" },
+        "durationHours": { "type": "number" },
+        "minAccountBalanceUSD": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "hashRateTH", "multiplier", "dailyCapUSDT", "durationHours", "minAccountBalanceUSD", "status", "updatedAt"]
+    },
+    "MiningActivityRecord": {
+      "title": "MiningActivityRecord",
+      "description": "Completed 24-hour computational mining cycle log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "packageId": { "type": "string", "maxLength": 64 },
+        "packageName": { "type": "string", "maxLength": 120 },
+        "durationSeconds": { "type": "number" },
+        "aethelEarned": { "type": "number" },
+        "usdtEquivalent": { "type": "number" },
+        "hashRateTH": { "type": "number" },
+        "startedAt": { "type": "string", "maxLength": 64 },
+        "completedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "packageName", "durationSeconds", "aethelEarned", "usdtEquivalent", "hashRateTH", "startedAt", "completedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Double-entry accounting transaction record for a client.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "DEPOSIT_CONFIRMED",
+            "INVESTMENT_COMMITTED",
+            "INVESTMENT_EARNINGS",
+            "INVESTMENT_PRINCIPAL_RELEASE",
+            "INVESTMENT_EARLY_EXIT",
+            "WITHDRAWAL_LOCK",
+            "WITHDRAWAL_PROCESSED",
+            "WITHDRAWAL_REFUND",
+            "LOAN_DISBURSED",
+            "LOAN_REPAYMENT",
+            "TRANSFER_OUT",
+            "TRANSFER_IN",
+            "MINING_CLAIM",
+            "FEE_CHARGED"
+          ]
+        },
+        "amountUSD": { "type": "number" },
+        "referenceId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 500 },
+        "balanceAfterUSD": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "type", "amountUSD", "referenceId", "description", "balanceAfterUSD", "createdAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User account notification item.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 500 },
+        "type": { "type": "string", "enum": ["DEPOSIT", "INVESTMENT", "EARNINGS", "WITHDRAWAL", "TRANSFER", "LOAN", "MINING", "SECURITY", "SYSTEM"] },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "title", "message", "type", "read", "createdAt", "updatedAt"]
+    },
+    "AuditLogItem": {
+      "title": "AuditLogItem",
+      "description": "Immutable platform compliance and authentication audit event.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "actorRole": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorEmail", "actorRole", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration and legal clearance parameters.",
+      "type": "object",
+      "properties": {
+        "weeklyReturnRate": { "type": "number" },
+        "isReturnGuaranteed": { "type": "boolean" },
+        "minDepositUSD": { "type": "number" },
+        "minWithdrawalUSD": { "type": "number" },
+        "withdrawalFeePercentage": { "type": "number" },
+        "defaultTermDurationWeeks": { "type": "number" },
+        "defaultLoanMonthlyRatePercent": { "type": "number" },
+        "maxLoanAmountUSD": { "type": "number" },
+        "internalTransferFeePercent": { "type": "number" },
+        "internalTransferDailyLimitUSD": { "type": "number" },
+        "miningTokenPriceUSDT": { "type": "number" },
+        "bankingNotice": { "type": "string", "maxLength": 500 },
+        "legalTermsApproved": { "type": "boolean" },
+        "legalApprovalDate": { "type": "string", "maxLength": 32 },
+        "complianceReviewNote": { "type": "string", "maxLength": 500 },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "supportEmail": { "type": "string", "maxLength": 200 },
+        "regulatoryJurisdiction": { "type": "string", "maxLength": 200 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["weeklyReturnRate", "isReturnGuaranteed", "minDepositUSD", "minWithdrawalUSD", "withdrawalFeePercentage", "defaultTermDurationWeeks", "legalTermsApproved", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and persisted account balances."
+    },
+    "/accountDirectory/{lookupKey}": {
+      "schema": { "$ref": "#/entities/AccountDirectoryEntry" },
+      "description": "Minimal non-sensitive recipient lookup index for internal transfers."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role documents keyed by Firebase Auth UID."
+    },
+    "/wallets/{walletId}": {
+      "schema": { "$ref": "#/entities/CryptoWallet" },
+      "description": "Active company deposit channels."
+    },
+    "/deposits/{depositId}": {
+      "schema": { "$ref": "#/entities/DepositRequest" },
+      "description": "Client deposit requests."
+    },
+    "/investmentPlans/{planId}": {
+      "schema": { "$ref": "#/entities/InvestmentPlan" },
+      "description": "Admin-managed investment plan catalog."
+    },
+    "/investments/{investmentId}": {
+      "schema": { "$ref": "#/entities/Investment" },
+      "description": "Client term investments."
+    },
+    "/withdrawalMethods/{methodId}": {
+      "schema": { "$ref": "#/entities/WithdrawalMethod" },
+      "description": "Saved client withdrawal beneficiary channels."
+    },
+    "/withdrawals/{withdrawalId}": {
+      "schema": { "$ref": "#/entities/WithdrawalRequest" },
+      "description": "Client withdrawal requests."
+    },
+    "/loanOffers/{offerId}": {
+      "schema": { "$ref": "#/entities/LoanOffer" },
+      "description": "Admin-managed credit facility offers."
+    },
+    "/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/LoanApplication" },
+      "description": "Client loan applications and active credit balances."
+    },
+    "/loanRepayments/{repaymentId}": {
+      "schema": { "$ref": "#/entities/LoanRepayment" },
+      "description": "Loan repayment transactions."
+    },
+    "/transfers/{transferId}": {
+      "schema": { "$ref": "#/entities/InternalTransfer" },
+      "description": "Internal account-to-account transfers."
+    },
+    "/miningPackages/{packageId}": {
+      "schema": { "$ref": "#/entities/MiningPackage" },
+      "description": "Admin-managed mining packages."
+    },
+    "/miningLogs/{logId}": {
+      "schema": { "$ref": "#/entities/MiningActivityRecord" },
+      "description": "Client computational mining activity history."
+    },
+    "/ledger/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Double-entry ledger entries."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User account notifications."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogItem" },
+      "description": "Platform audit logs."
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Platform configuration parameters."
+    }
+  }
+}

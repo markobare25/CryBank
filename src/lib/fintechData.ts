@@ -1,0 +1,481 @@
+import type {
+  InvitedFriend,
+  ReferralTier,
+  MiningState,
+  InvestmentPlan,
+  LoanOffer,
+  LoanScheduleItem,
+  LoanFrequency,
+  MiningPackage,
+} from '../types/index.ts';
+
+export const REFERRAL_INVESTMENT_COMMISSION_RATE = 0.015; // 1.5% of referred client's investment
+export const BORROW_MONTHLY_INTEREST_RATE = 0.015; // Default 1.5% monthly rate reference
+
+export const REFERRAL_TIERS: ReferralTier[] = [
+  {
+    level: 0,
+    name: 'Starter Tier',
+    minReferrals: 0,
+    maxReferrals: 0,
+    miningRateMultiplier: 1.0,
+    miningRatePercent: 100,
+    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+    dailyMiningCapUSDT: 5.0,
+    perks: [
+      'Standard 100% computational mining rate (0.045 AETHEL/sec)',
+      'Bronze unlocks at 10 referrals',
+      '1.5% commission on referred client investments',
+    ],
+  },
+  {
+    level: 1,
+    name: 'Bronze Tier',
+    minReferrals: 10,
+    maxReferrals: 99,
+    miningRateMultiplier: 1.5,
+    miningRatePercent: 150,
+    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+    dailyMiningCapUSDT: 25.0,
+    perks: [
+      '150% mining rate (+50% boost) at 10 referrals',
+      '25 USDT/day mining cap',
+      '1.5% commission on referred client investments',
+    ],
+  },
+  {
+    level: 2,
+    name: 'Silver Tier',
+    minReferrals: 100,
+    maxReferrals: 249,
+    miningRateMultiplier: 2.25,
+    miningRatePercent: 225,
+    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+    dailyMiningCapUSDT: 100.0,
+    perks: [
+      '225% mining rate (+125% boost) at 100 referrals',
+      '100 USDT/day mining cap',
+      '1.5% commission on referred client investments',
+    ],
+  },
+  {
+    level: 3,
+    name: 'Gold Tier',
+    minReferrals: 250,
+    maxReferrals: 499,
+    miningRateMultiplier: 3.5,
+    miningRatePercent: 350,
+    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+    dailyMiningCapUSDT: 250.0,
+    perks: [
+      '350% mining rate (+250% boost) at 250 referrals',
+      '250 USDT/day mining cap',
+      '1.5% commission on referred client investments',
+    ],
+  },
+  {
+    level: 4,
+    name: 'Platinum Tier',
+    minReferrals: 500,
+    maxReferrals: null,
+    miningRateMultiplier: 5.0,
+    miningRatePercent: 500,
+    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+    dailyMiningCapUSDT: 500.0,
+    perks: [
+      '500% mining rate (+400% boost) at 500 referrals',
+      '500 USDT/day mining cap',
+      '1.5% commission on referred client investments',
+    ],
+  },
+];
+
+export function getReferralTierForCount(referralsCount: number): ReferralTier {
+  const count = Math.max(0, Math.floor(referralsCount) || 0);
+  if (count >= 500) return REFERRAL_TIERS[4];
+  if (count >= 250) return REFERRAL_TIERS[3];
+  if (count >= 100) return REFERRAL_TIERS[2];
+  if (count >= 10) return REFERRAL_TIERS[1];
+  return REFERRAL_TIERS[0];
+}
+
+export function getNextReferralTier(referralsCount: number): ReferralTier | null {
+  const current = getReferralTierForCount(referralsCount);
+  const nextIndex = REFERRAL_TIERS.findIndex((t) => t.level === current.level) + 1;
+  return nextIndex < REFERRAL_TIERS.length ? REFERRAL_TIERS[nextIndex] : null;
+}
+
+export const INITIAL_INVITED_FRIENDS: InvitedFriend[] = [
+  {
+    id: 'ref-01',
+    name: 'Elena Rostova',
+    maskedEmail: 'e.ro***@zurich.ch',
+    joinedDate: '2026-10-14',
+    investedAmountUSDT: 5000.0,
+    miningActive: true,
+    commissionEarnedUSDT: 75.0,
+    tier: 'Gold',
+  },
+  {
+    id: 'ref-02',
+    name: 'Liam Chen',
+    maskedEmail: 'l.ch***@singapore.sg',
+    joinedDate: '2026-10-18',
+    investedAmountUSDT: 3200.0,
+    miningActive: true,
+    commissionEarnedUSDT: 48.0,
+    tier: 'Silver',
+  },
+  {
+    id: 'ref-03',
+    name: 'Tariq Al-Mansoor',
+    maskedEmail: 't.al***@dubai.ae',
+    joinedDate: '2026-10-22',
+    investedAmountUSDT: 8000.0,
+    miningActive: true,
+    commissionEarnedUSDT: 120.0,
+    tier: 'Gold',
+  },
+  {
+    id: 'ref-04',
+    name: 'Chloe Dubois',
+    maskedEmail: 'c.du***@paris.fr',
+    joinedDate: '2026-10-27',
+    investedAmountUSDT: 2000.0,
+    miningActive: false,
+    commissionEarnedUSDT: 30.0,
+    tier: 'Bronze',
+  },
+  {
+    id: 'ref-05',
+    name: 'Kevin Patel',
+    maskedEmail: 'k.pa***@london.uk',
+    joinedDate: '2026-11-01',
+    investedAmountUSDT: 1500.0,
+    miningActive: true,
+    commissionEarnedUSDT: 22.5,
+    tier: 'Bronze',
+  },
+];
+
+export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
+  {
+    id: 'plan-treasury-flex',
+    name: 'Treasury Liquidity Reserve',
+    description: 'Short-horizon capital allocation backed by institutional stablecoin market-neutral liquidity.',
+    minInvestmentUSD: 100,
+    maxInvestmentUSD: 25000,
+    weeklyRate: 0.0125,
+    durationOptionsWeeks: [4, 8, 12],
+    paymentFrequency: 'WEEKLY',
+    earlyWithdrawalAllowed: true,
+    earlyWithdrawalPenaltyPercent: 5,
+    riskDisclosure: 'Variable target rate subject to platform liquidity and market conditions. Projected figures are non-guaranteed.',
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+  {
+    id: 'plan-institutional-yield',
+    name: 'Aethelgard Core Yield Term',
+    description: 'Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.',
+    minInvestmentUSD: 500,
+    maxInvestmentUSD: 100000,
+    weeklyRate: 0.02,
+    durationOptionsWeeks: [12, 24, 36],
+    paymentFrequency: 'WEEKLY',
+    earlyWithdrawalAllowed: true,
+    earlyWithdrawalPenaltyPercent: 10,
+    riskDisclosure: 'Returns are calculated on eligible principal at the administrator-configured rate. Early redemption incurs the stated penalty on principal.',
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+  {
+    id: 'plan-private-credit',
+    name: 'Private Credit & Infrastructure Note',
+    description: 'Longer-duration institutional credit tranche with compounded monthly settlement or maturity release.',
+    minInvestmentUSD: 2500,
+    maxInvestmentUSD: 250000,
+    weeklyRate: 0.025,
+    durationOptionsWeeks: [24, 36, 52],
+    paymentFrequency: 'MONTHLY',
+    earlyWithdrawalAllowed: false,
+    earlyWithdrawalPenaltyPercent: 15,
+    riskDisclosure: 'Capital is committed through maturity. Principal and accrued distributions are released according to term schedule.',
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+];
+
+export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
+  {
+    id: 'loan-flex-credit',
+    name: 'Personal Liquidity Line',
+    description: 'Short-term revolving credit facility disbursed directly into your available Aethelgard account balance.',
+    minLoanUSD: 250,
+    maxLoanUSD: 15000,
+    monthlyInterestRatePercent: 1.5,
+    durationOptionsMonths: [3, 6, 12],
+    repaymentFrequency: 'MONTHLY',
+    eligibilityNote: 'Requires active account standing. Subject to compliance underwriting and admin approval.',
+    requiresKycVerified: false,
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+  {
+    id: 'loan-portfolio-bridge',
+    name: 'Portfolio Collateral Credit',
+    description: 'Structured credit facility for verified clients with active investment positions or verified KYC.',
+    minLoanUSD: 1000,
+    maxLoanUSD: 50000,
+    monthlyInterestRatePercent: 1.15,
+    durationOptionsMonths: [6, 12, 18, 24],
+    repaymentFrequency: 'MONTHLY',
+    eligibilityNote: 'Preferred rate for verified identity accounts with established platform history.',
+    requiresKycVerified: true,
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+];
+
+export const DEFAULT_MINING_PACKAGES: MiningPackage[] = [
+  {
+    id: 'mp-standard',
+    name: 'Standard Validator Node',
+    description: 'Baseline cloud computational allocation synced with your referral tier multiplier.',
+    hashRateTH: 1.45,
+    multiplier: 1.0,
+    dailyCapUSDT: 5.0,
+    durationHours: 24,
+    minAccountBalanceUSD: 0,
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+  {
+    id: 'mp-institutional',
+    name: 'Institutional Cluster Node',
+    description: 'High-throughput 24h validation cluster for funded client accounts.',
+    hashRateTH: 2.9,
+    multiplier: 1.5,
+    dailyCapUSDT: 25.0,
+    durationHours: 24,
+    minAccountBalanceUSD: 500,
+    status: 'ACTIVE',
+    updatedAt: '2026-09-15T00:00:00.000Z',
+  },
+];
+
+export interface LoanQuoteResult {
+  principalUSD: number;
+  durationMonths: number;
+  monthlyInterestRatePercent: number;
+  frequency: LoanFrequency;
+  periodicRepaymentUSD: number;
+  monthlyRepaymentUSD: number;
+  totalInterestPayableUSD: number;
+  totalRepaymentUSD: number;
+  schedule: LoanScheduleItem[];
+}
+
+export function calculateLoanQuote(
+  principalUSD: number,
+  monthlyInterestRatePercent: number,
+  durationMonths: number,
+  frequency: LoanFrequency = 'MONTHLY',
+  startDate: Date = new Date()
+): LoanQuoteResult {
+  const principal = Math.max(0, Math.round(principalUSD * 100) / 100);
+  const months = Math.max(1, Math.floor(durationMonths));
+  const periods = frequency === 'BIWEEKLY' ? months * 2 : months;
+  const monthlyRate = Math.max(0, monthlyInterestRatePercent) / 100;
+  const periodRate = frequency === 'BIWEEKLY' ? monthlyRate / 2 : monthlyRate;
+  const stepDays = frequency === 'BIWEEKLY' ? 14 : 30;
+
+  let periodicPayment = 0;
+  if (periodRate === 0) {
+    periodicPayment = principal / periods;
+  } else {
+    const factor = Math.pow(1 + periodRate, periods);
+    periodicPayment = (principal * periodRate * factor) / (factor - 1);
+  }
+  periodicPayment = Math.round(periodicPayment * 100) / 100;
+
+  const schedule: LoanScheduleItem[] = [];
+  let remaining = principal;
+  let totalInterest = 0;
+  let totalPaid = 0;
+
+  for (let i = 1; i <= periods; i++) {
+    const interest = Math.round(remaining * periodRate * 100) / 100;
+    let principalPart = Math.round((periodicPayment - interest) * 100) / 100;
+    let installmentTotal = periodicPayment;
+
+    if (i === periods || principalPart > remaining) {
+      principalPart = Math.round(remaining * 100) / 100;
+      installmentTotal = Math.round((principalPart + interest) * 100) / 100;
+    }
+
+    remaining = Math.max(0, Math.round((remaining - principalPart) * 100) / 100);
+    totalInterest = Math.round((totalInterest + interest) * 100) / 100;
+    totalPaid = Math.round((totalPaid + installmentTotal) * 100) / 100;
+
+    const due = new Date(startDate.getTime() + i * stepDays * 24 * 60 * 60 * 1000);
+
+    schedule.push({
+      installmentNumber: i,
+      dueDate: due.toISOString(),
+      principalComponentUSD: principalPart,
+      interestComponentUSD: interest,
+      totalPaymentUSD: installmentTotal,
+      remainingBalanceUSD: remaining,
+    });
+  }
+
+  const monthlyRepaymentUSD =
+    frequency === 'BIWEEKLY'
+      ? Math.round(periodicPayment * 2 * 100) / 100
+      : periodicPayment;
+
+  return {
+    principalUSD: principal,
+    durationMonths: months,
+    monthlyInterestRatePercent,
+    frequency,
+    periodicRepaymentUSD: periodicPayment,
+    monthlyRepaymentUSD,
+    totalInterestPayableUSD: totalInterest,
+    totalRepaymentUSD: totalPaid,
+    schedule,
+  };
+}
+
+export function calculateInvestmentProjection(
+  principalUSD: number,
+  weeklyRate: number,
+  durationWeeks: number
+) {
+  const principal = Math.max(0, Number(principalUSD) || 0);
+  const rate = Math.max(0, Number(weeklyRate) || 0);
+  const weeks = Math.max(1, Math.floor(durationWeeks) || 1);
+  const weeklyEarningsUSD = Math.round(principal * rate * 100) / 100;
+  const totalProjectedEarningsUSD = Math.round(weeklyEarningsUSD * weeks * 100) / 100;
+  const totalProjectedValueUSD = Math.round((principal + totalProjectedEarningsUSD) * 100) / 100;
+  return {
+    weeklyEarningsUSD,
+    totalProjectedEarningsUSD,
+    totalProjectedValueUSD,
+  };
+}
+
+export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per AETHEL
+export const MAX_MINING_SECONDS = 86399; // 23:59:59
+export const CYCLE_DURATION_SECONDS = 86400; // 24 Hours -> closes after 23:59:59
+export const AETHEL_PER_SECOND = 0.045;
+export const BASE_HASH_RATE_TH = 1.45;
+export const INVESTMENT_24H_RATE = 0.02;
+export const CYCLE_24H_MS = 24 * 60 * 60 * 1000;
+
+export interface InvestmentAccrualRecord {
+  id: string;
+  cycleNumber: number;
+  timestamp: number;
+  principalBaseUSDT: number;
+  increaseAmountUSDT: number;
+  totalInvestedAfterUSDT: number;
+}
+
+export function formatMiningTimer(totalSeconds: number): string {
+  const clamped = Math.max(0, Math.min(MAX_MINING_SECONDS, Math.floor(totalSeconds)));
+  const hrs = Math.floor(clamped / 3600);
+  const mins = Math.floor((clamped % 3600) / 60);
+  const secs = clamped % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function formatCountdownTimer(remainingMs: number): string {
+  const clampedSeconds = Math.max(0, Math.floor(remainingMs / 1000));
+  const hrs = Math.floor(clampedSeconds / 3600);
+  const mins = Math.floor((clampedSeconds % 3600) / 60);
+  const secs = clampedSeconds % 60;
+  return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export interface UserFintechState {
+  sampleBalanceUSDT: number;
+  investedBalanceUSDT: number;
+  investmentStartedAt?: number | null;
+  investmentLastAccrualAt?: number | null;
+  investmentAccruedUSDT?: number;
+  investmentCycleCount?: number;
+  investmentHistory?: InvestmentAccrualRecord[];
+  aethelBalance: number;
+  referralsCount: number;
+  mining: MiningState;
+}
+
+const STORAGE_KEY = 'aethelgard_fintech_state_v2';
+
+export const getDefaultFintechState = (): UserFintechState => ({
+  sampleBalanceUSDT: 0,
+  investedBalanceUSDT: 0,
+  investmentStartedAt: null,
+  investmentLastAccrualAt: null,
+  investmentAccruedUSDT: 0,
+  investmentCycleCount: 0,
+  investmentHistory: [],
+  aethelBalance: 0,
+  referralsCount: 0,
+  mining: {
+    isMining: false,
+    sessionStartedAt: null,
+    sessionElapsedSeconds: 0,
+    sessionClosed: false,
+    sessionBaseAethel: 0,
+    totalMinedAethel: 0,
+    sessionMinedAethel: 0,
+    hashRate: BASE_HASH_RATE_TH,
+    tokenPriceUSDT: TOKEN_PRICE_USDT,
+    dailyCapUSDT: 5.0,
+    activePackageId: 'mp-standard',
+  },
+});
+
+export const getStoredFintechState = (): UserFintechState => {
+  if (typeof window === 'undefined') {
+    return getDefaultFintechState();
+  }
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('aethelgard_fintech_state_v1');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      const defaults = getDefaultFintechState();
+      return {
+        ...defaults,
+        sampleBalanceUSDT: typeof parsed.sampleBalanceUSDT === 'number' ? parsed.sampleBalanceUSDT : defaults.sampleBalanceUSDT,
+        investedBalanceUSDT: typeof parsed.investedBalanceUSDT === 'number' ? parsed.investedBalanceUSDT : defaults.investedBalanceUSDT,
+        investmentStartedAt: parsed.investmentStartedAt ?? null,
+        investmentLastAccrualAt: parsed.investmentLastAccrualAt ?? null,
+        investmentAccruedUSDT: typeof parsed.investmentAccruedUSDT === 'number' ? parsed.investmentAccruedUSDT : 0,
+        investmentCycleCount: typeof parsed.investmentCycleCount === 'number' ? parsed.investmentCycleCount : 0,
+        investmentHistory: Array.isArray(parsed.investmentHistory) ? parsed.investmentHistory : [],
+        aethelBalance: typeof parsed.aethelBalance === 'number' ? parsed.aethelBalance : defaults.aethelBalance,
+        referralsCount: typeof parsed.referralsCount === 'number' ? parsed.referralsCount : defaults.referralsCount,
+        mining: {
+          ...defaults.mining,
+          ...(parsed.mining || {}),
+        },
+      };
+    }
+  } catch (e) {
+    console.error('Failed reading fintech state from storage:', e);
+  }
+  return getDefaultFintechState();
+};
+
+export const saveFintechState = (state: UserFintechState) => {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {
+    console.error('Failed writing fintech state to storage:', e);
+  }
+};

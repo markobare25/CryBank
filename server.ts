@@ -1,0 +1,746 @@
+import express from 'express';
+import type { Request, Response, NextFunction } from 'express';
+import path from 'path';
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+import { storage } from './src/server/storage.ts';
+import type { User } from './src/types/index.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+interface AuthenticatedRequest extends Request {
+  user?: User;
+}
+
+const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    res.status(401).json({ error: 'Authentication required. Please sign in.' });
+    return;
+  }
+
+  const token = authHeader.split(' ')[1];
+  const user = storage.verifySessionToken(token);
+  if (!user) {
+    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+    return;
+  }
+
+  req.user = user;
+  next();
+};
+
+const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+  requireAuth(req, res, () => {
+    if (req.user?.role !== 'ADMIN') {
+      res.status(403).json({ error: 'Administrative clearance required for this operation.' });
+      return;
+    }
+    next();
+  });
+};
+
+// --- AUTH ROUTES ---
+
+app.post('/api/auth/register', (req: Request, res: Response) => {
+  try {
+    const { fullName, email, phone, country, password, confirmPassword, referralCode } = req.body;
+    if (!fullName || !email || !password) {
+      res.status(400).json({ error: 'All mandatory registration fields must be completed.' });
+      return;
+    }
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      res.status(400).json({ error: 'Passwords do not match.' });
+      return;
+    }
+    if (typeof password !== 'string' || password.length < 6) {
+      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+      return;
+    }
+
+    const { user, token } = storage.registerUser({
+      fullName,
+      email,
+      phone,
+      country,
+      password,
+      referralCode,
+    });
+
+    res.status(201).json({ user, token, message: 'Account successfully registered.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Registration failed.' });
+  }
+});
+
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body;
+    if (!email || !password) {
+      res.status(400).json({ error: 'Email and password are required.' });
+      return;
+    }
+
+    const { user, token } = storage.loginUser(email, password);
+    res.json({ user, token, message: 'Authenticated successfully.' });
+  } catch (err: any) {
+    res.status(401).json({ error: err.message || 'Authentication failed.' });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ user: req.user });
+});
+
+app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const updated = storage.updateClientProfile(req.user!.customerId, req.body || {});
+    res.json({ user: updated, message: 'Profile preferences saved.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
+  const { email } = req.body;
+  const user = storage.findUserByEmail(email);
+  if (!user) {
+    res.json({ message: 'If this email is registered, password recovery instructions have been sent.' });
+    return;
+  }
+  res.json({
+    message: `Password reset instructions dispatched to ${email}.`,
+  });
+});
+
+app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const updated = storage.updateKycStatus(req.user!.customerId, 'SUBMITTED', req.user!);
+    res.json({ user: updated, message: 'Identity documentation submitted for compliance review.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// --- PUBLIC & CLIENT ROUTES ---
+
+app.get('/api/public/settings', (_req: Request, res: Response) => {
+  res.json({ settings: storage.getSettings() });
+});
+
+app.get('/api/client/fintech-state', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const state = storage.getUserFintechState(req.user!.customerId);
+    res.json({ state });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/client/fintech-state', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const state = storage.saveUserFintechState(req.user!.customerId, req.body || {});
+    res.json({ state });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/overview', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const overview = storage.getClientFinancialOverview(req.user!.customerId);
+    const settings = storage.getSettings();
+    res.json({ overview, settings });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/wallets', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ wallets: storage.getActiveWallets() });
+});
+
+app.post('/api/client/deposits', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { method, currency, network, walletAddress, intendedAmountUSD, cryptoAmount, txHash, proofFileName, proofNote } = req.body;
+    const deposit = storage.submitDepositRequest({
+      customerId: req.user!.customerId,
+      userEmail: req.user!.email,
+      method,
+      currency,
+      network,
+      walletAddress,
+      intendedAmountUSD: parseFloat(intendedAmountUSD),
+      cryptoAmount,
+      txHash,
+      proofFileName,
+      proofNote,
+    });
+    res.status(201).json({ deposit, message: 'Deposit recorded. Awaiting verification.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/client/deposits/:id/tx-hash', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { txHash, proofFileName, proofNote } = req.body;
+    const deposit = storage.updateDepositTxHash(req.params.id, req.user!.customerId, txHash, proofFileName, proofNote);
+    res.json({ deposit, message: 'Settlement proof submitted. Verification queue active.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/deposits', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ deposits: storage.getClientDeposits(req.user!.customerId) });
+});
+
+// Investments & Plans
+app.get('/api/client/investment-plans', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ plans: storage.getInvestmentPlans(false) });
+});
+
+app.post('/api/client/investments', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { principalAmountUSD, termsAccepted, planId, durationWeeks } = req.body;
+    const inv = storage.activateInvestment(
+      req.user!.customerId,
+      parseFloat(principalAmountUSD),
+      termsAccepted === true,
+      planId,
+      durationWeeks ? parseInt(durationWeeks, 10) : undefined
+    );
+    res.status(201).json({
+      investment: inv,
+      message: `Investment of $${inv.principalAmountUSD.toLocaleString()} USD activated successfully.`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/investments/:id/withdraw', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const mode = req.body?.mode === 'EARLY' ? 'EARLY' : 'MATURED';
+    const result = storage.withdrawInvestment(req.params.id, req.user!.customerId, mode);
+    res.json({
+      ...result,
+      message: `Released $${result.releasedUSD.toLocaleString()} USD to your available balance.`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/investments', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ investments: storage.getClientInvestments(req.user!.customerId) });
+});
+
+// Withdrawal Methods & Withdrawals
+app.get('/api/client/withdrawal-methods', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ methods: storage.getWithdrawalMethods(req.user!.customerId) });
+});
+
+app.post('/api/client/withdrawal-methods', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const method = storage.saveWithdrawalMethod(req.user!.customerId, req.body);
+    res.status(201).json({ method, message: 'Beneficiary withdrawal method saved.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.delete('/api/client/withdrawal-methods/:id', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  storage.deleteWithdrawalMethod(req.params.id, req.user!.customerId);
+  res.json({ success: true });
+});
+
+app.post('/api/client/withdrawals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { currency, network, destinationAddress, beneficiaryLabel, amountUSD } = req.body;
+    const w = storage.submitWithdrawalRequest({
+      customerId: req.user!.customerId,
+      userEmail: req.user!.email,
+      currency,
+      network,
+      destinationAddress,
+      beneficiaryLabel,
+      amountUSD: parseFloat(amountUSD),
+    });
+    res.status(201).json({ withdrawal: w, message: 'Withdrawal request submitted for review.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/withdrawals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ withdrawals: storage.getClientWithdrawals(req.user!.customerId) });
+});
+
+// Loans & Repayments
+app.get('/api/client/loan-offers', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ offers: storage.getLoanOffers(false) });
+});
+
+app.get('/api/client/loans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json(storage.getClientLoans(req.user!.customerId));
+});
+
+app.post('/api/client/loans', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { offerId, principalAmountUSD, durationMonths, purpose } = req.body;
+    const loan = storage.applyForLoan({
+      customerId: req.user!.customerId,
+      userEmail: req.user!.email,
+      offerId,
+      principalAmountUSD: parseFloat(principalAmountUSD),
+      durationMonths: parseInt(durationMonths, 10),
+      purpose,
+    });
+    res.status(201).json({ loan, message: `Loan application ${loan.referenceNumber} submitted for review.` });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/loans/:id/respond-info', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.respondToLoanInfo(req.params.id, req.user!.customerId, req.body?.response || '');
+    res.json({ loan, message: 'Additional details submitted to underwriting.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/loans/:id/repay', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { amountUSD, note } = req.body;
+    const result = storage.repayLoan({
+      loanId: req.params.id,
+      customerId: req.user!.customerId,
+      amountUSD: parseFloat(amountUSD),
+      note,
+    });
+    res.json({
+      ...result,
+      message: `Repayment of $${result.repayment.amountUSD.toLocaleString()} USD processed.`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Internal Transfers
+app.get('/api/client/transfers', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ transfers: storage.getClientTransfers(req.user!.customerId) });
+});
+
+app.get('/api/client/transfers/lookup', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const identifier = String(req.query.identifier || '');
+    const recipient = storage.lookupTransferRecipient(identifier, req.user!.customerId);
+    res.json({ recipient });
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/transfers', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { recipientIdentifier, amountUSD, note, idempotencyKey } = req.body;
+    const transfer = storage.executeInternalTransfer({
+      senderCustomerId: req.user!.customerId,
+      recipientIdentifier,
+      amountUSD: parseFloat(amountUSD),
+      note,
+      idempotencyKey,
+    });
+    res.status(201).json({
+      transfer,
+      message: `Transferred $${transfer.amountUSD.toLocaleString()} USD to ${transfer.recipientName} (${transfer.referenceNumber}).`,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// Mining Packages & Activity
+app.get('/api/client/mining/packages', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ packages: storage.getMiningPackages(false) });
+});
+
+app.get('/api/client/mining/logs', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ logs: storage.getClientMiningLogs(req.user!.customerId) });
+});
+
+app.post('/api/client/mining/logs', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { packageId, packageName, durationSeconds, aethelEarned, hashRateTH, startedAt } = req.body;
+    const log = storage.recordMiningActivity({
+      customerId: req.user!.customerId,
+      packageId,
+      packageName,
+      durationSeconds: Number(durationSeconds),
+      aethelEarned: Number(aethelEarned),
+      hashRateTH: Number(hashRateTH),
+      startedAt,
+    });
+    res.status(201).json({ log });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/client/ledger', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ ledger: storage.getClientLedger(req.user!.customerId) });
+});
+
+app.get('/api/client/notifications', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ notifications: storage.getNotifications(req.user!.customerId) });
+});
+
+app.put('/api/client/notifications/:id/read', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  storage.markNotificationRead(req.params.id, req.user!.customerId);
+  res.json({ success: true });
+});
+
+app.put('/api/client/notifications/read-all', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  storage.markAllNotificationsRead(req.user!.customerId);
+  res.json({ success: true });
+});
+
+// --- ADMIN ROUTES ---
+
+app.get('/api/admin/overview', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({
+    overview: storage.getAdminOverview(),
+    settings: storage.getSettings(),
+  });
+});
+
+app.get('/api/admin/clients', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ clients: storage.getAllClients() });
+});
+
+app.get('/api/admin/clients/:id/statement', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json(storage.getClientStatement(req.params.id));
+  } catch (err: any) {
+    res.status(404).json({ error: err.message });
+  }
+});
+
+app.put('/api/admin/clients/:id/status', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { status } = req.body;
+    const client = storage.updateClientStatus(req.params.id, status, req.user!);
+    res.json({ client });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.put('/api/admin/clients/:id/kyc', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { kycStatus } = req.body;
+    const client = storage.updateKycStatus(req.params.id, kycStatus, req.user!);
+    res.json({ client });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/deposits', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ deposits: storage.getAllDeposits() });
+});
+
+app.post('/api/admin/deposits/verify-blockchain', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  const { txHash, currency } = req.body;
+  const result = storage.verifyBlockchainTx(txHash, currency);
+  res.json(result);
+});
+
+app.post('/api/admin/deposits/:id/approve', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { notes } = req.body;
+    const deposit = storage.approveDeposit(req.params.id, req.user!, notes);
+    res.json({ deposit, message: 'Deposit confirmed and credited to client ledger.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/deposits/:id/reject', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { reason } = req.body;
+    const deposit = storage.rejectDeposit(req.params.id, req.user!, reason || 'Failed verification');
+    res.json({ deposit, message: 'Deposit rejected.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/investment-plans', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ plans: storage.getInvestmentPlans(true) });
+});
+
+app.post('/api/admin/investment-plans', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const plan = storage.upsertInvestmentPlan(req.body, req.user!);
+    res.json({ plan, message: 'Investment package saved.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/investments', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ investments: storage.getAllInvestments() });
+});
+
+app.post('/api/admin/investments/accrue-batch', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  const result = storage.forceAccrualBatch(req.user!);
+  res.json({
+    result,
+    message: `Accrual batch executed. Distributed $${result.totalDistributedUSD.toFixed(2)} USD across ${result.processedCount} active investments.`,
+  });
+});
+
+app.get('/api/admin/withdrawals', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ withdrawals: storage.getAllWithdrawals() });
+});
+
+app.post('/api/admin/withdrawals/:id/approve', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const w = storage.approveWithdrawal(req.params.id, req.user!);
+    res.json({ withdrawal: w, message: 'Withdrawal approved for processing.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/withdrawals/:id/complete', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { blockchainTxRef } = req.body;
+    if (!blockchainTxRef) {
+      res.status(400).json({ error: 'Settlement or transaction reference is required.' });
+      return;
+    }
+    const w = storage.completeWithdrawal(req.params.id, blockchainTxRef, req.user!);
+    res.json({ withdrawal: w, message: 'Withdrawal marked completed.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/withdrawals/:id/reject', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { reason } = req.body;
+    const w = storage.rejectWithdrawal(req.params.id, reason || 'Compliance check rejection', req.user!);
+    res.json({ withdrawal: w, message: 'Withdrawal rejected and funds refunded to client ledger.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/loan-offers', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ offers: storage.getLoanOffers(true) });
+});
+
+app.post('/api/admin/loan-offers', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const offer = storage.upsertLoanOffer(req.body, req.user!);
+    res.json({ offer, message: 'Loan offer saved.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/loans', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json(storage.getAllLoans());
+});
+
+app.post('/api/admin/loans/:id/approve', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.approveLoan(req.params.id, req.user!);
+    res.json({ loan, message: 'Loan approved for disbursement.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/loans/:id/request-info', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.requestLoanInfo(req.params.id, req.body?.question || 'Please provide income verification.', req.user!);
+    res.json({ loan, message: 'Additional information requested from client.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/loans/:id/reject', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.rejectLoan(req.params.id, req.body?.reason || 'Did not meet underwriting requirements.', req.user!);
+    res.json({ loan, message: 'Loan application rejected.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/loans/:id/disburse', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.disburseLoan(req.params.id, req.user!);
+    res.json({ loan, message: 'Loan principal disbursed to client available balance.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/transfers', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ transfers: storage.getAllTransfers() });
+});
+
+app.get('/api/admin/mining/packages', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ packages: storage.getMiningPackages(true) });
+});
+
+app.post('/api/admin/mining/packages', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const pkg = storage.upsertMiningPackage(req.body, req.user!);
+    res.json({ package: pkg, message: 'Mining package saved.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/mining/logs', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ logs: storage.getAllMiningLogs() });
+});
+
+app.get('/api/admin/ledger', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ ledger: storage.getAllLedger() });
+});
+
+app.post('/api/admin/notifications', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { customerId, title, message, type } = req.body;
+    if (!title || !message) {
+      res.status(400).json({ error: 'Title and message are required.' });
+      return;
+    }
+    const count = storage.sendAdminNotification({ customerId: customerId || 'ALL', title, message, type }, req.user!);
+    res.json({ count, message: `Notification sent to ${count} client account(s).` });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/wallets', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ wallets: storage.getAllWallets() });
+});
+
+app.post('/api/admin/wallets', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const wallet = storage.upsertWallet(req.body, req.user!);
+    res.json({ wallet, message: 'Wallet saved successfully.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/settings', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ settings: storage.getSettings() });
+});
+
+app.put('/api/admin/settings', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const settings = storage.updateSettings(req.body, req.user!);
+    res.json({ settings, message: 'Platform settings updated.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.get('/api/admin/audit-logs', requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
+  res.json({ auditLogs: storage.getAuditLogs() });
+});
+
+setInterval(() => {
+  storage.processScheduledAccruals();
+}, 30 * 60 * 1000);
+
+app.get('/app.apk', (_req: Request, res: Response) => {
+  const candidates = [
+    path.resolve(__dirname, 'public', 'app.apk'),
+    path.resolve(__dirname, 'dist', 'app.apk'),
+  ];
+  const apkPath = candidates.find((p) => fs.existsSync(p));
+  if (!apkPath) {
+    res.status(404).json({ error: 'Android APK binary not yet hosted at /public/app.apk.' });
+    return;
+  }
+  res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+  res.setHeader('Content-Disposition', 'attachment; filename="Aethelgard.apk"');
+  res.sendFile(apkPath);
+});
+
+async function startServer() {
+  const isDev = process.env.NODE_ENV !== 'production';
+
+  if (isDev) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: false, ws: false },
+      appType: 'spa',
+      plugins: [
+        {
+          name: 'disable-hmr-websocket',
+          transform(code, id) {
+            if (id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+              return code
+                .replace(
+                  'transport.connect(createHMRHandler(handleMessage));',
+                  '/* HMR disabled: WebSocket connection skipped */'
+                )
+                .replace(
+                  'else throw new SendBeforeConnectError("send was called before connect");',
+                  'else return;'
+                );
+            }
+          },
+        },
+      ],
+    });
+    app.use(vite.middlewares);
+    app.use('*', async (req: Request, res: Response, next: NextFunction) => {
+      const url = req.originalUrl;
+      try {
+        const indexHtmlPath = path.resolve(__dirname, 'index.html');
+        let template = fs.readFileSync(indexHtmlPath, 'utf-8');
+        template = await vite.transformIndexHtml(url, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(template);
+      } catch (e) {
+        vite.ssrFixStacktrace(e as Error);
+        next(e);
+      }
+    });
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Aethelgard Capital Platform active on port ${PORT}`);
+  });
+}
+
+startServer();

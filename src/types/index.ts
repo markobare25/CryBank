@@ -1,0 +1,455 @@
+export type Role = 'CLIENT' | 'ADMIN';
+export type KycStatus = 'UNVERIFIED' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+export type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+
+export interface User {
+  id: string;
+  customerId: string; // e.g. CLT-8921
+  fullName: string;
+  email: string;
+  phone: string;
+  country: string;
+  role: Role;
+  kycStatus: KycStatus;
+  status: AccountStatus;
+  twoFactorEnabled: boolean;
+  referralCode?: string;
+  referredBy?: string;
+  createdAt: string;
+}
+
+export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT' | 'USD_WIRE';
+
+export interface CryptoWallet {
+  id: string;
+  currency: 'BTC' | 'ETH' | 'USDT';
+  network: string;
+  address: string;
+  qrCodeNote?: string;
+  isActive: boolean;
+  minDepositUSD: number;
+  requiredConfirmations: number;
+  updatedAt: string;
+}
+
+export type DepositStatus =
+  | 'AWAITING_PAYMENT'
+  | 'PENDING_CONFIRMATION'
+  | 'UNDER_REVIEW'
+  | 'CONFIRMED'
+  | 'REJECTED';
+
+export interface DepositRequest {
+  id: string;
+  referenceNumber?: string;
+  customerId: string;
+  userEmail: string;
+  method?: 'CRYPTO' | 'BANK_WIRE';
+  currency: CryptoCurrency;
+  network: string;
+  walletAddress: string;
+  intendedAmountUSD: number;
+  cryptoAmount?: string;
+  txHash?: string;
+  proofFileName?: string;
+  proofNote?: string;
+  status: DepositStatus;
+  confirmations: number;
+  requiredConfirmations: number;
+  rejectionReason?: string;
+  blockchainVerification?: {
+    verified: boolean;
+    blockNumber?: number;
+    senderAddress?: string;
+    actualAmount?: string;
+    verifiedAt?: string;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InvestmentFrequency = 'WEEKLY' | 'MONTHLY' | 'AT_MATURITY';
+export type PlanStatus = 'ACTIVE' | 'SUSPENDED';
+
+export interface InvestmentPlan {
+  id: string;
+  name: string;
+  description: string;
+  minInvestmentUSD: number;
+  maxInvestmentUSD: number;
+  weeklyRate: number; // decimal e.g. 0.02 = 2.0% weekly
+  durationOptionsWeeks: number[];
+  paymentFrequency: InvestmentFrequency;
+  earlyWithdrawalAllowed: boolean;
+  earlyWithdrawalPenaltyPercent: number; // e.g. 10 = 10%
+  riskDisclosure: string;
+  status: PlanStatus;
+  updatedAt: string;
+}
+
+export type InvestmentStatus = 'ACTIVE' | 'MATURED' | 'EARLY_WITHDRAWN' | 'CANCELLED';
+
+export interface Investment {
+  id: string;
+  customerId: string;
+  planId?: string;
+  planName?: string;
+  principalAmountUSD: number;
+  weeklyRate: number;
+  durationWeeks: number;
+  paymentFrequency?: InvestmentFrequency;
+  earlyWithdrawalAllowed?: boolean;
+  earlyWithdrawalPenaltyPercent?: number;
+  startDate: string;
+  maturityDate: string;
+  accumulatedEarningsUSD: number;
+  expectedTotalEarningsUSD?: number;
+  lastAccrualDate: string;
+  nextAccrualDate: string;
+  status: InvestmentStatus;
+  termsApproved: boolean;
+  termsVersion: string;
+  closedAt?: string;
+  createdAt: string;
+}
+
+export type WithdrawalStatus =
+  | 'SUBMITTED'
+  | 'PENDING_REVIEW'
+  | 'APPROVED'
+  | 'PROCESSING'
+  | 'COMPLETED'
+  | 'REJECTED';
+
+export interface WithdrawalMethod {
+  id: string;
+  customerId: string;
+  label: string;
+  type: 'CRYPTO' | 'BANK';
+  currency: CryptoCurrency;
+  network: string;
+  destinationAddress: string;
+  isDefault: boolean;
+  createdAt: string;
+}
+
+export interface WithdrawalRequest {
+  id: string;
+  referenceNumber?: string;
+  customerId: string;
+  userEmail: string;
+  currency: CryptoCurrency;
+  network: string;
+  destinationAddress: string;
+  beneficiaryLabel?: string;
+  amountUSD: number;
+  feeUSD: number;
+  netAmountUSD: number;
+  status: WithdrawalStatus;
+  blockchainTxRef?: string;
+  rejectionReason?: string;
+  submittedAt: string;
+  processedAt?: string;
+}
+
+export type LoanFrequency = 'MONTHLY' | 'BIWEEKLY';
+
+export interface LoanOffer {
+  id: string;
+  name: string;
+  description: string;
+  minLoanUSD: number;
+  maxLoanUSD: number;
+  monthlyInterestRatePercent: number; // e.g. 1.5 for 1.5% / month
+  durationOptionsMonths: number[];
+  repaymentFrequency: LoanFrequency;
+  eligibilityNote: string;
+  requiresKycVerified: boolean;
+  status: PlanStatus;
+  updatedAt: string;
+}
+
+export type LoanStatus =
+  | 'PENDING'
+  | 'INFO_REQUESTED'
+  | 'APPROVED'
+  | 'DISBURSED'
+  | 'ACTIVE'
+  | 'REJECTED'
+  | 'REPAID';
+
+export interface LoanScheduleItem {
+  installmentNumber: number;
+  dueDate: string;
+  principalComponentUSD: number;
+  interestComponentUSD: number;
+  totalPaymentUSD: number;
+  remainingBalanceUSD: number;
+}
+
+export interface LoanApplication {
+  id: string;
+  referenceNumber: string;
+  customerId: string;
+  userEmail: string;
+  offerId: string;
+  offerName: string;
+  principalAmountUSD: number;
+  durationMonths: number;
+  monthlyInterestRatePercent: number;
+  repaymentFrequency: LoanFrequency;
+  monthlyRepaymentUSD: number;
+  totalInterestPayableUSD: number;
+  totalRepaymentUSD: number;
+  outstandingBalanceUSD: number;
+  totalPaidUSD: number;
+  purpose: string;
+  additionalInfoRequested?: string;
+  clientInfoResponse?: string;
+  rejectionReason?: string;
+  status: LoanStatus;
+  schedule: LoanScheduleItem[];
+  createdAt: string;
+  updatedAt: string;
+  disbursedAt?: string;
+  repaidAt?: string;
+}
+
+export interface LoanRepayment {
+  id: string;
+  loanId: string;
+  customerId: string;
+  amountUSD: number;
+  principalPaidUSD: number;
+  interestPaidUSD: number;
+  remainingBalanceAfterUSD: number;
+  referenceNumber: string;
+  note?: string;
+  createdAt: string;
+}
+
+export type TransferStatus = 'COMPLETED' | 'REVERSED' | 'FAILED';
+
+export interface TransferRecipientPreview {
+  customerId: string;
+  displayName: string;
+  email: string;
+  status: AccountStatus;
+}
+
+export interface InternalTransfer {
+  id: string;
+  referenceNumber: string;
+  senderUserId?: string;
+  senderCustomerId: string;
+  senderName: string;
+  senderEmail: string;
+  recipientUserId?: string;
+  recipientCustomerId: string;
+  recipientName: string;
+  recipientEmail: string;
+  amountUSD: number;
+  feeUSD: number;
+  note?: string;
+  idempotencyKey: string;
+  status: TransferStatus;
+  createdAt: string;
+}
+
+export interface MiningPackage {
+  id: string;
+  name: string;
+  description: string;
+  hashRateTH: number;
+  multiplier: number;
+  dailyCapUSDT: number;
+  durationHours: number;
+  minAccountBalanceUSD: number;
+  status: PlanStatus;
+  updatedAt: string;
+}
+
+export interface MiningActivityRecord {
+  id: string;
+  customerId: string;
+  packageId?: string;
+  packageName: string;
+  durationSeconds: number;
+  aethelEarned: number;
+  usdtEquivalent: number;
+  hashRateTH: number;
+  startedAt: string;
+  completedAt: string;
+}
+
+export type LedgerTransactionType =
+  | 'DEPOSIT_CONFIRMED'
+  | 'INVESTMENT_COMMITTED'
+  | 'INVESTMENT_EARNINGS'
+  | 'INVESTMENT_PRINCIPAL_RELEASE'
+  | 'INVESTMENT_EARLY_EXIT'
+  | 'WITHDRAWAL_LOCK'
+  | 'WITHDRAWAL_PROCESSED'
+  | 'WITHDRAWAL_REFUND'
+  | 'LOAN_DISBURSED'
+  | 'LOAN_REPAYMENT'
+  | 'TRANSFER_OUT'
+  | 'TRANSFER_IN'
+  | 'MINING_CLAIM'
+  | 'FEE_CHARGED';
+
+export interface LedgerEntry {
+  id: string;
+  customerId: string;
+  type: LedgerTransactionType;
+  amountUSD: number; // positive = credit to available balance, negative = debit
+  referenceId: string;
+  description: string;
+  balanceAfterUSD: number;
+  timestamp: string;
+}
+
+export interface MonthlyActivityPoint {
+  month: string;
+  depositsUSD: number;
+  withdrawalsUSD: number;
+  earningsUSD: number;
+  transfersNetUSD: number;
+}
+
+export interface BalanceHistoryPoint {
+  date: string;
+  totalBalanceUSD: number;
+  availableBalanceUSD: number;
+}
+
+export interface InvestmentPerformancePoint {
+  date: string;
+  investedUSD: number;
+  cumulativeEarningsUSD: number;
+}
+
+export interface ClientFinancialOverview {
+  totalBalanceUSD: number;
+  availableBalanceUSD: number;
+  totalInvestedUSD: number;
+  activeInvestmentsUSD: number;
+  completedInvestmentsUSD: number;
+  totalEarningsUSD: number;
+  miningBalanceAethel: number;
+  miningBalanceUSD: number;
+  outstandingLoanBalanceUSD: number;
+  totalDepositsUSD: number;
+  totalWithdrawalsUSD: number;
+  totalTransfersInUSD: number;
+  totalTransfersOutUSD: number;
+  pendingDepositsUSD: number;
+  pendingWithdrawalsUSD: number;
+  weeklyProjectedEarningsUSD: number;
+  monthlyActivity: MonthlyActivityPoint[];
+  balanceHistory: BalanceHistoryPoint[];
+  investmentPerformance: InvestmentPerformancePoint[];
+}
+
+export interface PlatformSettings {
+  weeklyReturnRate: number;
+  isReturnGuaranteed: boolean;
+  minDepositUSD: number;
+  minWithdrawalUSD: number;
+  withdrawalFeePercentage: number;
+  defaultTermDurationWeeks: number;
+  defaultLoanMonthlyRatePercent?: number;
+  maxLoanAmountUSD?: number;
+  internalTransferFeePercent?: number;
+  internalTransferDailyLimitUSD?: number;
+  miningTokenPriceUSDT?: number;
+  bankingNotice?: string;
+  legalTermsApproved: boolean;
+  legalApprovalDate: string;
+  complianceReviewNote: string;
+  companyName: string;
+  supportEmail: string;
+  regulatoryJurisdiction: string;
+}
+
+export interface NotificationItem {
+  id: string;
+  customerId: string;
+  title: string;
+  message: string;
+  type: 'DEPOSIT' | 'INVESTMENT' | 'EARNINGS' | 'WITHDRAWAL' | 'TRANSFER' | 'LOAN' | 'MINING' | 'SECURITY' | 'SYSTEM';
+  read: boolean;
+  timestamp: string;
+}
+
+export interface AuditLogItem {
+  id: string;
+  actorId: string;
+  actorEmail: string;
+  actorRole: Role;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface AdminPlatformOverview {
+  totalRegisteredClients: number;
+  verifiedClients: number;
+  totalConfirmedDepositsUSD: number;
+  pendingDepositsCount: number;
+  pendingDepositsUSD: number;
+  totalInvestedCapitalUSD: number;
+  activeInvestmentsCount: number;
+  totalRecordedEarningsUSD: number;
+  pendingWithdrawalsCount: number;
+  pendingWithdrawalsUSD: number;
+  completedWithdrawalsUSD: number;
+  totalTransfersVolumeUSD: number;
+  totalTransfersCount: number;
+  pendingLoansCount: number;
+  activeLoansPrincipalUSD: number;
+  outstandingLoanPortfolioUSD: number;
+  totalLoanRepaymentsUSD: number;
+  totalMiningAethelCirculating: number;
+  rejectedTransactionsCount: number;
+  ledgerReconciliationStatus: 'BALANCED' | 'DISCREPANCY';
+}
+
+export interface MiningState {
+  isMining: boolean;
+  sessionStartedAt: number | null;
+  sessionElapsedSeconds: number;
+  sessionClosed?: boolean;
+  sessionBaseAethel?: number;
+  totalMinedAethel: number;
+  sessionMinedAethel: number;
+  hashRate: number;
+  tokenPriceUSDT: number;
+  dailyCapUSDT: number;
+  activePackageId?: string;
+}
+
+export interface InvitedFriend {
+  id: string;
+  name: string;
+  maskedEmail: string;
+  joinedDate: string;
+  investedAmountUSDT: number;
+  miningActive: boolean;
+  commissionEarnedUSDT: number;
+  tier: string;
+}
+
+export interface ReferralTier {
+  level: number;
+  name: string;
+  minReferrals: number;
+  maxReferrals: number | null;
+  miningRateMultiplier: number;
+  miningRatePercent: number;
+  commissionRate: number;
+  dailyMiningCapUSDT: number;
+  perks: string[];
+}
