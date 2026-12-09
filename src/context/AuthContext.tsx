@@ -14,7 +14,10 @@ interface AuthContextType {
     phone?: string;
     country?: string;
     password: string;
+    confirmPassword?: string;
     referralCode?: string;
+    termsAccepted?: boolean;
+    privacyAccepted?: boolean;
   }) => Promise<User>;
   forgotPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
@@ -138,7 +141,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     phone?: string;
     country?: string;
     password: string;
+    confirmPassword?: string;
     referralCode?: string;
+    termsAccepted?: boolean;
+    privacyAccepted?: boolean;
   }): Promise<User> => {
     const res = await api.register(payload);
     setUser(res.user);
@@ -165,7 +171,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           fullName: 'Jane Toni',
           email: 'janeatoni3@gmail.com',
           password: 'Password123!',
+          confirmPassword: 'Password123!',
           country: 'United States',
+          termsAccepted: true,
+          privacyAccepted: true,
         });
       }
       throw err;

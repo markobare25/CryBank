@@ -4,6 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
+import { validateStrongPassword } from './src/lib/countries.ts';
 import type { User } from './src/types/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -50,7 +51,17 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 app.post('/api/auth/register', (req: Request, res: Response) => {
   try {
-    const { fullName, email, phone, country, password, confirmPassword, referralCode } = req.body;
+    const {
+      fullName,
+      email,
+      phone,
+      country,
+      password,
+      confirmPassword,
+      referralCode,
+      termsAccepted,
+      privacyAccepted,
+    } = req.body;
     if (!fullName || !email || !password) {
       res.status(400).json({ error: 'All mandatory registration fields must be completed.' });
       return;
@@ -59,8 +70,15 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
       res.status(400).json({ error: 'Passwords do not match.' });
       return;
     }
-    if (typeof password !== 'string' || password.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters.' });
+    const pwCheck = validateStrongPassword(typeof password === 'string' ? password : '');
+    if (!pwCheck.valid) {
+      res.status(400).json({ error: pwCheck.error || 'Password does not meet security requirements.' });
+      return;
+    }
+    if (termsAccepted !== true || privacyAccepted !== true) {
+      res.status(400).json({
+        error: 'You must accept both the Terms & Conditions and Privacy Policy to open an account.',
+      });
       return;
     }
 
@@ -125,6 +143,18 @@ app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: R
     res.json({ user: updated, message: 'Identity documentation submitted for compliance review.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/auth/kyc/complete', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const updated = storage.completeIdentityVerification(req.user!.customerId, req.body || {});
+    res.json({
+      user: updated,
+      message: 'Congratulations! You have been fully verified.',
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Identity verification failed.' });
   }
 });
 

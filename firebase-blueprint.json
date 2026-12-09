@@ -13,6 +13,22 @@
         "country": { "type": "string", "maxLength": 80 },
         "role": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
         "kycStatus": { "type": "string", "enum": ["UNVERIFIED", "SUBMITTED", "VERIFIED", "REJECTED"] },
+        "isVerified": { "type": "boolean" },
+        "kycDetails": {
+          "type": "object",
+          "properties": {
+            "fullLegalName": { "type": "string", "maxLength": 120 },
+            "dateOfBirth": { "type": "string", "maxLength": 32 },
+            "documentNumber": { "type": "string", "maxLength": 64 },
+            "countryOfResidence": { "type": "string", "maxLength": 80 },
+            "stateOrCity": { "type": "string", "maxLength": 80 },
+            "zipCode": { "type": "string", "maxLength": 32 },
+            "documentType": { "type": "string", "enum": ["NATIONAL_ID", "DRIVING_LICENCE", "PASSPORT"] },
+            "frontDocumentName": { "type": "string", "maxLength": 180 },
+            "backDocumentName": { "type": "string", "maxLength": 180 },
+            "verifiedAt": { "type": "string", "format": "date-time" }
+          }
+        },
         "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
         "twoFactorEnabled": { "type": "boolean" },
         "referralCode": { "type": "string", "maxLength": 40 },

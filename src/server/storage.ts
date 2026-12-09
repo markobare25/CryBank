@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import type {
   User,
+  KycVerificationData,
   CryptoWallet,
   DepositRequest,
   InvestmentPlan,
@@ -29,6 +30,7 @@ import type {
   CollateralMethod,
   CollateralAsset,
 } from '../types/index.ts';
+import { validateStrongPassword } from '../lib/countries.ts';
 import {
   DEFAULT_INVESTMENT_PLANS,
   DEFAULT_LOAN_OFFERS,
@@ -216,6 +218,10 @@ class StorageEngine {
       let migrated = false;
       const cleanUsers = parsed.users.map((u) => {
         const { fintechState, ...rest } = u;
+        const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
+        if (rest.isVerified !== normalizedVerified) {
+          migrated = true;
+        }
         const cleanSnapshot: FintechSnapshot | undefined = fintechState
           ? {
               sampleBalanceUSDT: fintechState.sampleBalanceUSDT ?? 0,
@@ -224,7 +230,11 @@ class StorageEngine {
               referralsCount: fintechState.referralsCount ?? 0,
             }
           : undefined;
-        return { ...rest, ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}) };
+        return {
+          ...rest,
+          isVerified: normalizedVerified,
+          ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}),
+        };
       });
 
       // Ensure a secondary verified client account exists for transfer demos if absent
@@ -239,6 +249,7 @@ class StorageEngine {
           country: 'Switzerland',
           role: 'CLIENT',
           kycStatus: 'VERIFIED',
+          isVerified: true,
           status: 'ACTIVE',
           twoFactorEnabled: false,
           createdAt: '2026-02-15T11:00:00.000Z',
@@ -361,6 +372,7 @@ class StorageEngine {
       country: 'United Kingdom',
       role: 'ADMIN',
       kycStatus: 'VERIFIED',
+      isVerified: true,
       status: 'ACTIVE',
       twoFactorEnabled: true,
       createdAt: '2026-01-10T08:00:00.000Z',
@@ -377,6 +389,7 @@ class StorageEngine {
       country: 'United States',
       role: 'CLIENT',
       kycStatus: 'VERIFIED',
+      isVerified: true,
       status: 'ACTIVE',
       twoFactorEnabled: false,
       createdAt: '2026-02-01T10:15:00.000Z',
@@ -399,6 +412,7 @@ class StorageEngine {
       country: 'Switzerland',
       role: 'CLIENT',
       kycStatus: 'VERIFIED',
+      isVerified: true,
       status: 'ACTIVE',
       twoFactorEnabled: false,
       createdAt: '2026-02-15T11:00:00.000Z',
@@ -629,6 +643,11 @@ class StorageEngine {
       throw new Error('Email already in use. Please sign in instead.');
     }
 
+    const pwCheck = validateStrongPassword(params.password);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'Password does not meet security requirements.');
+    }
+
     const salt = generateSalt();
     const passwordHash = hashPassword(params.password, salt);
     const count = this.data.users.filter((u) => u.role === 'CLIENT').length + 1;
@@ -639,10 +658,11 @@ class StorageEngine {
       customerId,
       fullName: params.fullName.trim().slice(0, 120),
       email: params.email.trim().toLowerCase().slice(0, 200),
-      phone: (params.phone || '').slice(0, 40),
-      country: (params.country || 'Global').slice(0, 80),
+      phone: (params.phone || '').trim().slice(0, 40),
+      country: (params.country || 'United Kingdom').trim().slice(0, 80),
       role: 'CLIENT',
       kycStatus: 'UNVERIFIED',
+      isVerified: false,
       status: 'ACTIVE',
       twoFactorEnabled: false,
       referralCode: params.referralCode?.trim().slice(0, 40) || undefined,
@@ -660,8 +680,8 @@ class StorageEngine {
     this.data.users.push(newUser);
     this.addNotification({
       customerId: newUser.customerId,
-      title: 'Account Opened',
-      message: `Welcome to Aethelgard Capital. Your Account ID is ${newUser.customerId}. Complete identity verification and fund your account to access full investment and credit facilities.`,
+      title: 'Identity Verification Required',
+      message: `Welcome to Aethelgard Capital (${newUser.customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
       type: 'SECURITY',
     });
 
@@ -789,6 +809,7 @@ class StorageEngine {
     const user = this.findUserByCustomerId(customerId);
     if (!user) throw new Error('Client not found');
     user.kycStatus = status;
+    user.isVerified = status === 'VERIFIED';
 
     this.addNotification({
       customerId: user.customerId,
@@ -805,6 +826,75 @@ class StorageEngine {
       targetType: 'CLIENT',
       targetId: user.customerId,
       details: `KYC status transitioned to ${status}.`,
+    });
+
+    this.saveData();
+    return this.sanitizeUser(user);
+  }
+
+  public completeIdentityVerification(
+    customerId: string,
+    details: KycVerificationData
+  ): User {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Client not found.');
+
+    const fullLegalName = details.fullLegalName?.trim().slice(0, 120);
+    const dateOfBirth = details.dateOfBirth?.trim().slice(0, 32);
+    const documentNumber = details.documentNumber?.trim().slice(0, 64);
+    const countryOfResidence = details.countryOfResidence?.trim().slice(0, 80);
+    const stateOrCity = details.stateOrCity?.trim().slice(0, 80);
+    const zipCode = details.zipCode?.trim().slice(0, 32);
+    const frontDocumentName = details.frontDocumentName?.trim().slice(0, 180);
+    const backDocumentName = details.backDocumentName?.trim().slice(0, 180);
+
+    if (
+      !fullLegalName ||
+      !dateOfBirth ||
+      !documentNumber ||
+      !countryOfResidence ||
+      !stateOrCity ||
+      !zipCode ||
+      !details.documentType ||
+      !frontDocumentName ||
+      !backDocumentName
+    ) {
+      throw new Error('All personal details, document selection, and document uploads are required.');
+    }
+
+    const now = new Date().toISOString();
+    user.fullName = fullLegalName;
+    user.country = countryOfResidence;
+    user.kycStatus = 'VERIFIED';
+    user.isVerified = true;
+    user.kycDetails = {
+      fullLegalName,
+      dateOfBirth,
+      documentNumber,
+      countryOfResidence,
+      stateOrCity,
+      zipCode,
+      documentType: details.documentType,
+      frontDocumentName,
+      backDocumentName,
+      verifiedAt: now,
+    };
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Identity Verified',
+      message: 'Congratulations! You have been fully verified. Live trading, deposits, and withdrawals are now unlocked.',
+      type: 'SECURITY',
+    });
+
+    this.logAudit({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'IDENTITY_VERIFIED',
+      targetType: 'CLIENT',
+      targetId: user.customerId,
+      details: `Identity verification completed (${details.documentType}, ${countryOfResidence}).`,
     });
 
     this.saveData();
@@ -1083,6 +1173,10 @@ class StorageEngine {
     proofFileName?: string;
     proofNote?: string;
   }): DepositRequest {
+    const userRecord = this.findUserByCustomerId(params.customerId);
+    if (!userRecord || (!userRecord.isVerified && userRecord.kycStatus !== 'VERIFIED')) {
+      throw new Error('Complete your Identity Verification to unlock deposits.');
+    }
     const amount = round2(params.intendedAmountUSD);
     if (!Number.isFinite(amount) || amount < this.data.settings.minDepositUSD) {
       throw new Error(`Minimum deposit is $${this.data.settings.minDepositUSD.toLocaleString()} USD.`);
@@ -1392,6 +1486,10 @@ class StorageEngine {
     planId?: string,
     requestedDurationWeeks?: number
   ): Investment {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord || (!userRecord.isVerified && userRecord.kycStatus !== 'VERIFIED')) {
+      throw new Error('Complete your Identity Verification to unlock live trading and investments.');
+    }
     if (!termsAccepted) {
       throw new Error('You must review and accept the Aethelgard Investment Agreement.');
     }
@@ -2772,6 +2870,10 @@ class StorageEngine {
     beneficiaryLabel?: string;
     amountUSD: number;
   }): WithdrawalRequest {
+    const userRecord = this.findUserByCustomerId(params.customerId);
+    if (!userRecord || (!userRecord.isVerified && userRecord.kycStatus !== 'VERIFIED')) {
+      throw new Error('Complete your Identity Verification to unlock withdrawals.');
+    }
     const amountUSD = round2(params.amountUSD);
     if (!Number.isFinite(amountUSD) || amountUSD < this.data.settings.minWithdrawalUSD) {
       throw new Error(`Minimum withdrawal amount is $${this.data.settings.minWithdrawalUSD.toLocaleString()} USD.`);

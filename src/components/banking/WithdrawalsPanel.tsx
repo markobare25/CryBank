@@ -20,6 +20,7 @@ import {
   BookmarkCheck,
   CheckCircle2,
   ClipboardPaste,
+  Lock,
 } from 'lucide-react';
 import { CryptoAssetLogo, CryptoCurrencyCardList } from './CryptoCurrencyCardList.tsx';
 
@@ -28,6 +29,8 @@ interface WithdrawalsPanelProps {
   settings: PlatformSettings;
   methods: WithdrawalMethod[];
   withdrawals: WithdrawalRequest[];
+  isVerified?: boolean;
+  onOpenVerification?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -55,6 +58,8 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
   settings,
   methods,
   withdrawals,
+  isVerified = true,
+  onOpenVerification,
   onRefresh,
   onNotify,
 }) => {
@@ -129,6 +134,12 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
     if (!selectedChannel) return;
     setError(null);
 
+    if (!isVerified) {
+      setError('Complete Identity Verification to unlock withdrawals.');
+      onOpenVerification?.();
+      return;
+    }
+
     const check = validateCryptoAddress(
       selectedChannel.currency,
       selectedChannel.canonicalNetwork,
@@ -187,8 +198,36 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
     : [];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-      <div className="lg:col-span-6 space-y-5">
+    <div className="space-y-5">
+      {!isVerified && (
+        <div className="rounded-2xl bg-white border-2 border-[#9B1C31]/30 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#9B1C31]/10 text-[#9B1C31] flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-sm font-extrabold text-[#1A1D26]">
+                Withdrawals Locked — Identity Verification Required
+              </div>
+              <p className="text-xs text-[#6B7280]">
+                Complete your Identity Verification to unlock external wallet withdrawals and payouts.
+              </p>
+            </div>
+          </div>
+          {onOpenVerification && (
+            <button
+              type="button"
+              onClick={onOpenVerification}
+              className="px-4 py-2.5 rounded-xl bg-[#9B1C31] hover:bg-[#801628] text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              Verify Identity →
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div className="lg:col-span-6 space-y-5">
         {!selectedChannel ? (
           <div className="aeth-card p-5 sm:p-6 space-y-5">
             <div className="flex items-start justify-between pb-3.5 border-b border-slate-100">
@@ -433,6 +472,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
             <button
               type="submit"
               disabled={
+                !isVerified ||
                 submitting ||
                 overview.availableBalanceUSD < minWth ||
                 !addressValidation.valid ||
@@ -440,7 +480,11 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
               }
               className="w-full min-h-[46px] py-3 rounded-xl bg-gradient-to-r from-[#D81B60] via-[#E53935] to-[#FA6800] hover:opacity-95 disabled:opacity-40 text-white font-bold text-xs cursor-pointer shadow-xs transition-opacity"
             >
-              {submitting ? 'Submitting Withdrawal...' : 'Confirm Withdrawal'}
+              {!isVerified
+                ? 'Verify Identity to Withdraw'
+                : submitting
+                ? 'Submitting Withdrawal...'
+                : 'Confirm Withdrawal'}
             </button>
 
             <button
@@ -566,6 +610,7 @@ export const WithdrawalsPanel: React.FC<WithdrawalsPanelProps> = ({
             ))}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

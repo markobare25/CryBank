@@ -1,5 +1,6 @@
 import type {
   User,
+  KycVerificationData,
   CryptoWallet,
   DepositRequest,
   InvestmentPlan,
@@ -21,6 +22,7 @@ import type {
   CollateralAsset,
   LoanLimitAssessment,
 } from '../types/index.ts';
+import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
   getDefaultFintechState,
   DEFAULT_INVESTMENT_PLANS,
@@ -113,9 +115,12 @@ async function loadDb(): Promise<LocalDbSchema> {
     const raw = localStorage.getItem(LOCAL_DB_KEY) || localStorage.getItem('aethelgard_local_db_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
-      if (Array.isArray(parsed.users)) {
+        if (Array.isArray(parsed.users)) {
         return {
-          users: parsed.users,
+          users: parsed.users.map((u) => ({
+            ...u,
+            isVerified: Boolean(u.isVerified ?? u.kycStatus === 'VERIFIED'),
+          })),
           deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
           investments: Array.isArray(parsed.investments) ? parsed.investments : [],
           withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
@@ -147,6 +152,7 @@ async function loadDb(): Promise<LocalDbSchema> {
         country: 'United States',
         role: 'CLIENT',
         kycStatus: 'VERIFIED',
+        isVerified: true,
         status: 'ACTIVE',
         twoFactorEnabled: false,
         createdAt: '2026-02-01T10:15:00.000Z',
@@ -169,6 +175,7 @@ async function loadDb(): Promise<LocalDbSchema> {
         country: 'Switzerland',
         role: 'CLIENT',
         kycStatus: 'VERIFIED',
+        isVerified: true,
         status: 'ACTIVE',
         twoFactorEnabled: false,
         createdAt: '2026-02-15T11:00:00.000Z',
@@ -239,15 +246,25 @@ export const localFallback = {
     phone?: string;
     country?: string;
     password: string;
+    confirmPassword?: string;
     referralCode?: string;
+    termsAccepted?: boolean;
+    privacyAccepted?: boolean;
   }) => {
     const db = await loadDb();
     const cleanEmail = payload.email.trim().toLowerCase();
     if (!payload.fullName.trim() || !cleanEmail || !payload.password) {
       throw new Error('All mandatory registration fields must be completed.');
     }
-    if (payload.password.length < 6) {
-      throw new Error('Password must be at least 6 characters.');
+    if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
+      throw new Error('Passwords do not match.');
+    }
+    const pwCheck = validateStrongPassword(payload.password);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'Password does not meet security requirements.');
+    }
+    if (payload.termsAccepted === false || payload.privacyAccepted === false) {
+      throw new Error('You must accept both the Terms & Conditions and Privacy Policy.');
     }
     if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
       throw new Error('Email already in use. Please sign in instead.');
@@ -264,10 +281,11 @@ export const localFallback = {
       customerId,
       fullName: payload.fullName.trim().slice(0, 120),
       email: cleanEmail.slice(0, 200),
-      phone: payload.phone || '',
-      country: payload.country || 'Global',
+      phone: (payload.phone || '').trim().slice(0, 40),
+      country: payload.country || 'United Kingdom',
       role: 'CLIENT',
       kycStatus: 'UNVERIFIED',
+      isVerified: false,
       status: 'ACTIVE',
       twoFactorEnabled: false,
       referralCode: payload.referralCode?.trim() || undefined,
@@ -282,8 +300,8 @@ export const localFallback = {
       id: generateId('notif'),
       userId,
       customerId,
-      title: 'Account Opened',
-      message: `Welcome to Aethelgard Capital. Your Account ID is ${customerId}.`,
+      title: 'Identity Verification Required',
+      message: `Welcome to Aethelgard Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
       type: 'SECURITY',
       read: false,
       timestamp: new Date().toISOString(),
@@ -339,6 +357,48 @@ export const localFallback = {
     return { user: sanitizeUser(record), message: 'Identity documentation submitted for compliance review.' };
   },
 
+  completeIdentityVerification: async (
+    token: string | null,
+    details: KycVerificationData
+  ): Promise<{ user: User; message: string }> => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    if (
+      !details.fullLegalName?.trim() ||
+      !details.dateOfBirth?.trim() ||
+      !details.documentNumber?.trim() ||
+      !details.countryOfResidence?.trim() ||
+      !details.stateOrCity?.trim() ||
+      !details.zipCode?.trim() ||
+      !details.documentType ||
+      !details.frontDocumentName?.trim() ||
+      !details.backDocumentName?.trim()
+    ) {
+      throw new Error('All personal details, document selection, and document uploads are required.');
+    }
+    const now = new Date().toISOString();
+    record.fullName = details.fullLegalName.trim().slice(0, 120);
+    record.country = details.countryOfResidence.trim().slice(0, 80);
+    record.kycStatus = 'VERIFIED';
+    record.isVerified = true;
+    record.kycDetails = {
+      ...details,
+      verifiedAt: now,
+    };
+    db.notifications.unshift({
+      id: generateId('notif'),
+      userId: record.id,
+      customerId: record.customerId,
+      title: 'Identity Verified',
+      message: 'Congratulations! You have been fully verified. Live trading, deposits, and withdrawals are now unlocked.',
+      type: 'SECURITY',
+      read: false,
+      timestamp: now,
+    });
+    saveDb(db);
+    return { user: sanitizeUser(record), message: 'Congratulations! You have been fully verified.' };
+  },
+
   getFintechState: async (token: string | null): Promise<Partial<UserFintechState>> => {
     const db = await loadDb();
     return (await requireUser(db, token)).fintechState;
@@ -382,6 +442,9 @@ export const localFallback = {
   ) => {
     const db = await loadDb();
     const record = await requireUser(db, token);
+    if (!isUserVerified(record)) {
+      throw new Error('Complete your Identity Verification to unlock deposits.');
+    }
     const amount = round2(payload.intendedAmountUSD);
     if (!amount || amount < settings.minDepositUSD) {
       throw new Error(`Minimum deposit is $${settings.minDepositUSD.toLocaleString()} USD.`);
@@ -452,6 +515,9 @@ export const localFallback = {
     if (!payload.termsAccepted) throw new Error('You must review and accept the Aethelgard Investment Agreement.');
     const db = await loadDb();
     const record = await requireUser(db, token);
+    if (!isUserVerified(record)) {
+      throw new Error('Complete your Identity Verification to unlock live trading and investments.');
+    }
     const plan = DEFAULT_INVESTMENT_PLANS.find((p) => p.id === payload.planId) || DEFAULT_INVESTMENT_PLANS[0];
     const principal = round2(payload.principalAmountUSD);
     if (!principal || principal < plan.minInvestmentUSD) {
@@ -599,6 +665,9 @@ export const localFallback = {
     }
     const db = await loadDb();
     const record = await requireUser(db, token);
+    if (!isUserVerified(record)) {
+      throw new Error('Complete your Identity Verification to unlock withdrawals.');
+    }
     const amountUSD = round2(payload.amountUSD);
     if (!amountUSD || amountUSD < settings.minWithdrawalUSD) {
       throw new Error(`Minimum withdrawal amount is $${settings.minWithdrawalUSD.toLocaleString()} USD.`);

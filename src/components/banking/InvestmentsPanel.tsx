@@ -16,6 +16,7 @@ import {
   ArrowUpRight,
   Info,
   X,
+  Lock,
 } from 'lucide-react';
 
 interface InvestmentsPanelProps {
@@ -23,6 +24,8 @@ interface InvestmentsPanelProps {
   investments: Investment[];
   overview: ClientFinancialOverview;
   settings: PlatformSettings;
+  isVerified?: boolean;
+  onOpenVerification?: () => void;
   onRefresh: () => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -34,6 +37,8 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
   plans,
   investments,
   overview,
+  isVerified = true,
+  onOpenVerification,
   onRefresh,
   onNotify,
 }) => {
@@ -83,6 +88,12 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
     e.preventDefault();
     if (!currentPlan) return;
     setError(null);
+
+    if (!isVerified) {
+      setError('Complete Identity Verification to unlock live trading and investments.');
+      onOpenVerification?.();
+      return;
+    }
 
     if (numericPrincipal < currentPlan.minInvestmentUSD || numericPrincipal > currentPlan.maxInvestmentUSD) {
       setError(
@@ -139,6 +150,33 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {!isVerified && (
+        <div className="rounded-2xl bg-white border-2 border-[#9B1C31]/30 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#9B1C31]/10 text-[#9B1C31] flex items-center justify-center shrink-0">
+              <Lock className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <div className="text-sm font-extrabold text-[#1A1D26]">
+                Live Trading Locked — Identity Verification Required
+              </div>
+              <p className="text-xs text-[#6B7280]">
+                Complete your Identity Verification to unlock live trading and activate investment plans.
+              </p>
+            </div>
+          </div>
+          {onOpenVerification && (
+            <button
+              type="button"
+              onClick={onOpenVerification}
+              className="px-4 py-2.5 rounded-xl bg-[#9B1C31] hover:bg-[#801628] text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              Verify Identity →
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Summary Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div className="aeth-card p-4 sm:p-5">
@@ -364,11 +402,17 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
 
               <button
                 type="submit"
-                disabled={submitting || overview.availableBalanceUSD < currentPlan.minInvestmentUSD}
+                disabled={!isVerified || submitting || overview.availableBalanceUSD < currentPlan.minInvestmentUSD}
                 className="w-full min-h-[46px] py-3 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{submitting ? 'Processing...' : `Invest ${fmtUSD(numericPrincipal)}`}</span>
+                <span>
+                  {!isVerified
+                    ? 'Verify Identity to Trade'
+                    : submitting
+                    ? 'Processing...'
+                    : `Invest ${fmtUSD(numericPrincipal)}`}
+                </span>
               </button>
             </form>
           )}

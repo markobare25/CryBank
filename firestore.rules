@@ -42,6 +42,28 @@ service cloud.firestore {
 
     // --- Validation Blueprints ---
 
+    function isValidKycDetails(d) {
+      return d is map
+        && d.keys().hasAll([
+          'fullLegalName', 'dateOfBirth', 'documentNumber', 'countryOfResidence',
+          'stateOrCity', 'zipCode', 'documentType', 'frontDocumentName', 'backDocumentName', 'verifiedAt'
+        ])
+        && d.keys().hasOnly([
+          'fullLegalName', 'dateOfBirth', 'documentNumber', 'countryOfResidence',
+          'stateOrCity', 'zipCode', 'documentType', 'frontDocumentName', 'backDocumentName', 'verifiedAt'
+        ])
+        && d.fullLegalName is string && d.fullLegalName.size() >= 1 && d.fullLegalName.size() <= 120
+        && d.dateOfBirth is string && d.dateOfBirth.size() >= 4 && d.dateOfBirth.size() <= 32
+        && d.documentNumber is string && d.documentNumber.size() >= 2 && d.documentNumber.size() <= 64
+        && d.countryOfResidence is string && d.countryOfResidence.size() >= 2 && d.countryOfResidence.size() <= 80
+        && d.stateOrCity is string && d.stateOrCity.size() >= 1 && d.stateOrCity.size() <= 80
+        && d.zipCode is string && d.zipCode.size() >= 1 && d.zipCode.size() <= 32
+        && d.documentType in ['NATIONAL_ID', 'DRIVING_LICENCE', 'PASSPORT']
+        && d.frontDocumentName is string && d.frontDocumentName.size() >= 1 && d.frontDocumentName.size() <= 180
+        && d.backDocumentName is string && d.backDocumentName.size() >= 1 && d.backDocumentName.size() <= 180
+        && d.verifiedAt is string && d.verifiedAt.size() <= 64;
+    }
+
     function isValidUserProfile(data) {
       return data.keys().hasAll([
         'uid', 'customerId', 'fullName', 'email', 'role', 'kycStatus', 'status',
@@ -50,7 +72,7 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'uid', 'customerId', 'fullName', 'email', 'phone', 'country', 'role',
-        'kycStatus', 'status', 'twoFactorEnabled', 'referralCode',
+        'kycStatus', 'isVerified', 'kycDetails', 'status', 'twoFactorEnabled', 'referralCode',
         'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance',
         'referralsCount', 'tasksCompletedCount', 'completedTaskIds', 'dailyStreak',
         'createdAt', 'updatedAt'
@@ -63,6 +85,8 @@ service cloud.firestore {
       && (!('country' in data) || (data.country is string && data.country.size() <= 80))
       && data.role in ['CLIENT', 'ADMIN']
       && data.kycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED', 'REJECTED']
+      && (!('isVerified' in data) || data.isVerified is bool)
+      && (!('kycDetails' in data) || isValidKycDetails(data.kycDetails))
       && data.status in ['ACTIVE', 'SUSPENDED']
       && data.twoFactorEnabled is bool
       && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 40))
@@ -562,6 +586,7 @@ service cloud.firestore {
         && incoming().uid == request.auth.uid
         && incoming().role == 'CLIENT'
         && incoming().kycStatus == 'UNVERIFIED'
+        && (!('isVerified' in incoming()) || incoming().isVerified == false)
         && incoming().status == 'ACTIVE'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -588,6 +613,16 @@ service cloud.firestore {
                   'fullName', 'phone', 'country', 'twoFactorEnabled', 'kycStatus', 'updatedAt'
                 ])
                 && (incoming().kycStatus == existing().kycStatus || incoming().kycStatus == 'SUBMITTED')
+              )
+              // Action: Complete automated identity verification with full KYC details
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'fullName', 'country', 'kycStatus', 'isVerified', 'kycDetails', 'updatedAt'
+                ])
+                && incoming().kycStatus == 'VERIFIED'
+                && incoming().isVerified == true
+                && ('kycDetails' in incoming())
+                && isValidKycDetails(incoming().kycDetails)
               )
             )
           )

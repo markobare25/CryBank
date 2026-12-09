@@ -13,7 +13,8 @@
       "twoFactorEnabled": true,
       "createdAt": "2026-01-10T08:00:00.000Z",
       "salt": "3b2d976cafa4f96670c9145588579838",
-      "passwordHash": "11a204bab1938f6967cb5a1d15e3232dccaa9e0c19486d6f39cdb2b18b4f9876248cb23f550817a9613cb95754598a152b84f133eff0bd869f6e5210582a47a7"
+      "passwordHash": "11a204bab1938f6967cb5a1d15e3232dccaa9e0c19486d6f39cdb2b18b4f9876248cb23f550817a9613cb95754598a152b84f133eff0bd869f6e5210582a47a7",
+      "isVerified": true
     },
     {
       "id": "usr-client-01",
@@ -28,7 +29,8 @@
       "twoFactorEnabled": false,
       "createdAt": "2026-02-01T10:15:00.000Z",
       "salt": "be42f0492182e813ee725229ea9d60ac",
-      "passwordHash": "9951a6c89161c362c5cea4ac69a3d42da5d08227b000658f1169a68e8ec7bbf49e1885d6f2d87e565225377b1ddebe1b05151ddf6b9a7b30764eee25e7c39480"
+      "passwordHash": "9951a6c89161c362c5cea4ac69a3d42da5d08227b000658f1169a68e8ec7bbf49e1885d6f2d87e565225377b1ddebe1b05151ddf6b9a7b30764eee25e7c39480",
+      "isVerified": true
     },
     {
       "id": "usr-client-02",
@@ -44,6 +46,7 @@
       "createdAt": "2026-02-15T11:00:00.000Z",
       "salt": "7080a3afd56b3ecfa62d8ddd5de60934",
       "passwordHash": "ef963e531de12e61cbf0ae23a159b9503a53368a4508dce53aae66f20338d6df7d810b0d20d01b151d4bf0b43a8ea9bbbe724e5fe7006c5c8436a565d367a9b6",
+      "isVerified": true,
       "fintechState": {
         "sampleBalanceUSDT": 0,
         "investedBalanceUSDT": 0,
@@ -207,8 +210,8 @@
       "id": "loan-flex-credit",
       "name": "Secured Flex Credit",
       "description": "Secured liquidity facility disbursed directly into your available Aethelgard account balance.",
-      "minLoanUSD": 500,
-      "maxLoanUSD": 100000,
+      "minLoanUSD": 5000,
+      "maxLoanUSD": 250000,
       "monthlyInterestRatePercent": 1.5,
       "durationOptionsMonths": [
         3,
@@ -225,14 +228,19 @@
       "minRequiredTransactions": 2,
       "minTransactionVolumeUSD": 0,
       "status": "ACTIVE",
-      "updatedAt": "2026-09-15T00:00:00.000Z"
+      "updatedAt": "2026-09-15T00:00:00.000Z",
+      "lateRepaymentGraceDays": 5,
+      "lateRepaymentFeePercent": 2,
+      "lateRepaymentTerms": "5-day grace period after scheduled due date; 2.0% monthly late fee applies on overdue principal and interest.",
+      "approvalCriteria": "Completed transaction history (min 2 transactions), active account standing, and documented collateral verification.",
+      "otherConditions": "Early repayment permitted at any time with zero prepayment penalty. Funds disburse to available balance upon approval."
     },
     {
       "id": "loan-portfolio-bridge",
       "name": "Institutional Liquidity Credit",
-      "description": "High-limit collateralized credit facility ranging from $500 to $5,000,000 for verified accounts.",
-      "minLoanUSD": 500,
-      "maxLoanUSD": 5000000,
+      "description": "High-limit collateralized credit facility ranging from $5,000 to $800,000 for qualified accounts.",
+      "minLoanUSD": 5000,
+      "maxLoanUSD": 800000,
       "monthlyInterestRatePercent": 1.15,
       "durationOptionsMonths": [
         6,
@@ -251,7 +259,12 @@
       "minRequiredTransactions": 2,
       "minTransactionVolumeUSD": 0,
       "status": "ACTIVE",
-      "updatedAt": "2026-09-15T00:00:00.000Z"
+      "updatedAt": "2026-09-15T00:00:00.000Z",
+      "lateRepaymentGraceDays": 5,
+      "lateRepaymentFeePercent": 1.5,
+      "lateRepaymentTerms": "5-day grace period after due date; 1.5% monthly late fee applies on overdue balances.",
+      "approvalCriteria": "Verified KYC status, completed account transaction history, and administrator-verified custody collateral.",
+      "otherConditions": "Flexible early settlement with zero penalty. Collateral is released in full upon repayment or if declined."
     }
   ],
   "loans": [],
@@ -354,12 +367,18 @@
     "withdrawalFeePercentage": 0.01,
     "defaultTermDurationWeeks": 12,
     "defaultLoanMonthlyRatePercent": 1.5,
-    "minLoanAmountUSD": 500,
-    "maxLoanAmountUSD": 5000000,
+    "minLoanAmountUSD": 5000,
+    "maxLoanAmountUSD": 800000,
     "defaultCollateralSmallPercent": 50,
     "defaultCollateralLargePercent": 25,
     "collateralThresholdUSD": 5000,
     "minLoanTransactionsRequired": 2,
+    "minLoanTransactionVolumeUSD": 0,
+    "loanRequiresKycVerified": false,
+    "lateRepaymentGraceDays": 5,
+    "lateRepaymentFeePercent": 2,
+    "lateRepaymentTerms": "5-day grace period after each due date. Overdue installment balances accrue a 2.0% monthly late fee and may suspend new credit access until settled.",
+    "loanApprovalCriteria": "Active account standing, required completed transaction history, KYC verification when applicable, and administrator-verified custody collateral.",
     "internalTransferFeePercent": 0,
     "internalTransferDailyLimitUSD": 25000,
     "miningTokenPriceUSDT": 0.056,

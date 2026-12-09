@@ -49,7 +49,7 @@ import {
   User as UserIcon,
   LogOut,
   Plus,
-  Coins,
+  Lock,
 } from 'lucide-react';
 import { FinancialOverviewCharts } from '../banking/BankingCharts.tsx';
 import { DepositsPanel } from '../banking/DepositsPanel.tsx';
@@ -59,6 +59,8 @@ import { InvestmentsPanel } from '../banking/InvestmentsPanel.tsx';
 import { LoansPanel } from '../banking/LoansPanel.tsx';
 import { TransactionsPanel } from '../banking/TransactionsPanel.tsx';
 import { MiningPage } from '../pages/MiningPage.tsx';
+import { IdentityVerificationModal } from '../banking/IdentityVerificationModal.tsx';
+import { isUserVerified } from '../../lib/countries.ts';
 
 interface ClientDashboardProps {
   onNavigate?: (view: string) => void;
@@ -166,6 +168,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [supportSubject, setSupportSubject] = useState('');
   const [supportMessage, setSupportMessage] = useState('');
   const [supportSubmitted, setSupportSubmitted] = useState(false);
+  const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   const prevNotifIdsRef = useRef<Set<string>>(new Set());
 
@@ -269,6 +272,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
   if (!user) return null;
 
+  const verified = isUserVerified(user);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const activeInvestmentCount = investments.filter((i) => i.status === 'ACTIVE').length;
   const liveMiningAethel = Math.max(overview.miningBalanceAethel, fintechState.aethelBalance);
@@ -295,17 +299,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       showToast(err.message || 'Failed to update profile.');
     } finally {
       setSavingProfile(false);
-    }
-  };
-
-  const handleSubmitKyc = async () => {
-    try {
-      const res = await api.submitKyc();
-      await refreshUser();
-      await fetchAllData();
-      showToast(res.message);
-    } catch (err: any) {
-      showToast(err.message || 'KYC submission failed.');
     }
   };
 
@@ -372,11 +365,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-r border-slate-200/70 bg-white min-h-[calc(100vh-4rem)] p-4 space-y-5">
           <div className="p-4 rounded-2xl aeth-gradient text-white space-y-1.5 shadow-sm">
-            <div className="text-[11px] text-white/85">Account Holder</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-[11px] text-white/85">Account Holder</div>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                  verified
+                    ? 'bg-emerald-500/25 text-white border border-emerald-200/40'
+                    : 'bg-[#9B1C31] text-white border border-white/25'
+                }`}
+              >
+                {verified ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <AlertCircle className="w-3 h-3" />
+                )}
+                <span>{verified ? 'Verified' : 'Unverified'}</span>
+              </span>
+            </div>
             <div className="text-sm font-bold truncate">{user.fullName}</div>
             <div className="flex items-center justify-between pt-1 text-[11px] font-mono text-white/90">
               <span>{user.customerId}</span>
-              <span>KYC: {user.kycStatus}</span>
+              <span>{verified ? 'KYC Complete' : 'KYC Pending'}</span>
             </div>
           </div>
 
@@ -548,8 +557,24 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <div className="text-xs text-white/90 font-medium leading-tight">
                             Welcome,
                           </div>
-                          <div className="text-sm font-bold text-white truncate uppercase tracking-wide">
-                            {user.fullName}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-bold text-white truncate uppercase tracking-wide">
+                              {user.fullName}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                verified
+                                  ? 'bg-emerald-500/25 text-white border border-emerald-200/40'
+                                  : 'bg-[#9B1C31] text-white border border-white/30'
+                              }`}
+                            >
+                              {verified ? (
+                                <CheckCircle2 className="w-3 h-3" />
+                              ) : (
+                                <AlertCircle className="w-3 h-3" />
+                              )}
+                              <span>{verified ? 'Verified' : 'Unverified'}</span>
+                            </span>
                           </div>
                         </div>
                       </button>
@@ -645,23 +670,39 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                 {/* Main Content Container */}
                 <div className="px-4 sm:px-0 space-y-4">
-                  {/* Soft Peach Info Strip */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      switchTab(user.kycStatus !== 'VERIFIED' ? 'accounts' : 'mining')
-                    }
-                    className="w-full text-left rounded-2xl bg-[#FFF0E5] hover:bg-[#FFE6D4] transition-colors px-4 py-3.5 flex items-center gap-3.5 shadow-[0_2px_10px_rgba(250,104,0,0.06)] cursor-pointer"
-                  >
-                    <div className="w-11 h-11 rounded-full bg-[#FA6800] text-white flex items-center justify-center shrink-0">
-                      <Coins className="w-5 h-5" />
-                    </div>
-                    <p className="text-xs sm:text-sm font-medium text-[#1A1D26] leading-snug">
-                      {user.kycStatus !== 'VERIFIED'
-                        ? 'Verify your account profile to unlock full loan and withdrawal limits.'
-                        : 'Zero-fee internal transfers and 24-hour AETHEL mining are active.'}
-                    </p>
-                  </button>
+                  {/* Prominent Post-Registration Verification Notification Banner (Unverified Only) */}
+                  {!verified && (
+                    <button
+                      type="button"
+                      onClick={() => setShowVerificationModal(true)}
+                      className="w-full text-left rounded-2xl bg-white border-2 border-[#9B1C31]/30 hover:border-[#9B1C31] transition-all p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-[0_6px_24px_rgba(155,28,49,0.08)] cursor-pointer group"
+                    >
+                      <div className="flex items-start gap-3.5">
+                        <div className="w-11 h-11 rounded-xl bg-[#9B1C31]/10 text-[#9B1C31] flex items-center justify-center shrink-0">
+                          <Lock className="w-5 h-5" />
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-sm font-extrabold text-[#1A1D26]">
+                              Identity Verification Required
+                            </span>
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#9B1C31]/10 text-[#9B1C31] text-[11px] font-bold">
+                              <AlertCircle className="w-3 h-3" />
+                              <span>Unverified</span>
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#6B7280] leading-relaxed">
+                            Complete your Identity Verification to unlock live trading, deposits, and
+                            withdrawals on your account.
+                          </p>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#9B1C31] group-hover:bg-[#801628] text-white text-xs font-bold shrink-0 transition-colors">
+                        <span>Verify Identity</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </span>
+                    </button>
+                  )}
 
                   {/* Quick Actions White Card */}
                   <div className="aeth-card p-5 space-y-4">
@@ -951,21 +992,34 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                       <div className="aeth-card p-5 space-y-3">
                         <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-[#6B7280]">KYC Status</span>
-                          <span className="font-mono text-xs font-bold text-[#FA6800]">{user.kycStatus}</span>
+                          <span className="text-xs font-medium text-[#6B7280]">Identity Status</span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              verified
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-[#9B1C31]/10 text-[#9B1C31]'
+                            }`}
+                          >
+                            {verified ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            )}
+                            <span>{verified ? 'Verified' : 'Unverified'}</span>
+                          </span>
                         </div>
                         <div className="text-base font-bold text-[#1A1D26]">{user.fullName}</div>
                         <div className="text-xs font-mono text-[#6B7280]">
                           {user.email} · {user.country}
                         </div>
                         <div className="flex flex-wrap gap-2 pt-1">
-                          {user.kycStatus !== 'VERIFIED' && (
+                          {!verified && (
                             <button
                               type="button"
-                              onClick={handleSubmitKyc}
-                              className="px-4 py-2 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold cursor-pointer"
+                              onClick={() => setShowVerificationModal(true)}
+                              className="px-4 py-2 rounded-xl bg-[#9B1C31] hover:bg-[#801628] text-white text-xs font-bold cursor-pointer"
                             >
-                              {user.kycStatus === 'SUBMITTED' ? 'KYC Pending' : 'Verify KYC'}
+                              Verify Identity
                             </button>
                           )}
                           <button
@@ -1027,6 +1081,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     wallets={wallets}
                     deposits={deposits}
                     settings={settings}
+                    isVerified={verified}
+                    onOpenVerification={() => setShowVerificationModal(true)}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
                   />
@@ -1039,6 +1095,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     settings={settings}
                     methods={withdrawalMethods}
                     withdrawals={withdrawals}
+                    isVerified={verified}
+                    onOpenVerification={() => setShowVerificationModal(true)}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
                   />
@@ -1062,6 +1120,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     investments={investments}
                     overview={overview}
                     settings={settings}
+                    isVerified={verified}
+                    onOpenVerification={() => setShowVerificationModal(true)}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
                   />
@@ -1259,28 +1319,54 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
                     <div className="lg:col-span-5 space-y-4">
                       <div className="aeth-card p-5 sm:p-6 space-y-4 text-xs">
-                        <h3 className="text-base font-bold text-[#1A1D26]">Account Verification</h3>
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-base font-bold text-[#1A1D26]">Account Verification</h3>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                              verified
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-[#9B1C31]/10 text-[#9B1C31]'
+                            }`}
+                          >
+                            {verified ? (
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            )}
+                            <span>{verified ? 'Verified' : 'Unverified'}</span>
+                          </span>
+                        </div>
                         <div className="p-4 rounded-2xl bg-[#FFF0E5] space-y-1.5 font-mono text-[#1A1D26]">
                           <div className="flex justify-between">
                             <span className="text-[#6B7280]">Account ID</span>
                             <span className="font-bold">{user.customerId}</span>
                           </div>
                           <div className="flex justify-between">
-                            <span className="text-[#6B7280]">KYC</span>
-                            <span className="font-bold">{user.kycStatus}</span>
+                            <span className="text-[#6B7280]">Verification</span>
+                            <span className={`font-bold ${verified ? 'text-emerald-700' : 'text-[#9B1C31]'}`}>
+                              {verified ? 'Verified' : 'Unverified'}
+                            </span>
                           </div>
+                          {verified && user.kycDetails?.documentType && (
+                            <div className="flex justify-between">
+                              <span className="text-[#6B7280]">Document</span>
+                              <span className="font-bold">
+                                {user.kycDetails.documentType.replace('_', ' ')}
+                              </span>
+                            </div>
+                          )}
                           <div className="flex justify-between">
                             <span className="text-[#6B7280]">Status</span>
                             <span className="font-bold text-emerald-600">{user.status}</span>
                           </div>
                         </div>
-                        {user.kycStatus !== 'VERIFIED' && (
+                        {!verified && (
                           <button
                             type="button"
-                            onClick={handleSubmitKyc}
-                            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold cursor-pointer"
+                            onClick={() => setShowVerificationModal(true)}
+                            className="w-full min-h-[44px] py-2.5 rounded-xl bg-[#9B1C31] hover:bg-[#801628] text-white font-bold cursor-pointer transition-colors"
                           >
-                            {user.kycStatus === 'SUBMITTED' ? 'KYC Under Review' : 'Verify KYC'}
+                            Complete Identity Verification
                           </button>
                         )}
                       </div>
@@ -1446,6 +1532,16 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
           })}
         </div>
       </nav>
+      <IdentityVerificationModal
+        isOpen={showVerificationModal}
+        user={user}
+        onClose={() => setShowVerificationModal(false)}
+        onVerified={async () => {
+          await refreshUser();
+          await fetchAllData();
+        }}
+        onNotify={showToast}
+      />
     </div>
   );
 };

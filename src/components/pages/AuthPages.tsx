@@ -1,6 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { Lock, Mail, User, ArrowRight, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { COUNTRIES, validateStrongPassword } from '../../lib/countries.ts';
+import {
+  Lock,
+  Mail,
+  User,
+  ArrowRight,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Globe,
+  Phone,
+  X,
+} from 'lucide-react';
 
 interface AuthPagesProps {
   initialView: 'sign-in' | 'sign-up' | 'forgot-password';
@@ -13,11 +27,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
 
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
 
+  // Open Account Registration Form state
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [selectedCountryCode, setSelectedCountryCode] = useState<string>('GB');
+  const [phoneNumber, setPhoneNumber] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [referralCode, setReferralCode] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
   const [resetEmail, setResetEmail] = useState('');
   const [resetMessage, setResetMessage] = useState<string | null>(null);
@@ -30,6 +53,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     setError(null);
     setResetMessage(null);
   }, [initialView]);
+
+  const selectedCountry =
+    COUNTRIES.find((c) => c.code === selectedCountryCode) || COUNTRIES[0];
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,23 +78,43 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!fullName.trim() || !email.trim() || !password) {
-      setError('Complete all required fields.');
+    setError(null);
+
+    if (!fullName.trim() || !email.trim() || !phoneNumber.trim() || !password || !confirmPassword) {
+      setError('Please complete all required registration fields.');
       return;
     }
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters.');
+
+    const pwCheck = validateStrongPassword(password);
+    if (!pwCheck.valid) {
+      setError(pwCheck.error || 'Password does not meet security requirements.');
+      return;
+    }
+
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    if (!termsAccepted || !privacyAccepted) {
+      setError('Please accept both required agreements before creating your account.');
       return;
     }
 
     setLoading(true);
-    setError(null);
     try {
+      const cleanLocalPhone = phoneNumber.trim().replace(/^0+/, '');
+      const fullPhone = `${selectedCountry.dialCode} ${cleanLocalPhone || phoneNumber.trim()}`;
       const u = await register({
         fullName: fullName.trim(),
         email: email.trim(),
+        phone: fullPhone,
+        country: selectedCountry.name,
         password,
+        confirmPassword,
         referralCode: referralCode.trim() || undefined,
+        termsAccepted: true,
+        privacyAccepted: true,
       });
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
@@ -110,6 +156,265 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     }
   };
 
+  // Dedicated clean white modal/card styled with #9B1C31 crimson/burgundy accents for Open Account
+  if (currentMode === 'sign-up') {
+    return (
+      <div className="min-h-[88vh] flex items-center justify-center p-4 sm:p-6 bg-slate-900/45 backdrop-blur-xs">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="open-account-title"
+          className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden"
+        >
+          {/* Header */}
+          <div className="px-6 sm:px-8 pt-6 pb-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-white">
+            <div className="space-y-1">
+              <div className="inline-flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#9B1C31] text-white flex items-center justify-center font-black text-sm shadow-xs">
+                  A
+                </div>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#9B1C31]">
+                  Aethelgard Capital
+                </span>
+              </div>
+              <h2 id="open-account-title" className="text-2xl font-extrabold text-[#1A1D26] tracking-tight pt-1">
+                Open Account
+              </h2>
+              <p className="text-xs text-[#6B7280]">
+                Register your institutional digital banking and asset management account
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('home')}
+              aria-label="Close registration"
+              className="p-2 rounded-xl text-slate-400 hover:text-[#1A1D26] hover:bg-slate-100 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white">
+            {error && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#9B1C31]" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Full Legal Name */}
+            <div>
+              <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                Full Legal Name
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                <input
+                  type="text"
+                  required
+                  autoComplete="name"
+                  placeholder="Enter your full legal name"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
+                />
+              </div>
+            </div>
+
+            {/* Email Address */}
+            <div>
+              <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                <input
+                  type="email"
+                  required
+                  autoComplete="email"
+                  placeholder="name@example.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
+                />
+              </div>
+            </div>
+
+            {/* Country / Region + Phone Number */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                  Country / Region
+                </label>
+                <div className="relative">
+                  <Globe className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280] pointer-events-none" />
+                  <select
+                    value={selectedCountryCode}
+                    onChange={(e) => setSelectedCountryCode(e.target.value)}
+                    aria-label="Country / Region"
+                    className="w-full min-h-[44px] pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
+                  >
+                    {COUNTRIES.map((c) => (
+                      <option key={c.code} value={c.code}>
+                        {c.flag} {c.name} ({c.dialCode})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                  Phone Number
+                </label>
+                <div className="flex min-h-[44px] rounded-xl border border-slate-200 bg-white overflow-hidden focus-within:border-[#9B1C31] focus-within:ring-2 focus-within:ring-[#9B1C31]/20">
+                  <div className="px-3 flex items-center gap-1.5 bg-slate-50 border-r border-slate-200 text-xs font-mono font-bold text-[#1A1D26] shrink-0 select-none">
+                    <span>{selectedCountry.flag}</span>
+                    <span>{selectedCountry.dialCode}</span>
+                  </div>
+                  <div className="relative flex-1 min-w-0">
+                    <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    <input
+                      type="tel"
+                      required
+                      autoComplete="tel-national"
+                      placeholder="7700 900077"
+                      value={phoneNumber}
+                      onChange={(e) => setPhoneNumber(e.target.value)}
+                      className="w-full h-full pl-8 pr-3 py-2.5 bg-transparent text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Password & Confirm Password */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Min 8 chars, 1 uppercase, 1 special"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#1A1D26] cursor-pointer"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                  Confirm Password
+                </label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Re-enter your password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#1A1D26] cursor-pointer"
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Referral Code (Optional) */}
+            <div>
+              <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
+                Referral Code (Optional)
+              </label>
+              <input
+                type="text"
+                placeholder="E.G. ALEX9281"
+                value={referralCode}
+                onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
+                className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs font-mono text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20 uppercase placeholder:normal-case"
+              />
+            </div>
+
+            {/* Required Consent Checkboxes */}
+            <div className="space-y-2.5 pt-1">
+              <label className="flex items-start gap-2.5 text-xs text-[#4B5563] cursor-pointer leading-relaxed">
+                <input
+                  type="checkbox"
+                  required
+                  checked={termsAccepted}
+                  onChange={(e) => setTermsAccepted(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#9B1C31] shrink-0 cursor-pointer"
+                />
+                <span>
+                  I accept and agree to the Terms &amp; Conditions and institutional trading client agreement.
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 text-xs text-[#4B5563] cursor-pointer leading-relaxed">
+                <input
+                  type="checkbox"
+                  required
+                  checked={privacyAccepted}
+                  onChange={(e) => setPrivacyAccepted(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#9B1C31] shrink-0 cursor-pointer"
+                />
+                <span>
+                  I accept and agree to the Privacy Policy and consent to automated identity verification processing.
+                </span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#9B1C31] hover:bg-[#801628] disabled:opacity-60 text-white font-bold text-sm transition-colors shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>{loading ? 'Creating Account...' : 'Create Account'}</span>
+            </button>
+
+            <div className="text-center text-xs text-[#6B7280] pt-1">
+              Already have an account?{' '}
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setCurrentMode('sign-in');
+                }}
+                className="font-bold text-[#9B1C31] hover:underline cursor-pointer"
+              >
+                Sign In
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-[85vh] flex items-center justify-center p-4 bg-[#F3F2F8] text-[#1A1D26]">
       <div className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
@@ -119,17 +424,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             A
           </div>
           <h2 className="text-xl font-extrabold tracking-tight">
-            {currentMode === 'sign-in'
-              ? 'Sign In'
-              : currentMode === 'sign-up'
-              ? 'Open Account'
-              : 'Reset Password'}
+            {currentMode === 'sign-in' ? 'Sign In' : 'Reset Password'}
           </h2>
           <p className="text-xs text-white/90">
             {currentMode === 'sign-in'
               ? 'Access your Aethelgard Capital account'
-              : currentMode === 'sign-up'
-              ? 'Create your crypto banking account'
               : 'Enter your email for reset instructions'}
           </p>
         </div>
@@ -162,7 +461,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     placeholder="name@example.com"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
                   />
                 </div>
               </div>
@@ -177,7 +476,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                       setResetEmail(loginEmail);
                       setCurrentMode('forgot-password');
                     }}
-                    className="text-[11px] text-[#FA6800] hover:underline font-semibold cursor-pointer"
+                    className="text-[11px] text-[#9B1C31] hover:underline font-semibold cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -185,21 +484,29 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 <div className="relative">
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
-                    type="password"
+                    type={showLoginPassword ? 'text' : 'password'}
                     required
                     autoComplete="current-password"
                     placeholder="••••••••"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
+                    className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowLoginPassword((v) => !v)}
+                    aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
+                  >
+                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
 
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-60 text-white font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-[#9B1C31] hover:bg-[#801628] disabled:opacity-60 text-white font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>{loading ? 'Signing In...' : 'Sign In'}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -213,98 +520,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     setError(null);
                     setCurrentMode('sign-up');
                   }}
-                  className="font-bold text-[#FA6800] hover:underline cursor-pointer"
+                  className="font-bold text-[#9B1C31] hover:underline cursor-pointer"
                 >
                   Open Account
-                </button>
-              </div>
-            </form>
-          )}
-
-          {currentMode === 'sign-up' && (
-            <form onSubmit={handleSignUp} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Full Name</label>
-                <div className="relative">
-                  <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
-                  <input
-                    type="text"
-                    required
-                    autoComplete="name"
-                    placeholder="Jane Antoni"
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Email</label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
-                  <input
-                    type="email"
-                    required
-                    autoComplete="email"
-                    placeholder="name@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Password</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    autoComplete="new-password"
-                    placeholder="Minimum 6 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">
-                  Referral Code (Optional)
-                </label>
-                <input
-                  type="text"
-                  placeholder="AETH-9821"
-                  value={referralCode}
-                  onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs font-mono text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30 uppercase placeholder:normal-case"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading}
-                className="w-full min-h-[46px] py-3 px-4 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-60 text-white font-bold text-xs transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>{loading ? 'Creating...' : 'Create Account'}</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <div className="text-center text-xs text-[#6B7280] pt-1">
-                Have an account?{' '}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setError(null);
-                    setCurrentMode('sign-in');
-                  }}
-                  className="font-bold text-[#FA6800] hover:underline cursor-pointer"
-                >
-                  Sign In
                 </button>
               </div>
             </form>
@@ -323,7 +541,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     placeholder="name@example.com"
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
-                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
                   />
                 </div>
               </div>
@@ -331,7 +549,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+                className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#9B1C31] hover:bg-[#801628] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
               >
                 {loading ? 'Sending...' : 'Send Reset Email'}
               </button>
@@ -357,7 +575,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               onClick={handleQuickClientLogin}
               className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#FFF0E5] hover:bg-[#FFE3CF] text-[#1A1D26] text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <ShieldCheck className="w-4 h-4 text-[#FA6800]" />
+              <ShieldCheck className="w-4 h-4 text-[#9B1C31]" />
               <span>Demo Client Account</span>
             </button>
           </div>

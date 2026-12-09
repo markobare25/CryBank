@@ -2,7 +2,7 @@
 
 ## 1. Data Invariants
 - Every user profile document at `/users/{userId}` MUST have `uid == request.auth.uid == userId`, `role == 'CLIENT'` on self-creation, and server-verified `createdAt`/`updatedAt` timestamps (`request.time`).
-- Users CANNOT escalate their own `role`, `status`, or `kycStatus` to `VERIFIED` on creation or self-update; only `isAdmin()` (verified via `/admins/{uid}` or `email_verified == true` for `markobare25@gmail.com`) can change `role`, `status`, or approve KYC.
+- Users CANNOT escalate their own `role` or `status` on creation or self-update; `isVerified` and `kycStatus == 'VERIFIED'` self-completion requires a validated `kycDetails` payload with strict field size bounds, while admin controls can review or revoke any KYC status.
 - Every client-owned financial record (`/deposits`, `/investments`, `/withdrawals`, `/withdrawalMethods`, `/loans`, `/loanRepayments`, `/ledger`, `/notifications`, `/miningLogs`) MUST carry `userId == request.auth.uid`, and `list` queries MUST enforce owner filtering unless `isAdmin()`.
 - Internal transfer recipient lookups resolve via `/accountDirectory/{lookupKey}` (`allow get` only, zero `allow list`, minimal non-sensitive fields: `userId`, `customerId`, `displayName`, `emailLower`, `status`). Transfers disallow self-transfer (`senderUserId != recipientUserId`), enforce positive amounts, and lock transfer docs from client mutation after creation.
 - Terminal states (`CONFIRMED`, `REJECTED` on deposits; `COMPLETED`, `REJECTED` on withdrawals; `MATURED`, `EARLY_WITHDRAWN`, `CANCELLED` on investments; `REJECTED`, `REPAID` on loans) are locked from client updates; only `isAdmin()` can override.

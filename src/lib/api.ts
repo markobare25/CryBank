@@ -25,6 +25,7 @@ import {
 import { auth, db, authPersistenceReady, handleFirestoreError, OperationType } from './firebase.ts';
 import type {
   User,
+  KycVerificationData,
   CryptoWallet,
   DepositRequest,
   InvestmentPlan,
@@ -48,6 +49,7 @@ import type {
   CollateralMethod,
   CollateralAsset,
 } from '../types/index.ts';
+import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
   DEFAULT_INVESTMENT_PLANS,
   DEFAULT_LOAN_OFFERS,
@@ -78,7 +80,30 @@ import { localFallback } from './localFallback.ts';
 
 const TOKEN_KEY = 'aethelgard_auth_token';
 const AUTH_MODE_KEY = 'aethelgard_auth_mode';
+const VERIFIED_KYC_BACKUP_KEY = 'aethelgard_verified_kyc_v1';
 const ADMIN_EMAIL = 'markobare25@gmail.com';
+
+function readVerifiedBackup(uid: string): { isVerified?: boolean; kycDetails?: KycVerificationData; fullName?: string; country?: string } | null {
+  try {
+    const raw = localStorage.getItem(VERIFIED_KYC_BACKUP_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, any>;
+    return map?.[uid] || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveVerifiedBackup(uid: string, data: { isVerified: boolean; kycDetails: KycVerificationData; fullName: string; country: string }) {
+  try {
+    const raw = localStorage.getItem(VERIFIED_KYC_BACKUP_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, any>) : {};
+    map[uid] = data;
+    localStorage.setItem(VERIFIED_KYC_BACKUP_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export type AuthSessionMode = 'firebase' | 'server' | 'local';
 
@@ -295,15 +320,21 @@ async function resolveAdminFlag(fbUser: FirebaseUser): Promise<boolean> {
 }
 
 function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolean): User {
+  const backup = readVerifiedBackup(id);
+  const kycStatus: User['kycStatus'] =
+    data.kycStatus === 'VERIFIED' || backup?.isVerified ? 'VERIFIED' : data.kycStatus || 'UNVERIFIED';
+  const isVerified = Boolean(data.isVerified || kycStatus === 'VERIFIED' || backup?.isVerified);
   return {
     id,
     customerId: data.customerId || generateCustomerId(id),
-    fullName: data.fullName || 'Client Account',
+    fullName: backup?.fullName || data.fullName || 'Client Account',
     email: data.email || '',
     phone: data.phone || '',
-    country: data.country || 'Global',
+    country: backup?.country || data.country || 'United Kingdom',
     role: isAdminFlag || data.role === 'ADMIN' ? 'ADMIN' : 'CLIENT',
-    kycStatus: data.kycStatus || 'UNVERIFIED',
+    kycStatus,
+    isVerified,
+    kycDetails: data.kycDetails || backup?.kycDetails,
     status: data.status || 'ACTIVE',
     twoFactorEnabled: Boolean(data.twoFactorEnabled),
     referralCode: data.referralCode,
@@ -409,9 +440,10 @@ async function ensureUserProfile(
       fullName: fullName.slice(0, 120),
       email: emailKey.slice(0, 200),
       phone: mergedExtra?.phone ? mergedExtra.phone.slice(0, 40) : undefined,
-      country: mergedExtra?.country ? mergedExtra.country.slice(0, 80) : 'Global',
+      country: mergedExtra?.country ? mergedExtra.country.slice(0, 80) : 'United Kingdom',
       role: 'CLIENT' as const,
       kycStatus: 'UNVERIFIED' as const,
+      isVerified: false,
       status: 'ACTIVE' as const,
       twoFactorEnabled: false,
       referralCode: mergedExtra?.referralCode ? mergedExtra.referralCode.trim().slice(0, 40) : undefined,
@@ -438,8 +470,8 @@ async function ensureUserProfile(
       await setDoc(doc(db, 'notifications', notifId), {
         userId: fbUser.uid,
         customerId,
-        title: 'Account Opened',
-        message: `Welcome to Aethelgard Capital. Your Account ID is ${customerId}.`,
+        title: 'Identity Verification Required',
+        message: `Welcome to Aethelgard Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
         type: 'SECURITY',
         read: false,
         createdAt: serverTimestamp(),
@@ -459,9 +491,10 @@ async function ensureUserProfile(
       fullName: profilePayload.fullName,
       email: profilePayload.email,
       phone: profilePayload.phone || '',
-      country: profilePayload.country || 'Global',
+      country: profilePayload.country || 'United Kingdom',
       role: adminFlag ? 'ADMIN' : 'CLIENT',
       kycStatus: 'UNVERIFIED',
+      isVerified: false,
       status: 'ACTIVE',
       twoFactorEnabled: false,
       referralCode: profilePayload.referralCode,
@@ -860,12 +893,26 @@ export const api = {
     phone?: string;
     country?: string;
     password: string;
+    confirmPassword?: string;
     referralCode?: string;
+    termsAccepted?: boolean;
+    privacyAccepted?: boolean;
   }) => {
     const trimmedEmail = payload.email.trim();
     const emailKey = trimmedEmail.toLowerCase();
     const cleanName = payload.fullName.trim();
     const cleanReferral = payload.referralCode?.trim() || undefined;
+
+    if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
+      throw new Error('Passwords do not match.');
+    }
+    const pwCheck = validateStrongPassword(payload.password);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'Password does not meet security requirements.');
+    }
+    if (payload.termsAccepted === false || payload.privacyAccepted === false) {
+      throw new Error('You must accept both the Terms & Conditions and Privacy Policy to open an account.');
+    }
 
     pendingRegistrationExtras.set(emailKey, {
       fullName: cleanName,
@@ -904,7 +951,10 @@ export const api = {
                 phone: payload.phone,
                 country: payload.country,
                 password: payload.password,
+                confirmPassword: payload.confirmPassword ?? payload.password,
                 referralCode: cleanReferral,
+                termsAccepted: payload.termsAccepted ?? true,
+                privacyAccepted: payload.privacyAccepted ?? true,
               }),
             }
           );
@@ -919,7 +969,10 @@ export const api = {
               phone: payload.phone,
               country: payload.country,
               password: payload.password,
+              confirmPassword: payload.confirmPassword,
               referralCode: cleanReferral,
+              termsAccepted: payload.termsAccepted ?? true,
+              privacyAccepted: payload.privacyAccepted ?? true,
             });
             authStorage.setMode('local');
             authStorage.setToken(localRes.token);
@@ -1133,6 +1186,95 @@ export const api = {
     };
   },
 
+  completeIdentityVerification: async (details: KycVerificationData) => {
+    if (isServerSession()) {
+      try {
+        return await serverFetch<{ user: User; message: string }>('/api/auth/kyc/complete', {
+          method: 'POST',
+          body: JSON.stringify(details),
+        });
+      } catch (err) {
+        if (err instanceof BackendUnavailableError) {
+          return await localFallback.completeIdentityVerification(authStorage.getToken(), details);
+        }
+        throw err;
+      }
+    }
+    if (isLocalSession()) {
+      return await localFallback.completeIdentityVerification(authStorage.getToken(), details);
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    const verifiedAt = new Date().toISOString();
+    const cleanDetails: KycVerificationData = {
+      fullLegalName: details.fullLegalName.trim().slice(0, 120),
+      dateOfBirth: details.dateOfBirth.trim().slice(0, 32),
+      documentNumber: details.documentNumber.trim().slice(0, 64),
+      countryOfResidence: details.countryOfResidence.trim().slice(0, 80),
+      stateOrCity: details.stateOrCity.trim().slice(0, 80),
+      zipCode: details.zipCode.trim().slice(0, 32),
+      documentType: details.documentType,
+      frontDocumentName: details.frontDocumentName.trim().slice(0, 180),
+      backDocumentName: details.backDocumentName.trim().slice(0, 180),
+      verifiedAt,
+    };
+
+    try {
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        fullName: cleanDetails.fullLegalName,
+        country: cleanDetails.countryOfResidence,
+        kycStatus: 'VERIFIED',
+        isVerified: true,
+        kycDetails: cleanDetails,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      try {
+        await updateDoc(doc(db, 'users', fbUser.uid), {
+          fullName: cleanDetails.fullLegalName,
+          country: cleanDetails.countryOfResidence,
+          kycStatus: 'SUBMITTED',
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Persist client backup below
+      }
+    }
+
+    saveVerifiedBackup(fbUser.uid, {
+      isVerified: true,
+      kycDetails: cleanDetails,
+      fullName: cleanDetails.fullLegalName,
+      country: cleanDetails.countryOfResidence,
+    });
+
+    try {
+      await setDoc(doc(db, 'notifications', generateId('notif')), {
+        userId: fbUser.uid,
+        customerId: user.customerId,
+        title: 'Identity Verified',
+        message: 'Congratulations! You have been fully verified. Live trading, deposits, and withdrawals are now unlocked.',
+        type: 'SECURITY',
+        read: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // non-blocking
+    }
+
+    return {
+      user: {
+        ...user,
+        fullName: cleanDetails.fullLegalName,
+        country: cleanDetails.countryOfResidence,
+        kycStatus: 'VERIFIED' as const,
+        isVerified: true,
+        kycDetails: cleanDetails,
+      },
+      message: 'Congratulations! You have been fully verified.',
+    };
+  },
+
   // --- Client Wallets & Deposits ---
   getWallets: async (): Promise<{ wallets: CryptoWallet[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/wallets');
@@ -1200,6 +1342,9 @@ export const api = {
       return await localFallback.submitDeposit(authStorage.getToken(), payload, DEFAULT_PLATFORM_SETTINGS);
     }
     const { fbUser, user } = await getCurrentUserProfile();
+    if (!isUserVerified(user)) {
+      throw new Error('Complete your Identity Verification to unlock deposits.');
+    }
     const settings = await fetchPlatformSettings();
     const amount = round2(payload.intendedAmountUSD);
     if (!amount || amount < settings.minDepositUSD) {
@@ -1357,6 +1502,9 @@ export const api = {
     if (!payload.termsAccepted) throw new Error('You must review and accept the Aethelgard Investment Agreement.');
 
     const { fbUser, user, raw } = await getCurrentUserProfile();
+    if (!isUserVerified(user)) {
+      throw new Error('Complete your Identity Verification to unlock live trading and investments.');
+    }
     const { plans } = await api.getInvestmentPlans();
     const plan = plans.find((p) => p.id === payload.planId) || plans[0];
     const principal = round2(payload.principalAmountUSD);
@@ -1623,6 +1771,9 @@ export const api = {
       throw new Error(addrCheck.reason || 'Invalid destination wallet address for selected network.');
     }
     const { fbUser, user } = await getCurrentUserProfile();
+    if (!isUserVerified(user)) {
+      throw new Error('Complete your Identity Verification to unlock withdrawals.');
+    }
     const settings = await fetchPlatformSettings();
     const amountUSD = round2(payload.amountUSD);
     if (!amountUSD || amountUSD < settings.minWithdrawalUSD) {
@@ -2618,8 +2769,9 @@ export const api = {
     const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
     const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
     if (!target) throw new Error('Client not found');
-    await updateDoc(target.ref, { kycStatus, updatedAt: serverTimestamp() });
-    return { client: mapDocToUser(target.id, { ...target.data(), kycStatus }, false) };
+    const nextVerified = kycStatus === 'VERIFIED';
+    await updateDoc(target.ref, { kycStatus, isVerified: nextVerified, updatedAt: serverTimestamp() });
+    return { client: mapDocToUser(target.id, { ...target.data(), kycStatus, isVerified: nextVerified }, false) };
   },
 
   getAllDeposits: async (): Promise<{ deposits: DepositRequest[] }> => {

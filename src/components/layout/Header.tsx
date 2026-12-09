@@ -22,7 +22,10 @@ import {
   TrendingUp,
   Landmark,
   Bell,
+  CheckCircle2,
+  AlertCircle,
 } from 'lucide-react';
+import { isUserVerified } from '../../lib/countries.ts';
 
 interface HeaderProps {
   currentView: string;
@@ -110,6 +113,20 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {user && (
             <>
+              <span
+                className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                  isUserVerified(user)
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-[#9B1C31]/10 text-[#9B1C31]'
+                }`}
+              >
+                {isUserVerified(user) ? (
+                  <CheckCircle2 className="w-3 h-3" />
+                ) : (
+                  <AlertCircle className="w-3 h-3" />
+                )}
+                <span>{isUserVerified(user) ? 'Verified' : 'Unverified'}</span>
+              </span>
               <span className="hidden sm:inline-block font-mono text-[11px] px-2.5 py-1 rounded-lg bg-[#FFF0E5] text-[#D95800] font-semibold">
                 {user.customerId}
               </span>
@@ -169,9 +186,20 @@ export const Header: React.FC<HeaderProps> = ({
                     {user.customerId} · {user.email}
                   </div>
                 </div>
-                <span className="text-[10px] px-2.5 py-1 rounded-full bg-white text-[#D95800] font-mono font-bold shrink-0">
-                  {user.role}
-                </span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] px-2.5 py-1 rounded-full font-bold ${
+                      isUserVerified(user)
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-[#9B1C31] text-white'
+                    }`}
+                  >
+                    {isUserVerified(user) ? 'Verified' : 'Unverified'}
+                  </span>
+                  <span className="text-[10px] px-2.5 py-1 rounded-full bg-white text-[#D95800] font-mono font-bold">
+                    {user.role}
+                  </span>
+                </div>
               </div>
             )}
 

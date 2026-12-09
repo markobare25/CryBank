@@ -1,6 +1,20 @@
 export type Role = 'CLIENT' | 'ADMIN';
 export type KycStatus = 'UNVERIFIED' | 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
 export type AccountStatus = 'ACTIVE' | 'SUSPENDED';
+export type KycDocumentType = 'NATIONAL_ID' | 'DRIVING_LICENCE' | 'PASSPORT';
+
+export interface KycVerificationData {
+  fullLegalName: string;
+  dateOfBirth: string;
+  documentNumber: string;
+  countryOfResidence: string;
+  stateOrCity: string;
+  zipCode: string;
+  documentType: KycDocumentType;
+  frontDocumentName: string;
+  backDocumentName: string;
+  verifiedAt?: string;
+}
 
 export interface User {
   id: string;
@@ -11,6 +25,8 @@ export interface User {
   country: string;
   role: Role;
   kycStatus: KycStatus;
+  isVerified?: boolean;
+  kycDetails?: KycVerificationData;
   status: AccountStatus;
   twoFactorEnabled: boolean;
   referralCode?: string;
