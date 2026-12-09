@@ -25,9 +25,9 @@ export default defineConfig(() => {
           name: 'Aethelgard Capital',
           short_name: 'Aethelgard',
           description:
-            'Institutional digital asset wealth platform featuring task marketplace, audited weekly returns, and AETHEL computational mining.',
-          theme_color: '#0d9488',
-          background_color: '#020617',
+            'Crypto banking platform with BTC, ETH, and USDT deposits and withdrawals, investment plans, crypto loans, instant transfers, and AETHEL mining.',
+          theme_color: '#D81B60',
+          background_color: '#F3F2F8',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
