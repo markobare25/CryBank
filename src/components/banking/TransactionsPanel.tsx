@@ -23,6 +23,8 @@ const TYPE_LABELS: Record<string, string> = {
   INVESTMENT_EARLY_EXIT: 'Early Exit',
   LOAN_DISBURSED: 'Loan Disbursed',
   LOAN_REPAYMENT: 'Loan Repayment',
+  LOAN_COLLATERAL_LOCK: 'Collateral Locked',
+  LOAN_COLLATERAL_RELEASE: 'Collateral Released',
   TRANSFER_OUT: 'Transfer Sent',
   TRANSFER_IN: 'Transfer Received',
   MINING_CLAIM: 'Mining Claim',

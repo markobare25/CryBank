@@ -7,6 +7,9 @@ import type {
   LoanScheduleItem,
   LoanFrequency,
   MiningPackage,
+  PlatformSettings,
+  LedgerEntry,
+  User,
 } from '../types/index.ts';
 
 export const REFERRAL_INVESTMENT_COMMISSION_RATE = 0.015; // 1.5% of referred client's investment
@@ -206,36 +209,160 @@ export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
   },
 ];
 
+export const LOAN_ELIGIBILITY_ERROR =
+  'You have not completed the required account transactions to qualify for a loan. Please review the loan eligibility requirements.';
+
+export const DEFAULT_MIN_LOAN_USD = 500;
+export const DEFAULT_MAX_LOAN_USD = 5000000;
+export const DEFAULT_COLLATERAL_THRESHOLD_USD = 5000;
+export const DEFAULT_COLLATERAL_SMALL_PERCENT = 50; // $500–$5,000
+export const DEFAULT_COLLATERAL_LARGE_PERCENT = 25; // > $5,000
+export const DEFAULT_MIN_LOAN_TRANSACTIONS = 2;
+
 export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
   {
     id: 'loan-flex-credit',
-    name: 'Personal Liquidity Line',
-    description: 'Short-term revolving credit facility disbursed directly into your available Aethelgard account balance.',
-    minLoanUSD: 250,
-    maxLoanUSD: 15000,
+    name: 'Secured Flex Credit',
+    description: 'Secured liquidity facility disbursed directly into your available Aethelgard account balance.',
+    minLoanUSD: 500,
+    maxLoanUSD: 100000,
     monthlyInterestRatePercent: 1.5,
     durationOptionsMonths: [3, 6, 12],
     repaymentFrequency: 'MONTHLY',
-    eligibilityNote: 'Requires active account standing. Subject to compliance underwriting and admin approval.',
+    eligibilityNote:
+      'Requires at least 2 completed account transactions and verifiable refundable collateral held in custody until full repayment.',
     requiresKycVerified: false,
+    requiresCollateral: true,
+    collateralSmallPercent: 50,
+    collateralLargePercent: 25,
+    collateralThresholdUSD: 5000,
+    minRequiredTransactions: 2,
+    minTransactionVolumeUSD: 0,
     status: 'ACTIVE',
     updatedAt: '2026-09-15T00:00:00.000Z',
   },
   {
     id: 'loan-portfolio-bridge',
-    name: 'Portfolio Collateral Credit',
-    description: 'Structured credit facility for verified clients with active investment positions or verified KYC.',
-    minLoanUSD: 1000,
-    maxLoanUSD: 50000,
+    name: 'Institutional Liquidity Credit',
+    description: 'High-limit collateralized credit facility ranging from $500 to $5,000,000 for verified accounts.',
+    minLoanUSD: 500,
+    maxLoanUSD: 5000000,
     monthlyInterestRatePercent: 1.15,
-    durationOptionsMonths: [6, 12, 18, 24],
+    durationOptionsMonths: [6, 12, 18, 24, 36],
     repaymentFrequency: 'MONTHLY',
-    eligibilityNote: 'Preferred rate for verified identity accounts with established platform history.',
+    eligibilityNote:
+      'Requires verified KYC status, completed account transaction history, and verified collateral custody before approval.',
     requiresKycVerified: true,
+    requiresCollateral: true,
+    collateralSmallPercent: 50,
+    collateralLargePercent: 25,
+    collateralThresholdUSD: 5000,
+    minRequiredTransactions: 2,
+    minTransactionVolumeUSD: 0,
     status: 'ACTIVE',
     updatedAt: '2026-09-15T00:00:00.000Z',
   },
 ];
+
+export interface CollateralCalculationResult {
+  collateralRequired: boolean;
+  collateralPercent: number;
+  collateralRequiredUSD: number;
+  collateralThresholdUSD: number;
+}
+
+export function calculateRequiredCollateral(
+  principalUSD: number,
+  offer?: Partial<LoanOffer> | null,
+  settings?: Partial<PlatformSettings> | null
+): CollateralCalculationResult {
+  const threshold = Number(offer?.collateralThresholdUSD ?? settings?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD) || 5000;
+  if (offer?.requiresCollateral === false) {
+    return {
+      collateralRequired: false,
+      collateralPercent: 0,
+      collateralRequiredUSD: 0,
+      collateralThresholdUSD: threshold,
+    };
+  }
+  const smallPct = Number(offer?.collateralSmallPercent ?? settings?.defaultCollateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT);
+  const largePct = Number(offer?.collateralLargePercent ?? settings?.defaultCollateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT);
+  const cleanPrincipal = Math.max(0, Number(principalUSD) || 0);
+  const pct = cleanPrincipal <= threshold ? smallPct : largePct;
+  const requiredUSD = Math.round(cleanPrincipal * (pct / 100) * 100) / 100;
+  return {
+    collateralRequired: pct > 0,
+    collateralPercent: pct,
+    collateralRequiredUSD: requiredUSD,
+    collateralThresholdUSD: threshold,
+  };
+}
+
+const QUALIFYING_HISTORY_LEDGER_TYPES = new Set([
+  'DEPOSIT_CONFIRMED',
+  'INVESTMENT_COMMITTED',
+  'INVESTMENT_EARNINGS',
+  'INVESTMENT_PRINCIPAL_RELEASE',
+  'INVESTMENT_EARLY_EXIT',
+  'WITHDRAWAL_PROCESSED',
+  'LOAN_REPAYMENT',
+  'TRANSFER_OUT',
+  'TRANSFER_IN',
+  'MINING_CLAIM',
+]);
+
+export interface LoanEligibilityResult {
+  eligible: boolean;
+  hasRequiredHistory: boolean;
+  kycOk: boolean;
+  completedTransactions: number;
+  requiredTransactions: number;
+  completedVolumeUSD: number;
+  requiredVolumeUSD: number;
+  reason: string | null;
+}
+
+export function evaluateLoanEligibility(params: {
+  user?: Pick<User, 'kycStatus' | 'status'> | null;
+  offer?: Partial<LoanOffer> | null;
+  settings?: Partial<PlatformSettings> | null;
+  ledger?: Pick<LedgerEntry, 'type' | 'amountUSD'>[];
+  extraCompletedCount?: number;
+}): LoanEligibilityResult {
+  const qualifyingEntries = (params.ledger || []).filter((l) => QUALIFYING_HISTORY_LEDGER_TYPES.has(l.type));
+  const completedTransactions = qualifyingEntries.length + Math.max(0, params.extraCompletedCount || 0);
+  const completedVolumeUSD = Math.round(
+    qualifyingEntries.reduce((sum, e) => sum + Math.abs(Number(e.amountUSD) || 0), 0) * 100
+  ) / 100;
+
+  const requiredTransactions = Math.max(
+    0,
+    Number(params.offer?.minRequiredTransactions ?? params.settings?.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS)
+  );
+  const requiredVolumeUSD = Math.max(0, Number(params.offer?.minTransactionVolumeUSD ?? 0));
+
+  const hasRequiredHistory =
+    completedTransactions >= requiredTransactions && completedVolumeUSD >= requiredVolumeUSD;
+  const kycOk = !params.offer?.requiresKycVerified || params.user?.kycStatus === 'VERIFIED';
+
+  let reason: string | null = null;
+  if (!hasRequiredHistory) {
+    reason = LOAN_ELIGIBILITY_ERROR;
+  } else if (!kycOk) {
+    reason = 'This credit facility requires verified KYC status before applying.';
+  }
+
+  return {
+    eligible: hasRequiredHistory && kycOk,
+    hasRequiredHistory,
+    kycOk,
+    completedTransactions,
+    requiredTransactions,
+    completedVolumeUSD,
+    requiredVolumeUSD,
+    reason,
+  };
+}
 
 export const DEFAULT_MINING_PACKAGES: MiningPackage[] = [
   {

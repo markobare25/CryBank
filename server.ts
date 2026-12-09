@@ -319,6 +319,28 @@ app.post('/api/client/loans/:id/respond-info', requireAuth, (req: AuthenticatedR
   }
 });
 
+app.post('/api/client/loans/:id/collateral', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { method, walletId, asset, network, txHash, proofNote } = req.body || {};
+    const loan = storage.submitLoanCollateral({
+      loanId: req.params.id,
+      customerId: req.user!.customerId,
+      method,
+      walletId,
+      asset,
+      network,
+      txHash,
+      proofNote,
+    });
+    res.json({
+      loan,
+      message: 'Collateral submission recorded and queued for administrator verification.',
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.post('/api/client/loans/:id/repay', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const { amountUSD, note } = req.body;
@@ -597,6 +619,31 @@ app.post('/api/admin/loans/:id/disburse', requireAdmin, (req: AuthenticatedReque
   try {
     const loan = storage.disburseLoan(req.params.id, req.user!);
     res.json({ loan, message: 'Loan principal disbursed to client available balance.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/loans/:id/collateral/verify', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const decision = req.body?.decision === 'REJECT' ? 'REJECT' : 'VERIFY';
+    const loan = storage.verifyLoanCollateral(req.params.id, decision, req.body?.reason, req.user!);
+    res.json({
+      loan,
+      message:
+        decision === 'VERIFY'
+          ? 'Loan collateral verified and secured in custody.'
+          : 'Loan collateral rejected.',
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/admin/loans/:id/collateral/release', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const loan = storage.releaseLoanCollateral(req.params.id, req.user!);
+    res.json({ loan, message: 'Loan collateral released to client.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }

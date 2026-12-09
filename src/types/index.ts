@@ -154,6 +154,17 @@ export interface WithdrawalRequest {
 
 export type LoanFrequency = 'MONTHLY' | 'BIWEEKLY';
 
+export type CollateralStatus =
+  | 'NOT_REQUIRED'
+  | 'AWAITING_PAYMENT'
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED'
+  | 'RELEASED'
+  | 'REJECTED';
+
+export type CollateralMethod = 'BALANCE_PLEDGE' | 'CRYPTO_ESCROW';
+export type CollateralAsset = 'USD_BALANCE' | 'BTC' | 'ETH' | 'USDT';
+
 export interface LoanOffer {
   id: string;
   name: string;
@@ -165,6 +176,12 @@ export interface LoanOffer {
   repaymentFrequency: LoanFrequency;
   eligibilityNote: string;
   requiresKycVerified: boolean;
+  requiresCollateral?: boolean;
+  collateralSmallPercent?: number; // e.g. 50% for $500-$5,000
+  collateralLargePercent?: number; // e.g. 25% for >$5,000
+  collateralThresholdUSD?: number; // default 5000
+  minRequiredTransactions?: number; // minimum completed account transactions
+  minTransactionVolumeUSD?: number; // optional minimum historical volume
   status: PlanStatus;
   updatedAt: string;
 }
@@ -207,6 +224,21 @@ export interface LoanApplication {
   additionalInfoRequested?: string;
   clientInfoResponse?: string;
   rejectionReason?: string;
+  collateralRequired?: boolean;
+  collateralPercent?: number;
+  collateralRequiredUSD?: number;
+  collateralMethod?: CollateralMethod;
+  collateralAsset?: CollateralAsset;
+  collateralNetwork?: string;
+  collateralWalletAddress?: string;
+  collateralTxHash?: string;
+  collateralProofNote?: string;
+  collateralStatus?: CollateralStatus;
+  collateralBalanceLocked?: boolean;
+  collateralRejectionReason?: string;
+  collateralSubmittedAt?: string;
+  collateralVerifiedAt?: string;
+  collateralReleasedAt?: string;
   status: LoanStatus;
   schedule: LoanScheduleItem[];
   createdAt: string;
@@ -293,6 +325,8 @@ export type LedgerTransactionType =
   | 'WITHDRAWAL_REFUND'
   | 'LOAN_DISBURSED'
   | 'LOAN_REPAYMENT'
+  | 'LOAN_COLLATERAL_LOCK'
+  | 'LOAN_COLLATERAL_RELEASE'
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
   | 'MINING_CLAIM'
@@ -359,7 +393,12 @@ export interface PlatformSettings {
   withdrawalFeePercentage: number;
   defaultTermDurationWeeks: number;
   defaultLoanMonthlyRatePercent?: number;
+  minLoanAmountUSD?: number;
   maxLoanAmountUSD?: number;
+  defaultCollateralSmallPercent?: number;
+  defaultCollateralLargePercent?: number;
+  collateralThresholdUSD?: number;
+  minLoanTransactionsRequired?: number;
   internalTransferFeePercent?: number;
   internalTransferDailyLimitUSD?: number;
   miningTokenPriceUSDT?: number;

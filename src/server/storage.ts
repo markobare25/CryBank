@@ -25,13 +25,24 @@ import type {
   MonthlyActivityPoint,
   BalanceHistoryPoint,
   InvestmentPerformancePoint,
+  CollateralMethod,
+  CollateralAsset,
 } from '../types/index.ts';
 import {
   DEFAULT_INVESTMENT_PLANS,
   DEFAULT_LOAN_OFFERS,
   DEFAULT_MINING_PACKAGES,
+  DEFAULT_MIN_LOAN_USD,
+  DEFAULT_MAX_LOAN_USD,
+  DEFAULT_COLLATERAL_THRESHOLD_USD,
+  DEFAULT_COLLATERAL_SMALL_PERCENT,
+  DEFAULT_COLLATERAL_LARGE_PERCENT,
+  DEFAULT_MIN_LOAN_TRANSACTIONS,
+  LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   calculateLoanQuote,
+  calculateRequiredCollateral,
+  evaluateLoanEligibility,
 } from '../lib/fintechData.ts';
 
 interface FintechSnapshot {
@@ -94,7 +105,12 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   withdrawalFeePercentage: 0.01,
   defaultTermDurationWeeks: 12,
   defaultLoanMonthlyRatePercent: 1.5,
-  maxLoanAmountUSD: 50000,
+  minLoanAmountUSD: DEFAULT_MIN_LOAN_USD,
+  maxLoanAmountUSD: DEFAULT_MAX_LOAN_USD,
+  defaultCollateralSmallPercent: DEFAULT_COLLATERAL_SMALL_PERCENT,
+  defaultCollateralLargePercent: DEFAULT_COLLATERAL_LARGE_PERCENT,
+  collateralThresholdUSD: DEFAULT_COLLATERAL_THRESHOLD_USD,
+  minLoanTransactionsRequired: DEFAULT_MIN_LOAN_TRANSACTIONS,
   internalTransferFeePercent: 0,
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
@@ -220,6 +236,43 @@ class StorageEngine {
         migrated = true;
       }
 
+      const rawOffers =
+        Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
+          ? parsed.loanOffers
+          : DEFAULT_LOAN_OFFERS;
+      const normalizedOffers: LoanOffer[] = rawOffers.map((o) => {
+        if (o.collateralSmallPercent !== undefined && o.collateralLargePercent !== undefined) {
+          return o;
+        }
+        migrated = true;
+        const matchedDefault = DEFAULT_LOAN_OFFERS.find((d) => d.id === o.id);
+        return {
+          ...o,
+          name: o.id === 'loan-flex-credit' && o.name === 'Personal Liquidity Line' ? 'Secured Flex Credit' : o.id === 'loan-portfolio-bridge' && o.name === 'Portfolio Collateral Credit' ? 'Institutional Liquidity Credit' : o.name,
+          minLoanUSD: o.minLoanUSD < DEFAULT_MIN_LOAN_USD || o.id === 'loan-portfolio-bridge' ? DEFAULT_MIN_LOAN_USD : o.minLoanUSD,
+          maxLoanUSD: o.id === 'loan-flex-credit' && o.maxLoanUSD === 15000 ? 100000 : o.id === 'loan-portfolio-bridge' && o.maxLoanUSD === 50000 ? DEFAULT_MAX_LOAN_USD : o.maxLoanUSD,
+          durationOptionsMonths: o.id === 'loan-portfolio-bridge' && o.durationOptionsMonths.length === 4 ? [6, 12, 18, 24, 36] : o.durationOptionsMonths,
+          requiresCollateral: o.requiresCollateral ?? true,
+          collateralSmallPercent: matchedDefault?.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT,
+          collateralLargePercent: matchedDefault?.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT,
+          collateralThresholdUSD: matchedDefault?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD,
+          minRequiredTransactions: matchedDefault?.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS,
+          minTransactionVolumeUSD: matchedDefault?.minTransactionVolumeUSD ?? 0,
+        };
+      });
+
+      const mergedSettings: PlatformSettings = {
+        ...DEFAULT_SETTINGS,
+        ...(parsed.settings || {}),
+      };
+      if (parsed.settings && parsed.settings.minLoanAmountUSD === undefined) {
+        mergedSettings.minLoanAmountUSD = DEFAULT_MIN_LOAN_USD;
+        if (mergedSettings.maxLoanAmountUSD === 50000) {
+          mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
+        }
+        migrated = true;
+      }
+
       const db: DatabaseSchema = {
         users: cleanUsers,
         wallets: Array.isArray(parsed.wallets) && parsed.wallets.length > 0 ? parsed.wallets : INITIAL_WALLETS,
@@ -231,10 +284,7 @@ class StorageEngine {
         investments: Array.isArray(parsed.investments) ? parsed.investments : [],
         withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
         withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
-        loanOffers:
-          Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
-            ? parsed.loanOffers
-            : DEFAULT_LOAN_OFFERS,
+        loanOffers: normalizedOffers,
         loans: Array.isArray(parsed.loans) ? parsed.loans : [],
         loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
         transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
@@ -244,7 +294,7 @@ class StorageEngine {
             : DEFAULT_MINING_PACKAGES,
         miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
         ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
+        settings: mergedSettings,
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
       };
@@ -1617,10 +1667,30 @@ class StorageEngine {
 
   public upsertLoanOffer(offer: Partial<LoanOffer> & { name: string }, actor: User): LoanOffer {
     const now = new Date().toISOString();
+    const cleanDurationOptions =
+      Array.isArray(offer.durationOptionsMonths) && offer.durationOptionsMonths.length > 0
+        ? offer.durationOptionsMonths.filter((n) => Number.isFinite(n) && n > 0)
+        : [3, 6, 12];
+
     if (offer.id) {
       const idx = this.data.loanOffers.findIndex((o) => o.id === offer.id);
       if (idx >= 0) {
-        this.data.loanOffers[idx] = { ...this.data.loanOffers[idx], ...offer, updatedAt: now };
+        const current = this.data.loanOffers[idx];
+        this.data.loanOffers[idx] = {
+          ...current,
+          ...offer,
+          minLoanUSD: Math.max(100, Number(offer.minLoanUSD ?? current.minLoanUSD) || DEFAULT_MIN_LOAN_USD),
+          maxLoanUSD: Math.min(10000000, Number(offer.maxLoanUSD ?? current.maxLoanUSD) || DEFAULT_MAX_LOAN_USD),
+          monthlyInterestRatePercent: Math.max(0, Number(offer.monthlyInterestRatePercent ?? current.monthlyInterestRatePercent)),
+          durationOptionsMonths: cleanDurationOptions,
+          requiresCollateral: offer.requiresCollateral ?? current.requiresCollateral ?? true,
+          collateralSmallPercent: Math.max(0, Math.min(100, Number(offer.collateralSmallPercent ?? current.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT))),
+          collateralLargePercent: Math.max(0, Math.min(100, Number(offer.collateralLargePercent ?? current.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT))),
+          collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? current.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
+          minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? current.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
+          minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? current.minTransactionVolumeUSD ?? 0)),
+          updatedAt: now,
+        };
         this.logAudit({
           actorId: actor.id,
           actorEmail: actor.email,
@@ -1628,7 +1698,7 @@ class StorageEngine {
           action: 'LOAN_OFFER_UPDATED',
           targetType: 'LOAN_OFFER',
           targetId: offer.id,
-          details: `Updated loan offer ${this.data.loanOffers[idx].name} (${this.data.loanOffers[idx].monthlyInterestRatePercent}%/mo).`,
+          details: `Updated loan offer ${this.data.loanOffers[idx].name} (${this.data.loanOffers[idx].monthlyInterestRatePercent}%/mo, collateral ${this.data.loanOffers[idx].collateralSmallPercent}%/${this.data.loanOffers[idx].collateralLargePercent}%).`,
         });
         this.saveData();
         return this.data.loanOffers[idx];
@@ -1639,16 +1709,19 @@ class StorageEngine {
       id: generateId('loffer'),
       name: offer.name.trim(),
       description: offer.description?.trim() || 'Institutional client liquidity loan facility.',
-      minLoanUSD: Number(offer.minLoanUSD) || 250,
-      maxLoanUSD: Number(offer.maxLoanUSD) || 25000,
-      monthlyInterestRatePercent: Number(offer.monthlyInterestRatePercent ?? 1.5),
-      durationOptionsMonths:
-        Array.isArray(offer.durationOptionsMonths) && offer.durationOptionsMonths.length > 0
-          ? offer.durationOptionsMonths
-          : [3, 6, 12],
+      minLoanUSD: Math.max(100, Number(offer.minLoanUSD) || DEFAULT_MIN_LOAN_USD),
+      maxLoanUSD: Math.min(10000000, Number(offer.maxLoanUSD) || DEFAULT_MAX_LOAN_USD),
+      monthlyInterestRatePercent: Math.max(0, Number(offer.monthlyInterestRatePercent ?? 1.5)),
+      durationOptionsMonths: cleanDurationOptions,
       repaymentFrequency: offer.repaymentFrequency || 'MONTHLY',
-      eligibilityNote: offer.eligibilityNote?.trim() || 'Subject to underwriting review.',
+      eligibilityNote: offer.eligibilityNote?.trim() || 'Subject to transaction history, collateral custody, and underwriting review.',
       requiresKycVerified: Boolean(offer.requiresKycVerified),
+      requiresCollateral: offer.requiresCollateral !== false,
+      collateralSmallPercent: Math.max(0, Math.min(100, Number(offer.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT))),
+      collateralLargePercent: Math.max(0, Math.min(100, Number(offer.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT))),
+      collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
+      minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
+      minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? 0)),
       status: offer.status || 'ACTIVE',
       updatedAt: now,
     };
@@ -1683,19 +1756,31 @@ class StorageEngine {
     if (!offer || offer.status !== 'ACTIVE') {
       throw new Error('Selected loan offer is not currently active.');
     }
-    if (offer.requiresKycVerified && user.kycStatus !== 'VERIFIED') {
-      throw new Error('This credit facility requires KYC verified status before applying.');
+
+    const clientLedger = this.data.ledger.filter((l) => l.customerId === params.customerId);
+    const eligibility = evaluateLoanEligibility({
+      user,
+      offer,
+      settings: this.data.settings,
+      ledger: clientLedger,
+    });
+    if (!eligibility.hasRequiredHistory) {
+      throw new Error(LOAN_ELIGIBILITY_ERROR);
+    }
+    if (!eligibility.kycOk) {
+      throw new Error(eligibility.reason || 'This credit facility requires KYC verified status before applying.');
     }
 
     const principal = round2(params.principalAmountUSD);
-    if (!Number.isFinite(principal) || principal < offer.minLoanUSD || principal > offer.maxLoanUSD) {
+    const platformMin = this.data.settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD;
+    const platformMax = this.data.settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD;
+    const minAllowed = Math.max(offer.minLoanUSD, platformMin);
+    const maxAllowed = Math.min(offer.maxLoanUSD, platformMax);
+
+    if (!Number.isFinite(principal) || principal < minAllowed || principal > maxAllowed) {
       throw new Error(
-        `Loan amount must be between $${offer.minLoanUSD.toLocaleString()} and $${offer.maxLoanUSD.toLocaleString()} USD.`
+        `Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`
       );
-    }
-    const maxCap = this.data.settings.maxLoanAmountUSD || 50000;
-    if (principal > maxCap) {
-      throw new Error(`Platform single-loan cap is $${maxCap.toLocaleString()} USD.`);
     }
     if (!offer.durationOptionsMonths.includes(params.durationMonths)) {
       throw new Error('Selected repayment period is not available for this loan offer.');
@@ -1710,6 +1795,7 @@ class StorageEngine {
       params.durationMonths,
       offer.repaymentFrequency
     );
+    const collateral = calculateRequiredCollateral(principal, offer, this.data.settings);
 
     const now = new Date().toISOString();
     const refNo = generateRef('LN');
@@ -1731,6 +1817,11 @@ class StorageEngine {
       outstandingBalanceUSD: quote.totalRepaymentUSD,
       totalPaidUSD: 0,
       purpose: params.purpose.trim().slice(0, 300),
+      collateralRequired: collateral.collateralRequired,
+      collateralPercent: collateral.collateralPercent,
+      collateralRequiredUSD: collateral.collateralRequiredUSD,
+      collateralStatus: collateral.collateralRequired ? 'AWAITING_PAYMENT' : 'NOT_REQUIRED',
+      collateralBalanceLocked: false,
       status: 'PENDING',
       schedule: quote.schedule,
       createdAt: now,
@@ -1742,7 +1833,9 @@ class StorageEngine {
     this.addNotification({
       customerId: params.customerId,
       title: 'Loan Application Submitted',
-      message: `Your application ${refNo} for $${principal.toLocaleString()} USD (${offer.name}) is under credit review.`,
+      message: collateral.collateralRequired
+        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted. Required refundable collateral: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
+        : `Your application ${refNo} for $${principal.toLocaleString()} USD (${offer.name}) is under credit review.`,
       type: 'LOAN',
     });
 
@@ -1753,7 +1846,260 @@ class StorageEngine {
       action: 'LOAN_APPLIED',
       targetType: 'LOAN',
       targetId: loan.id,
-      details: `Applied for $${principal.toLocaleString()} USD over ${params.durationMonths} months.`,
+      details: `Applied for $${principal.toLocaleString()} USD over ${params.durationMonths} months. Collateral: ${collateral.collateralRequired ? `$${collateral.collateralRequiredUSD} (${collateral.collateralPercent}%)` : 'None'}.`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public submitLoanCollateral(params: {
+    loanId: string;
+    customerId: string;
+    method: CollateralMethod;
+    walletId?: string;
+    asset?: CollateralAsset;
+    network?: string;
+    txHash?: string;
+    proofNote?: string;
+  }): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === params.loanId && l.customerId === params.customerId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (!loan.collateralRequired || !(loan.collateralRequiredUSD && loan.collateralRequiredUSD > 0)) {
+      throw new Error('This loan does not require collateral.');
+    }
+    if (['ACTIVE', 'DISBURSED', 'REPAID', 'REJECTED'].includes(loan.status)) {
+      throw new Error(`Cannot submit collateral while loan is ${loan.status}.`);
+    }
+    if (loan.collateralStatus === 'VERIFIED' || loan.collateralStatus === 'RELEASED') {
+      throw new Error(`Collateral is already ${loan.collateralStatus}.`);
+    }
+
+    const now = new Date().toISOString();
+    const requiredUSD = round2(loan.collateralRequiredUSD);
+
+    if (params.method === 'BALANCE_PLEDGE') {
+      if (loan.collateralBalanceLocked) {
+        throw new Error('Available balance collateral is already pledged for this loan.');
+      }
+      const overview = this.getClientFinancialOverview(params.customerId);
+      if (overview.availableBalanceUSD < requiredUSD) {
+        throw new Error(
+          `Insufficient available balance ($${overview.availableBalanceUSD.toLocaleString()} USD) to pledge $${requiredUSD.toLocaleString()} USD collateral.`
+        );
+      }
+
+      const newAvail = round2(overview.availableBalanceUSD - requiredUSD);
+      this.data.ledger.push({
+        id: generateId('led'),
+        customerId: params.customerId,
+        type: 'LOAN_COLLATERAL_LOCK',
+        amountUSD: -requiredUSD,
+        referenceId: loan.id,
+        description: `Refundable Collateral Custody Lock (${loan.referenceNumber}): $${requiredUSD.toLocaleString()} USD held pending verification and full repayment`,
+        balanceAfterUSD: newAvail,
+        timestamp: now,
+      });
+
+      loan.collateralMethod = 'BALANCE_PLEDGE';
+      loan.collateralAsset = 'USD_BALANCE';
+      loan.collateralNetwork = 'Aethelgard Custody Reserve';
+      loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
+      loan.collateralTxHash = undefined;
+      loan.collateralProofNote = params.proofNote?.trim().slice(0, 300) || 'Pledged from verified Available Balance';
+      loan.collateralStatus = 'PENDING_VERIFICATION';
+      loan.collateralBalanceLocked = true;
+      loan.collateralRejectionReason = undefined;
+      loan.collateralSubmittedAt = now;
+      loan.updatedAt = now;
+    } else {
+      const cleanTx = (params.txHash || '').trim();
+      if (cleanTx.length < 10) {
+        throw new Error('Please provide a valid blockchain transaction hash (minimum 10 characters).');
+      }
+      const wallet = params.walletId
+        ? this.data.wallets.find((w) => w.id === params.walletId && w.isActive)
+        : this.data.wallets.find(
+            (w) =>
+              w.isActive &&
+              (!params.asset || w.currency === params.asset) &&
+              (!params.network || w.network === params.network)
+          );
+      if (!wallet) {
+        throw new Error('Selected custody escrow wallet channel is unavailable.');
+      }
+
+      loan.collateralMethod = 'CRYPTO_ESCROW';
+      loan.collateralAsset = wallet.currency;
+      loan.collateralNetwork = wallet.network;
+      loan.collateralWalletAddress = wallet.address;
+      loan.collateralTxHash = cleanTx.slice(0, 160);
+      loan.collateralProofNote = params.proofNote?.trim().slice(0, 300);
+      loan.collateralStatus = 'PENDING_VERIFICATION';
+      loan.collateralRejectionReason = undefined;
+      loan.collateralSubmittedAt = now;
+      loan.updatedAt = now;
+    }
+
+    this.addNotification({
+      customerId: params.customerId,
+      title: 'Collateral Proof Submitted',
+      message: `Collateral submission ($${requiredUSD.toLocaleString()} USD) for ${loan.referenceNumber} is pending administrator verification.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: params.customerId,
+      actorEmail: loan.userEmail,
+      actorRole: 'CLIENT',
+      action: 'LOAN_COLLATERAL_SUBMITTED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Submitted ${loan.collateralMethod} collateral ($${requiredUSD.toFixed(2)} USD) for ${loan.referenceNumber}. Status: PENDING_VERIFICATION.`,
+    });
+
+    this.saveData();
+    return loan;
+  }
+
+  public verifyLoanCollateral(
+    loanId: string,
+    decision: 'VERIFY' | 'REJECT',
+    reason: string | undefined,
+    actor: User
+  ): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (!loan.collateralRequired) {
+      throw new Error('This loan does not require collateral verification.');
+    }
+    if (loan.collateralStatus !== 'PENDING_VERIFICATION') {
+      throw new Error('Collateral must be in PENDING_VERIFICATION status before verification.');
+    }
+
+    const now = new Date().toISOString();
+
+    if (decision === 'VERIFY') {
+      loan.collateralStatus = 'VERIFIED';
+      loan.collateralVerifiedAt = now;
+      loan.collateralRejectionReason = undefined;
+      loan.updatedAt = now;
+
+      this.addNotification({
+        customerId: loan.customerId,
+        title: 'Loan Collateral Verified',
+        message: `Collateral of $${(loan.collateralRequiredUSD || 0).toLocaleString()} USD for loan ${loan.referenceNumber} has been verified and secured in custody.`,
+        type: 'LOAN',
+      });
+
+      this.logAudit({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'LOAN_COLLATERAL_VERIFIED',
+        targetType: 'LOAN',
+        targetId: loan.id,
+        details: `Verified $${(loan.collateralRequiredUSD || 0).toFixed(2)} USD collateral (${loan.collateralMethod}) for ${loan.referenceNumber}.`,
+      });
+    } else {
+      const rejectMsg = (reason || 'Collateral transfer could not be verified on-chain or in custody.').trim().slice(0, 300);
+      if (loan.collateralBalanceLocked && (loan.collateralRequiredUSD || 0) > 0) {
+        const overview = this.getClientFinancialOverview(loan.customerId);
+        const refundUSD = round2(loan.collateralRequiredUSD || 0);
+        const newAvail = round2(overview.availableBalanceUSD + refundUSD);
+        this.data.ledger.push({
+          id: generateId('led'),
+          customerId: loan.customerId,
+          type: 'LOAN_COLLATERAL_RELEASE',
+          amountUSD: refundUSD,
+          referenceId: loan.id,
+          description: `Collateral Pledge Returned (${loan.referenceNumber}): ${rejectMsg}`,
+          balanceAfterUSD: newAvail,
+          timestamp: now,
+        });
+        loan.collateralBalanceLocked = false;
+      }
+
+      loan.collateralStatus = 'REJECTED';
+      loan.collateralRejectionReason = rejectMsg;
+      loan.updatedAt = now;
+
+      this.addNotification({
+        customerId: loan.customerId,
+        title: 'Collateral Verification Declined',
+        message: `Collateral proof for loan ${loan.referenceNumber} was not verified: ${rejectMsg}`,
+        type: 'LOAN',
+      });
+
+      this.logAudit({
+        actorId: actor.id,
+        actorEmail: actor.email,
+        actorRole: actor.role,
+        action: 'LOAN_COLLATERAL_REJECTED',
+        targetType: 'LOAN',
+        targetId: loan.id,
+        details: `Rejected collateral for ${loan.referenceNumber}. Reason: ${rejectMsg}`,
+      });
+    }
+
+    this.saveData();
+    return loan;
+  }
+
+  public releaseLoanCollateral(loanId: string, actor: User): LoanApplication {
+    const loan = this.data.loans.find((l) => l.id === loanId);
+    if (!loan) throw new Error('Loan application not found.');
+    if (!loan.collateralRequired) {
+      throw new Error('This loan has no collateral record.');
+    }
+    if (loan.collateralStatus === 'RELEASED') {
+      throw new Error('Collateral has already been released.');
+    }
+    if (!['REPAID', 'REJECTED'].includes(loan.status) && loan.outstandingBalanceUSD > 0) {
+      throw new Error('Collateral can only be released after the loan is fully repaid or rejected.');
+    }
+    if (loan.collateralStatus !== 'VERIFIED' && !loan.collateralBalanceLocked) {
+      throw new Error('No verified or locked collateral is held for release.');
+    }
+
+    const now = new Date().toISOString();
+    const releaseUSD = round2(loan.collateralRequiredUSD || 0);
+
+    if (loan.collateralBalanceLocked && releaseUSD > 0) {
+      const overview = this.getClientFinancialOverview(loan.customerId);
+      const newAvail = round2(overview.availableBalanceUSD + releaseUSD);
+      this.data.ledger.push({
+        id: generateId('led'),
+        customerId: loan.customerId,
+        type: 'LOAN_COLLATERAL_RELEASE',
+        amountUSD: releaseUSD,
+        referenceId: loan.id,
+        description: `Collateral Released (${loan.referenceNumber}): $${releaseUSD.toLocaleString()} USD returned to Available Balance`,
+        balanceAfterUSD: newAvail,
+        timestamp: now,
+      });
+      loan.collateralBalanceLocked = false;
+    }
+
+    loan.collateralStatus = 'RELEASED';
+    loan.collateralReleasedAt = now;
+    loan.updatedAt = now;
+
+    this.addNotification({
+      customerId: loan.customerId,
+      title: 'Loan Collateral Released',
+      message: `Your collateral of $${releaseUSD.toLocaleString()} USD for loan ${loan.referenceNumber} has been released.`,
+      type: 'LOAN',
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'LOAN_COLLATERAL_RELEASED',
+      targetType: 'LOAN',
+      targetId: loan.id,
+      details: `Released $${releaseUSD.toFixed(2)} USD collateral for ${loan.referenceNumber}.`,
     });
 
     this.saveData();
@@ -1793,6 +2139,9 @@ class StorageEngine {
     if (!loan) throw new Error('Loan application not found.');
     if (loan.status !== 'PENDING' && loan.status !== 'INFO_REQUESTED') {
       throw new Error(`Cannot approve loan with status ${loan.status}.`);
+    }
+    if (loan.collateralRequired && loan.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before approving this loan.');
     }
 
     loan.status = 'APPROVED';
@@ -1858,9 +2207,29 @@ class StorageEngine {
       throw new Error('Cannot reject an already disbursed loan.');
     }
 
+    const now = new Date().toISOString();
     loan.status = 'REJECTED';
     loan.rejectionReason = reason.trim().slice(0, 300);
-    loan.updatedAt = new Date().toISOString();
+    loan.updatedAt = now;
+
+    if (loan.collateralBalanceLocked && (loan.collateralRequiredUSD || 0) > 0) {
+      const overview = this.getClientFinancialOverview(loan.customerId);
+      const refundUSD = round2(loan.collateralRequiredUSD || 0);
+      const newAvail = round2(overview.availableBalanceUSD + refundUSD);
+      this.data.ledger.push({
+        id: generateId('led'),
+        customerId: loan.customerId,
+        type: 'LOAN_COLLATERAL_RELEASE',
+        amountUSD: refundUSD,
+        referenceId: loan.id,
+        description: `Collateral Released on Loan Rejection (${loan.referenceNumber}): $${refundUSD.toLocaleString()} USD refunded`,
+        balanceAfterUSD: newAvail,
+        timestamp: now,
+      });
+      loan.collateralBalanceLocked = false;
+      loan.collateralStatus = 'RELEASED';
+      loan.collateralReleasedAt = now;
+    }
 
     this.addNotification({
       customerId: loan.customerId,
@@ -1888,6 +2257,9 @@ class StorageEngine {
     if (!loan) throw new Error('Loan application not found.');
     if (loan.status !== 'APPROVED') {
       throw new Error('Loan must be in APPROVED status before disbursement.');
+    }
+    if (loan.collateralRequired && loan.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before loan disbursement.');
     }
     if (loan.disbursedAt) {
       throw new Error('Loan has already been disbursed.');

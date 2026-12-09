@@ -253,17 +253,26 @@ service cloud.firestore {
       ])
       && data.keys().hasOnly([
         'name', 'description', 'minLoanUSD', 'maxLoanUSD', 'monthlyInterestRatePercent',
-        'durationOptionsMonths', 'repaymentFrequency', 'eligibilityNote', 'requiresKycVerified', 'status', 'updatedAt'
+        'durationOptionsMonths', 'repaymentFrequency', 'eligibilityNote', 'requiresKycVerified',
+        'requiresCollateral', 'collateralSmallPercent', 'collateralLargePercent',
+        'collateralThresholdUSD', 'minRequiredTransactions', 'minTransactionVolumeUSD',
+        'status', 'updatedAt'
       ])
       && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
       && data.description is string && data.description.size() <= 500
       && data.minLoanUSD is number && data.minLoanUSD >= 50
-      && data.maxLoanUSD is number && data.maxLoanUSD >= data.minLoanUSD
+      && data.maxLoanUSD is number && data.maxLoanUSD >= data.minLoanUSD && data.maxLoanUSD <= 10000000
       && data.monthlyInterestRatePercent is number && data.monthlyInterestRatePercent >= 0 && data.monthlyInterestRatePercent <= 20
       && data.durationOptionsMonths is list && data.durationOptionsMonths.size() >= 1 && data.durationOptionsMonths.size() <= 12
       && data.repaymentFrequency in ['MONTHLY', 'BIWEEKLY']
       && data.eligibilityNote is string && data.eligibilityNote.size() <= 300
       && data.requiresKycVerified is bool
+      && (!('requiresCollateral' in data) || data.requiresCollateral is bool)
+      && (!('collateralSmallPercent' in data) || (data.collateralSmallPercent is number && data.collateralSmallPercent >= 0 && data.collateralSmallPercent <= 100))
+      && (!('collateralLargePercent' in data) || (data.collateralLargePercent is number && data.collateralLargePercent >= 0 && data.collateralLargePercent <= 100))
+      && (!('collateralThresholdUSD' in data) || (data.collateralThresholdUSD is number && data.collateralThresholdUSD >= 0))
+      && (!('minRequiredTransactions' in data) || (data.minRequiredTransactions is number && data.minRequiredTransactions >= 0))
+      && (!('minTransactionVolumeUSD' in data) || (data.minTransactionVolumeUSD is number && data.minTransactionVolumeUSD >= 0))
       && data.status in ['ACTIVE', 'SUSPENDED']
       && data.updatedAt is timestamp;
     }
@@ -281,7 +290,12 @@ service cloud.firestore {
         'principalAmountUSD', 'durationMonths', 'monthlyInterestRatePercent', 'repaymentFrequency',
         'monthlyRepaymentUSD', 'totalInterestPayableUSD', 'totalRepaymentUSD',
         'outstandingBalanceUSD', 'totalPaidUSD', 'purpose', 'additionalInfoRequested',
-        'clientInfoResponse', 'rejectionReason', 'status', 'schedule', 'createdAt', 'updatedAt',
+        'clientInfoResponse', 'rejectionReason',
+        'collateralRequired', 'collateralPercent', 'collateralRequiredUSD', 'collateralMethod',
+        'collateralAsset', 'collateralNetwork', 'collateralWalletAddress', 'collateralTxHash',
+        'collateralProofNote', 'collateralStatus', 'collateralBalanceLocked',
+        'collateralRejectionReason', 'collateralSubmittedAt', 'collateralVerifiedAt', 'collateralReleasedAt',
+        'status', 'schedule', 'createdAt', 'updatedAt',
         'disbursedAt', 'repaidAt'
       ])
       && isValidId(data.userId)
@@ -290,7 +304,7 @@ service cloud.firestore {
       && data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 200
       && data.offerId is string && data.offerId.size() <= 64
       && data.offerName is string && data.offerName.size() <= 120
-      && data.principalAmountUSD is number && data.principalAmountUSD > 0
+      && data.principalAmountUSD is number && data.principalAmountUSD >= 500 && data.principalAmountUSD <= 10000000
       && data.durationMonths is number && data.durationMonths >= 1
       && data.monthlyInterestRatePercent is number && data.monthlyInterestRatePercent >= 0
       && data.repaymentFrequency in ['MONTHLY', 'BIWEEKLY']
@@ -303,6 +317,21 @@ service cloud.firestore {
       && (!('additionalInfoRequested' in data) || (data.additionalInfoRequested is string && data.additionalInfoRequested.size() <= 300))
       && (!('clientInfoResponse' in data) || (data.clientInfoResponse is string && data.clientInfoResponse.size() <= 500))
       && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
+      && (!('collateralRequired' in data) || data.collateralRequired is bool)
+      && (!('collateralPercent' in data) || (data.collateralPercent is number && data.collateralPercent >= 0 && data.collateralPercent <= 100))
+      && (!('collateralRequiredUSD' in data) || (data.collateralRequiredUSD is number && data.collateralRequiredUSD >= 0))
+      && (!('collateralMethod' in data) || data.collateralMethod in ['BALANCE_PLEDGE', 'CRYPTO_ESCROW'])
+      && (!('collateralAsset' in data) || data.collateralAsset in ['USD_BALANCE', 'BTC', 'ETH', 'USDT'])
+      && (!('collateralNetwork' in data) || (data.collateralNetwork is string && data.collateralNetwork.size() <= 100))
+      && (!('collateralWalletAddress' in data) || (data.collateralWalletAddress is string && data.collateralWalletAddress.size() <= 200))
+      && (!('collateralTxHash' in data) || (data.collateralTxHash is string && data.collateralTxHash.size() <= 160))
+      && (!('collateralProofNote' in data) || (data.collateralProofNote is string && data.collateralProofNote.size() <= 300))
+      && (!('collateralStatus' in data) || data.collateralStatus in ['NOT_REQUIRED', 'AWAITING_PAYMENT', 'PENDING_VERIFICATION', 'VERIFIED', 'RELEASED', 'REJECTED'])
+      && (!('collateralBalanceLocked' in data) || data.collateralBalanceLocked is bool)
+      && (!('collateralRejectionReason' in data) || (data.collateralRejectionReason is string && data.collateralRejectionReason.size() <= 300))
+      && (!('collateralSubmittedAt' in data) || (data.collateralSubmittedAt is string && data.collateralSubmittedAt.size() <= 64))
+      && (!('collateralVerifiedAt' in data) || (data.collateralVerifiedAt is string && data.collateralVerifiedAt.size() <= 64))
+      && (!('collateralReleasedAt' in data) || (data.collateralReleasedAt is string && data.collateralReleasedAt.size() <= 64))
       && data.status in ['PENDING', 'INFO_REQUESTED', 'APPROVED', 'DISBURSED', 'ACTIVE', 'REJECTED', 'REPAID']
       && data.schedule is list && data.schedule.size() <= 60
       && data.createdAt is timestamp
@@ -414,7 +443,8 @@ service cloud.firestore {
         'DEPOSIT_CONFIRMED', 'INVESTMENT_COMMITTED', 'INVESTMENT_EARNINGS',
         'INVESTMENT_PRINCIPAL_RELEASE', 'INVESTMENT_EARLY_EXIT',
         'WITHDRAWAL_LOCK', 'WITHDRAWAL_PROCESSED', 'WITHDRAWAL_REFUND',
-        'LOAN_DISBURSED', 'LOAN_REPAYMENT', 'TRANSFER_OUT', 'TRANSFER_IN',
+        'LOAN_DISBURSED', 'LOAN_REPAYMENT', 'LOAN_COLLATERAL_LOCK', 'LOAN_COLLATERAL_RELEASE',
+        'TRANSFER_OUT', 'TRANSFER_IN',
         'MINING_CLAIM', 'FEE_CHARGED'
       ]
       && data.amountUSD is number
@@ -468,8 +498,10 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'weeklyReturnRate', 'isReturnGuaranteed', 'minDepositUSD', 'minWithdrawalUSD',
         'withdrawalFeePercentage', 'defaultTermDurationWeeks',
-        'defaultLoanMonthlyRatePercent', 'maxLoanAmountUSD', 'internalTransferFeePercent',
-        'internalTransferDailyLimitUSD', 'miningTokenPriceUSDT', 'bankingNotice',
+        'defaultLoanMonthlyRatePercent', 'minLoanAmountUSD', 'maxLoanAmountUSD',
+        'defaultCollateralSmallPercent', 'defaultCollateralLargePercent',
+        'collateralThresholdUSD', 'minLoanTransactionsRequired',
+        'internalTransferFeePercent', 'internalTransferDailyLimitUSD', 'miningTokenPriceUSDT', 'bankingNotice',
         'legalTermsApproved', 'legalApprovalDate', 'complianceReviewNote',
         'companyName', 'supportEmail', 'regulatoryJurisdiction', 'updatedAt'
       ])
@@ -480,7 +512,12 @@ service cloud.firestore {
       && data.withdrawalFeePercentage is number && data.withdrawalFeePercentage >= 0 && data.withdrawalFeePercentage <= 0.25
       && data.defaultTermDurationWeeks is number && data.defaultTermDurationWeeks >= 1
       && (!('defaultLoanMonthlyRatePercent' in data) || (data.defaultLoanMonthlyRatePercent is number && data.defaultLoanMonthlyRatePercent >= 0))
+      && (!('minLoanAmountUSD' in data) || (data.minLoanAmountUSD is number && data.minLoanAmountUSD >= 0))
       && (!('maxLoanAmountUSD' in data) || (data.maxLoanAmountUSD is number && data.maxLoanAmountUSD >= 0))
+      && (!('defaultCollateralSmallPercent' in data) || (data.defaultCollateralSmallPercent is number && data.defaultCollateralSmallPercent >= 0 && data.defaultCollateralSmallPercent <= 100))
+      && (!('defaultCollateralLargePercent' in data) || (data.defaultCollateralLargePercent is number && data.defaultCollateralLargePercent >= 0 && data.defaultCollateralLargePercent <= 100))
+      && (!('collateralThresholdUSD' in data) || (data.collateralThresholdUSD is number && data.collateralThresholdUSD >= 0))
+      && (!('minLoanTransactionsRequired' in data) || (data.minLoanTransactionsRequired is number && data.minLoanTransactionsRequired >= 0))
       && (!('internalTransferFeePercent' in data) || (data.internalTransferFeePercent is number && data.internalTransferFeePercent >= 0))
       && (!('internalTransferDailyLimitUSD' in data) || (data.internalTransferDailyLimitUSD is number && data.internalTransferDailyLimitUSD >= 0))
       && (!('miningTokenPriceUSDT' in data) || (data.miningTokenPriceUSDT is number && data.miningTokenPriceUSDT > 0))
@@ -677,6 +714,8 @@ service cloud.firestore {
         && isValidLoan(incoming())
         && incoming().userId == request.auth.uid
         && incoming().status == 'PENDING'
+        && (!('collateralStatus' in incoming()) || incoming().collateralStatus in ['NOT_REQUIRED', 'AWAITING_PAYMENT'])
+        && (!('collateralBalanceLocked' in incoming()) || incoming().collateralBalanceLocked == false)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(loanId)
@@ -692,6 +731,21 @@ service cloud.firestore {
             && existing().status == 'INFO_REQUESTED'
             && incoming().status == 'PENDING'
             && incoming().diff(existing()).affectedKeys().hasOnly(['clientInfoResponse', 'status', 'updatedAt'])
+          )
+          || (
+            isOwner(existing().userId)
+            && existing().collateralRequired == true
+            && existing().collateralStatus in ['AWAITING_PAYMENT', 'PENDING_VERIFICATION', 'REJECTED']
+            && !(existing().status in ['REJECTED', 'REPAID'])
+            && incoming().status == existing().status
+            && incoming().collateralStatus == 'PENDING_VERIFICATION'
+            && incoming().collateralRequiredUSD == existing().collateralRequiredUSD
+            && incoming().collateralPercent == existing().collateralPercent
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'collateralMethod', 'collateralAsset', 'collateralNetwork', 'collateralWalletAddress',
+              'collateralTxHash', 'collateralProofNote', 'collateralStatus',
+              'collateralBalanceLocked', 'collateralSubmittedAt', 'updatedAt'
+            ])
           )
           || (
             isOwner(existing().userId)
@@ -770,6 +824,7 @@ service cloud.firestore {
               'INVESTMENT_EARLY_EXIT',
               'WITHDRAWAL_LOCK',
               'LOAN_REPAYMENT',
+              'LOAN_COLLATERAL_LOCK',
               'TRANSFER_OUT',
               'MINING_CLAIM'
             ]

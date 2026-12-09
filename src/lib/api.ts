@@ -44,13 +44,24 @@ import type {
   AuditLogItem,
   ClientFinancialOverview,
   AdminPlatformOverview,
+  CollateralMethod,
+  CollateralAsset,
 } from '../types/index.ts';
 import {
   DEFAULT_INVESTMENT_PLANS,
   DEFAULT_LOAN_OFFERS,
   DEFAULT_MINING_PACKAGES,
+  DEFAULT_MIN_LOAN_USD,
+  DEFAULT_MAX_LOAN_USD,
+  DEFAULT_COLLATERAL_THRESHOLD_USD,
+  DEFAULT_COLLATERAL_SMALL_PERCENT,
+  DEFAULT_COLLATERAL_LARGE_PERCENT,
+  DEFAULT_MIN_LOAN_TRANSACTIONS,
+  LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   calculateLoanQuote,
+  calculateRequiredCollateral,
+  evaluateLoanEligibility,
   type UserFintechState,
 } from './fintechData.ts';
 import { localFallback } from './localFallback.ts';
@@ -117,7 +128,12 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   withdrawalFeePercentage: 0.01,
   defaultTermDurationWeeks: 12,
   defaultLoanMonthlyRatePercent: 1.5,
-  maxLoanAmountUSD: 50000,
+  minLoanAmountUSD: DEFAULT_MIN_LOAN_USD,
+  maxLoanAmountUSD: DEFAULT_MAX_LOAN_USD,
+  defaultCollateralSmallPercent: DEFAULT_COLLATERAL_SMALL_PERCENT,
+  defaultCollateralLargePercent: DEFAULT_COLLATERAL_LARGE_PERCENT,
+  collateralThresholdUSD: DEFAULT_COLLATERAL_THRESHOLD_USD,
+  minLoanTransactionsRequired: DEFAULT_MIN_LOAN_TRANSACTIONS,
   internalTransferFeePercent: 0,
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
@@ -628,12 +644,51 @@ function mapLoan(id: string, d: Record<string, any>): LoanApplication {
     additionalInfoRequested: d.additionalInfoRequested,
     clientInfoResponse: d.clientInfoResponse,
     rejectionReason: d.rejectionReason,
+    collateralRequired: d.collateralRequired,
+    collateralPercent: d.collateralPercent,
+    collateralRequiredUSD: d.collateralRequiredUSD,
+    collateralMethod: d.collateralMethod,
+    collateralAsset: d.collateralAsset,
+    collateralNetwork: d.collateralNetwork,
+    collateralWalletAddress: d.collateralWalletAddress,
+    collateralTxHash: d.collateralTxHash,
+    collateralProofNote: d.collateralProofNote,
+    collateralStatus: d.collateralStatus,
+    collateralBalanceLocked: Boolean(d.collateralBalanceLocked),
+    collateralRejectionReason: d.collateralRejectionReason,
+    collateralSubmittedAt: d.collateralSubmittedAt,
+    collateralVerifiedAt: d.collateralVerifiedAt,
+    collateralReleasedAt: d.collateralReleasedAt,
     status: d.status,
     schedule: Array.isArray(d.schedule) ? d.schedule : [],
     createdAt: toIso(d.createdAt),
     updatedAt: toIso(d.updatedAt),
     disbursedAt: d.disbursedAt,
     repaidAt: d.repaidAt,
+  };
+}
+
+function normalizeLoanOffer(id: string, d: Record<string, any>): LoanOffer {
+  const matchedDefault = DEFAULT_LOAN_OFFERS.find((o) => o.id === id);
+  return {
+    id,
+    name: d.name || matchedDefault?.name || 'Liquidity Credit Facility',
+    description: d.description || matchedDefault?.description || '',
+    minLoanUSD: Number(d.minLoanUSD ?? matchedDefault?.minLoanUSD ?? DEFAULT_MIN_LOAN_USD),
+    maxLoanUSD: Number(d.maxLoanUSD ?? matchedDefault?.maxLoanUSD ?? DEFAULT_MAX_LOAN_USD),
+    monthlyInterestRatePercent: Number(d.monthlyInterestRatePercent ?? 1.5),
+    durationOptionsMonths: Array.isArray(d.durationOptionsMonths) && d.durationOptionsMonths.length > 0 ? d.durationOptionsMonths : [3, 6, 12],
+    repaymentFrequency: d.repaymentFrequency || 'MONTHLY',
+    eligibilityNote: d.eligibilityNote || 'Requires completed account transaction history and verified collateral.',
+    requiresKycVerified: Boolean(d.requiresKycVerified),
+    requiresCollateral: d.requiresCollateral ?? true,
+    collateralSmallPercent: Number(d.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT),
+    collateralLargePercent: Number(d.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT),
+    collateralThresholdUSD: Number(d.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
+    minRequiredTransactions: Number(d.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
+    minTransactionVolumeUSD: Number(d.minTransactionVolumeUSD ?? 0),
+    status: d.status || 'ACTIVE',
+    updatedAt: toIso(d.updatedAt),
   };
 }
 
@@ -1623,11 +1678,7 @@ export const api = {
       );
       if (snap.empty) return { offers: DEFAULT_LOAN_OFFERS };
       return {
-        offers: snap.docs.map((d) => ({
-          id: d.id,
-          ...(d.data() as Omit<LoanOffer, 'id' | 'updatedAt'>),
-          updatedAt: toIso(d.data().updatedAt),
-        })),
+        offers: snap.docs.map((d) => normalizeLoanOffer(d.id, d.data())),
       };
     } catch {
       return { offers: DEFAULT_LOAN_OFFERS };
@@ -1672,14 +1723,25 @@ export const api = {
       return await localFallback.applyForLoan(authStorage.getToken(), payload);
     }
     const { fbUser, user } = await getCurrentUserProfile();
-    const { offers } = await api.getLoanOffers();
+    const [{ offers }, { ledger }, settings] = await Promise.all([
+      api.getLoanOffers(),
+      api.getLedger(),
+      fetchPlatformSettings(),
+    ]);
     const offer = offers.find((o) => o.id === payload.offerId) || offers[0];
-    const principal = round2(payload.principalAmountUSD);
-    if (principal < offer.minLoanUSD || principal > offer.maxLoanUSD) {
-      throw new Error(`Loan amount must be between $${offer.minLoanUSD} and $${offer.maxLoanUSD} USD.`);
+    const eligibility = evaluateLoanEligibility({ user, offer, settings, ledger });
+    if (!eligibility.hasRequiredHistory) {
+      throw new Error(LOAN_ELIGIBILITY_ERROR);
     }
-    if (offer.requiresKycVerified && user.kycStatus !== 'VERIFIED') {
-      throw new Error('This credit facility requires KYC verification.');
+    if (!eligibility.kycOk) {
+      throw new Error(eligibility.reason || 'This credit facility requires KYC verification.');
+    }
+
+    const principal = round2(payload.principalAmountUSD);
+    const minAllowed = Math.max(offer.minLoanUSD, settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD);
+    const maxAllowed = Math.min(offer.maxLoanUSD, settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD);
+    if (!Number.isFinite(principal) || principal < minAllowed || principal > maxAllowed) {
+      throw new Error(`Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`);
     }
 
     const quote = calculateLoanQuote(
@@ -1688,6 +1750,8 @@ export const api = {
       payload.durationMonths,
       offer.repaymentFrequency
     );
+    const collateral = calculateRequiredCollateral(principal, offer, settings);
+    const collateralStatus = collateral.collateralRequired ? ('AWAITING_PAYMENT' as const) : ('NOT_REQUIRED' as const);
     const loanId = generateId('loan');
     const refNo = generateRef('LN');
 
@@ -1708,6 +1772,11 @@ export const api = {
       outstandingBalanceUSD: quote.totalRepaymentUSD,
       totalPaidUSD: 0,
       purpose: payload.purpose.trim().slice(0, 300),
+      collateralRequired: collateral.collateralRequired,
+      collateralPercent: collateral.collateralPercent,
+      collateralRequiredUSD: collateral.collateralRequiredUSD,
+      collateralStatus,
+      collateralBalanceLocked: false,
       status: 'PENDING',
       schedule: quote.schedule,
       createdAt: serverTimestamp(),
@@ -1718,7 +1787,9 @@ export const api = {
       userId: fbUser.uid,
       customerId: user.customerId,
       title: 'Loan Application Submitted',
-      message: `Your application ${refNo} for $${principal.toLocaleString()} USD is under review.`,
+      message: collateral.collateralRequired
+        ? `Application ${refNo} for $${principal.toLocaleString()} USD submitted. Required refundable collateral: $${collateral.collateralRequiredUSD.toLocaleString()} USD (${collateral.collateralPercent}%).`
+        : `Your application ${refNo} for $${principal.toLocaleString()} USD is under review.`,
       type: 'LOAN',
       read: false,
       createdAt: serverTimestamp(),
@@ -1743,12 +1814,118 @@ export const api = {
         outstandingBalanceUSD: quote.totalRepaymentUSD,
         totalPaidUSD: 0,
         purpose: payload.purpose.trim(),
+        collateralRequired: collateral.collateralRequired,
+        collateralPercent: collateral.collateralPercent,
+        collateralRequiredUSD: collateral.collateralRequiredUSD,
+        collateralStatus,
+        collateralBalanceLocked: false,
         status: 'PENDING',
         schedule: quote.schedule,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       } as LoanApplication,
       message: `Loan application ${refNo} submitted.`,
+    };
+  },
+
+  submitLoanCollateral: async (
+    loanId: string,
+    payload: {
+      method: CollateralMethod;
+      walletId?: string;
+      asset?: CollateralAsset;
+      network?: string;
+      walletAddress?: string;
+      txHash?: string;
+      proofNote?: string;
+    }
+  ) => {
+    if (isServerSession()) {
+      return await serverFetch<{ loan: LoanApplication; message: string }>(
+        `/api/client/loans/${loanId}/collateral`,
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+    }
+    if (isLocalSession()) {
+      return await localFallback.submitLoanCollateral(authStorage.getToken(), loanId, payload);
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    const loanRef = doc(db, 'loans', loanId);
+    const loanSnap = await getDoc(loanRef);
+    if (!loanSnap.exists()) throw new Error('Loan application not found.');
+    const l = loanSnap.data();
+    if (l.userId !== fbUser.uid) throw new Error('Unauthorized loan access.');
+    if (!l.collateralRequired || !(Number(l.collateralRequiredUSD) > 0)) {
+      throw new Error('This loan does not require collateral.');
+    }
+    if (['ACTIVE', 'DISBURSED', 'REPAID', 'REJECTED'].includes(l.status)) {
+      throw new Error(`Cannot submit collateral while loan is ${l.status}.`);
+    }
+    if (l.collateralStatus === 'VERIFIED' || l.collateralStatus === 'RELEASED') {
+      throw new Error(`Collateral is already ${l.collateralStatus}.`);
+    }
+
+    const now = new Date().toISOString();
+    const requiredUSD = round2(Number(l.collateralRequiredUSD));
+
+    if (payload.method === 'BALANCE_PLEDGE') {
+      if (l.collateralBalanceLocked) throw new Error('Available balance collateral is already locked.');
+      const { overview } = await api.getOverview();
+      if (overview.availableBalanceUSD < requiredUSD) {
+        throw new Error(
+          `Insufficient available balance ($${overview.availableBalanceUSD.toLocaleString()} USD) to pledge $${requiredUSD.toLocaleString()} USD collateral.`
+        );
+      }
+      const newAvail = round2(overview.availableBalanceUSD - requiredUSD);
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', fbUser.uid), {
+        sampleBalanceUSDT: newAvail,
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'ledger', generateId('led')), {
+        userId: fbUser.uid,
+        customerId: user.customerId,
+        type: 'LOAN_COLLATERAL_LOCK',
+        amountUSD: -requiredUSD,
+        referenceId: loanId,
+        description: `Refundable Collateral Custody Lock (${l.referenceNumber}): $${requiredUSD.toLocaleString()} USD`,
+        balanceAfterUSD: newAvail,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(loanRef, stripUndefined({
+        collateralMethod: 'BALANCE_PLEDGE',
+        collateralAsset: 'USD_BALANCE',
+        collateralNetwork: 'Aethelgard Custody Reserve',
+        collateralWalletAddress: 'INTERNAL_SEGREGATED_CUSTODY',
+        collateralProofNote: (payload.proofNote?.trim() || 'Pledged from verified Available Balance').slice(0, 300),
+        collateralStatus: 'PENDING_VERIFICATION',
+        collateralBalanceLocked: true,
+        collateralSubmittedAt: now,
+        updatedAt: serverTimestamp(),
+      }));
+      await batch.commit();
+    } else {
+      const cleanTx = (payload.txHash || '').trim();
+      if (cleanTx.length < 10) {
+        throw new Error('Please provide a valid blockchain transaction hash (minimum 10 characters).');
+      }
+      await updateDoc(loanRef, stripUndefined({
+        collateralMethod: 'CRYPTO_ESCROW',
+        collateralAsset: payload.asset || 'USDT',
+        collateralNetwork: (payload.network || 'Ethereum (USDT ERC-20)').slice(0, 100),
+        collateralWalletAddress: (payload.walletAddress || '').slice(0, 200),
+        collateralTxHash: cleanTx.slice(0, 160),
+        collateralProofNote: payload.proofNote?.trim().slice(0, 300),
+        collateralStatus: 'PENDING_VERIFICATION',
+        collateralSubmittedAt: now,
+        updatedAt: serverTimestamp(),
+      }));
+    }
+
+    const updated = await getDoc(loanRef);
+    return {
+      loan: mapLoan(loanId, updated.data() || {}),
+      message: 'Collateral submission recorded and queued for administrator verification.',
     };
   },
 
@@ -2610,11 +2787,7 @@ export const api = {
     const snap = await getDocs(query(collection(db, 'loanOffers'), limit(20)));
     if (snap.empty) return { offers: DEFAULT_LOAN_OFFERS };
     return {
-      offers: snap.docs.map((d) => ({
-        id: d.id,
-        ...(d.data() as Omit<LoanOffer, 'id' | 'updatedAt'>),
-        updatedAt: toIso(d.data().updatedAt),
-      })),
+      offers: snap.docs.map((d) => normalizeLoanOffer(d.id, d.data())),
     };
   },
 
@@ -2630,13 +2803,19 @@ export const api = {
     const payload = {
       name: (offer.name || 'Liquidity Loan').slice(0, 120),
       description: (offer.description || '').slice(0, 500),
-      minLoanUSD: Number(offer.minLoanUSD || 250),
-      maxLoanUSD: Number(offer.maxLoanUSD || 25000),
+      minLoanUSD: Math.max(100, Number(offer.minLoanUSD ?? DEFAULT_MIN_LOAN_USD)),
+      maxLoanUSD: Math.min(10000000, Number(offer.maxLoanUSD ?? DEFAULT_MAX_LOAN_USD)),
       monthlyInterestRatePercent: Number(offer.monthlyInterestRatePercent ?? 1.5),
       durationOptionsMonths: offer.durationOptionsMonths || [3, 6, 12],
       repaymentFrequency: offer.repaymentFrequency || 'MONTHLY',
       eligibilityNote: (offer.eligibilityNote || 'Standard underwriting review.').slice(0, 300),
       requiresKycVerified: Boolean(offer.requiresKycVerified),
+      requiresCollateral: offer.requiresCollateral !== false,
+      collateralSmallPercent: Math.max(0, Math.min(100, Number(offer.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT))),
+      collateralLargePercent: Math.max(0, Math.min(100, Number(offer.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT))),
+      collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
+      minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
+      minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? 0)),
       status: offer.status || 'ACTIVE',
       updatedAt: serverTimestamp(),
     };
@@ -2669,6 +2848,12 @@ export const api = {
     }
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
+    const existing = await getDoc(ref);
+    if (!existing.exists()) throw new Error('Loan not found.');
+    const l = existing.data();
+    if (l.collateralRequired && l.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before approving this loan.');
+    }
     await updateDoc(ref, { status: 'APPROVED', updatedAt: serverTimestamp() });
     const snap = await getDoc(ref);
     return { loan: mapLoan(id, snap.data() || {}), message: 'Loan approved for disbursement.' };
@@ -2701,9 +2886,168 @@ export const api = {
     }
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
-    await updateDoc(ref, { status: 'REJECTED', rejectionReason: reason.slice(0, 300), updatedAt: serverTimestamp() });
     const snap = await getDoc(ref);
-    return { loan: mapLoan(id, snap.data() || {}), message: 'Loan rejected.' };
+    if (!snap.exists()) throw new Error('Loan not found.');
+    const l = snap.data();
+    const now = new Date().toISOString();
+
+    if (l.collateralBalanceLocked && Number(l.collateralRequiredUSD || 0) > 0) {
+      const refundUSD = round2(Number(l.collateralRequiredUSD));
+      const userRef = doc(db, 'users', l.userId);
+      const userSnap = await getDoc(userRef);
+      const newBal = round2((userSnap.exists() ? Number(userSnap.data().sampleBalanceUSDT || 0) : 0) + refundUSD);
+      const batch = writeBatch(db);
+      if (userSnap.exists()) {
+        batch.update(userRef, { sampleBalanceUSDT: newBal, updatedAt: serverTimestamp() });
+      }
+      batch.set(doc(db, 'ledger', generateId('led')), {
+        userId: l.userId,
+        customerId: l.customerId,
+        type: 'LOAN_COLLATERAL_RELEASE',
+        amountUSD: refundUSD,
+        referenceId: id,
+        description: `Collateral Released on Loan Rejection (${l.referenceNumber}): $${refundUSD.toLocaleString()} USD`,
+        balanceAfterUSD: newBal,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(ref, {
+        status: 'REJECTED',
+        rejectionReason: reason.slice(0, 300),
+        collateralBalanceLocked: false,
+        collateralStatus: 'RELEASED',
+        collateralReleasedAt: now,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(ref, { status: 'REJECTED', rejectionReason: reason.slice(0, 300), updatedAt: serverTimestamp() });
+    }
+    const updated = await getDoc(ref);
+    return { loan: mapLoan(id, updated.data() || {}), message: 'Loan rejected.' };
+  },
+
+  verifyLoanCollateral: async (id: string, decision: 'VERIFY' | 'REJECT', reason?: string) => {
+    if (isServerSession()) {
+      return await serverFetch<{ loan: LoanApplication; message: string }>(
+        `/api/admin/loans/${id}/collateral/verify`,
+        { method: 'POST', body: JSON.stringify({ decision, reason }) }
+      );
+    }
+    requireCurrentUser();
+    const ref = doc(db, 'loans', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Loan not found.');
+    const l = snap.data();
+    if (!l.collateralRequired) throw new Error('This loan does not require collateral.');
+    if (l.collateralStatus !== 'PENDING_VERIFICATION') {
+      throw new Error('Collateral must be pending verification.');
+    }
+    const now = new Date().toISOString();
+
+    if (decision === 'VERIFY') {
+      await updateDoc(ref, {
+        collateralStatus: 'VERIFIED',
+        collateralVerifiedAt: now,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const rejectMsg = (reason || 'Collateral proof could not be verified.').slice(0, 300);
+      if (l.collateralBalanceLocked && Number(l.collateralRequiredUSD || 0) > 0) {
+        const refundUSD = round2(Number(l.collateralRequiredUSD));
+        const userRef = doc(db, 'users', l.userId);
+        const userSnap = await getDoc(userRef);
+        const newBal = round2((userSnap.exists() ? Number(userSnap.data().sampleBalanceUSDT || 0) : 0) + refundUSD);
+        const batch = writeBatch(db);
+        if (userSnap.exists()) {
+          batch.update(userRef, { sampleBalanceUSDT: newBal, updatedAt: serverTimestamp() });
+        }
+        batch.set(doc(db, 'ledger', generateId('led')), {
+          userId: l.userId,
+          customerId: l.customerId,
+          type: 'LOAN_COLLATERAL_RELEASE',
+          amountUSD: refundUSD,
+          referenceId: id,
+          description: `Collateral Pledge Returned (${l.referenceNumber}): ${rejectMsg}`,
+          balanceAfterUSD: newBal,
+          createdAt: serverTimestamp(),
+        });
+        batch.update(ref, {
+          collateralStatus: 'REJECTED',
+          collateralRejectionReason: rejectMsg,
+          collateralBalanceLocked: false,
+          updatedAt: serverTimestamp(),
+        });
+        await batch.commit();
+      } else {
+        await updateDoc(ref, {
+          collateralStatus: 'REJECTED',
+          collateralRejectionReason: rejectMsg,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    const updated = await getDoc(ref);
+    return {
+      loan: mapLoan(id, updated.data() || {}),
+      message: decision === 'VERIFY' ? 'Loan collateral verified and secured in custody.' : 'Loan collateral rejected.',
+    };
+  },
+
+  releaseLoanCollateral: async (id: string) => {
+    if (isServerSession()) {
+      return await serverFetch<{ loan: LoanApplication; message: string }>(
+        `/api/admin/loans/${id}/collateral/release`,
+        { method: 'POST' }
+      );
+    }
+    requireCurrentUser();
+    const ref = doc(db, 'loans', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Loan not found.');
+    const l = snap.data();
+    if (!l.collateralRequired || l.collateralStatus === 'RELEASED') {
+      throw new Error('No unreleased collateral found for this loan.');
+    }
+    if (!['REPAID', 'REJECTED'].includes(l.status) && Number(l.outstandingBalanceUSD || 0) > 0) {
+      throw new Error('Collateral can only be released after the loan is fully repaid or rejected.');
+    }
+    const now = new Date().toISOString();
+    const releaseUSD = round2(Number(l.collateralRequiredUSD || 0));
+
+    if (l.collateralBalanceLocked && releaseUSD > 0) {
+      const userRef = doc(db, 'users', l.userId);
+      const userSnap = await getDoc(userRef);
+      const newBal = round2((userSnap.exists() ? Number(userSnap.data().sampleBalanceUSDT || 0) : 0) + releaseUSD);
+      const batch = writeBatch(db);
+      if (userSnap.exists()) {
+        batch.update(userRef, { sampleBalanceUSDT: newBal, updatedAt: serverTimestamp() });
+      }
+      batch.set(doc(db, 'ledger', generateId('led')), {
+        userId: l.userId,
+        customerId: l.customerId,
+        type: 'LOAN_COLLATERAL_RELEASE',
+        amountUSD: releaseUSD,
+        referenceId: id,
+        description: `Collateral Released (${l.referenceNumber}): $${releaseUSD.toLocaleString()} USD`,
+        balanceAfterUSD: newBal,
+        createdAt: serverTimestamp(),
+      });
+      batch.update(ref, {
+        collateralStatus: 'RELEASED',
+        collateralBalanceLocked: false,
+        collateralReleasedAt: now,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+    } else {
+      await updateDoc(ref, {
+        collateralStatus: 'RELEASED',
+        collateralReleasedAt: now,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    const updated = await getDoc(ref);
+    return { loan: mapLoan(id, updated.data() || {}), message: 'Loan collateral released to client.' };
   },
 
   disburseLoan: async (id: string) => {
@@ -2717,6 +3061,9 @@ export const api = {
     const snap = await getDoc(ref);
     if (!snap.exists()) throw new Error('Loan not found.');
     const l = snap.data();
+    if (l.collateralRequired && l.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before loan disbursement.');
+    }
     const now = new Date().toISOString();
     const userRef = doc(db, 'users', l.userId);
     const userSnap = await getDoc(userRef);

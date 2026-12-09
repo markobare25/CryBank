@@ -1075,6 +1075,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     loans={loans}
                     repayments={repayments}
                     overview={overview}
+                    ledger={ledger}
+                    wallets={wallets}
+                    settings={settings}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
                   />

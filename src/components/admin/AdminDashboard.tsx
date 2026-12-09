@@ -1,5 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { api } from '../../lib/api.ts';
+import {
+  DEFAULT_MIN_LOAN_USD,
+  DEFAULT_MAX_LOAN_USD,
+  DEFAULT_COLLATERAL_THRESHOLD_USD,
+  DEFAULT_COLLATERAL_SMALL_PERCENT,
+  DEFAULT_COLLATERAL_LARGE_PERCENT,
+  DEFAULT_MIN_LOAN_TRANSACTIONS,
+} from '../../lib/fintechData.ts';
 import type {
   AdminPlatformOverview,
   PlatformSettings,
@@ -88,7 +96,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [loadingStatement, setLoadingStatement] = useState(false);
 
   const [rejectModal, setRejectModal] = useState<{
-    kind: 'deposit' | 'withdrawal' | 'loan';
+    kind: 'deposit' | 'withdrawal' | 'loan' | 'collateral';
     id: string;
     label: string;
     defaultReason: string;
@@ -131,6 +139,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     repaymentFrequency: LoanOffer['repaymentFrequency'];
     eligibilityNote: string;
     requiresKycVerified: boolean;
+    requiresCollateral: boolean;
+    collateralSmallPercent: string;
+    collateralLargePercent: string;
+    collateralThresholdUSD: string;
+    minRequiredTransactions: string;
+    minTransactionVolumeUSD: string;
     status: LoanOffer['status'];
   } | null>(null);
 
@@ -150,7 +164,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
     minWithdrawalUSD: '50',
     withdrawalFeePercentage: '0.01',
     defaultLoanMonthlyRatePercent: '1.5',
-    maxLoanAmountUSD: '50000',
+    minLoanAmountUSD: String(DEFAULT_MIN_LOAN_USD),
+    maxLoanAmountUSD: String(DEFAULT_MAX_LOAN_USD),
+    defaultCollateralSmallPercent: String(DEFAULT_COLLATERAL_SMALL_PERCENT),
+    defaultCollateralLargePercent: String(DEFAULT_COLLATERAL_LARGE_PERCENT),
+    collateralThresholdUSD: String(DEFAULT_COLLATERAL_THRESHOLD_USD),
+    minLoanTransactionsRequired: String(DEFAULT_MIN_LOAN_TRANSACTIONS),
     internalTransferFeePercent: '0',
     internalTransferDailyLimitUSD: '25000',
     miningTokenPriceUSDT: '0.056',
@@ -206,7 +225,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         minWithdrawalUSD: String(ovRes.settings.minWithdrawalUSD ?? 50),
         withdrawalFeePercentage: String(ovRes.settings.withdrawalFeePercentage ?? 0.01),
         defaultLoanMonthlyRatePercent: String(ovRes.settings.defaultLoanMonthlyRatePercent ?? 1.5),
-        maxLoanAmountUSD: String(ovRes.settings.maxLoanAmountUSD ?? 50000),
+        minLoanAmountUSD: String(ovRes.settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD),
+        maxLoanAmountUSD: String(ovRes.settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD),
+        defaultCollateralSmallPercent: String(ovRes.settings.defaultCollateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT),
+        defaultCollateralLargePercent: String(ovRes.settings.defaultCollateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT),
+        collateralThresholdUSD: String(ovRes.settings.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
+        minLoanTransactionsRequired: String(ovRes.settings.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
         internalTransferFeePercent: String(ovRes.settings.internalTransferFeePercent ?? 0),
         internalTransferDailyLimitUSD: String(ovRes.settings.internalTransferDailyLimitUSD ?? 25000),
         miningTokenPriceUSDT: String(ovRes.settings.miningTokenPriceUSDT ?? 0.056),
@@ -292,6 +316,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         notify(res.message);
       } else if (rejectModal.kind === 'loan') {
         const res = await api.rejectLoan(rejectModal.id, reason);
+        notify(res.message);
+      } else if (rejectModal.kind === 'collateral') {
+        const res = await api.verifyLoanCollateral(rejectModal.id, 'REJECT', reason);
         notify(res.message);
       }
       setRejectModal(null);
@@ -410,13 +437,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         id: editingLoanOffer.id,
         name: editingLoanOffer.name,
         description: editingLoanOffer.description,
-        minLoanUSD: parseFloat(editingLoanOffer.minLoanUSD) || 250,
-        maxLoanUSD: parseFloat(editingLoanOffer.maxLoanUSD) || 25000,
+        minLoanUSD: parseFloat(editingLoanOffer.minLoanUSD) || DEFAULT_MIN_LOAN_USD,
+        maxLoanUSD: parseFloat(editingLoanOffer.maxLoanUSD) || DEFAULT_MAX_LOAN_USD,
         monthlyInterestRatePercent: parseFloat(editingLoanOffer.monthlyInterestRatePercent) || 1.5,
         durationOptionsMonths: durations.length ? durations : [3, 6, 12],
         repaymentFrequency: editingLoanOffer.repaymentFrequency,
         eligibilityNote: editingLoanOffer.eligibilityNote,
         requiresKycVerified: editingLoanOffer.requiresKycVerified,
+        requiresCollateral: editingLoanOffer.requiresCollateral,
+        collateralSmallPercent: Number.isFinite(parseFloat(editingLoanOffer.collateralSmallPercent))
+          ? parseFloat(editingLoanOffer.collateralSmallPercent)
+          : DEFAULT_COLLATERAL_SMALL_PERCENT,
+        collateralLargePercent: Number.isFinite(parseFloat(editingLoanOffer.collateralLargePercent))
+          ? parseFloat(editingLoanOffer.collateralLargePercent)
+          : DEFAULT_COLLATERAL_LARGE_PERCENT,
+        collateralThresholdUSD:
+          parseFloat(editingLoanOffer.collateralThresholdUSD) || DEFAULT_COLLATERAL_THRESHOLD_USD,
+        minRequiredTransactions:
+          parseInt(editingLoanOffer.minRequiredTransactions, 10) || 0,
+        minTransactionVolumeUSD:
+          parseFloat(editingLoanOffer.minTransactionVolumeUSD) || 0,
         status: editingLoanOffer.status,
       });
       notify(res.message);
@@ -437,6 +477,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       await loadAdminData();
     } catch (err: any) {
       notify(err?.message || 'Loan action failed.', 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleCollateralAction = async (id: string, action: 'verify' | 'release') => {
+    setIsProcessing(true);
+    try {
+      const res =
+        action === 'verify'
+          ? await api.verifyLoanCollateral(id, 'VERIFY')
+          : await api.releaseLoanCollateral(id);
+      notify(res.message);
+      await loadAdminData();
+    } catch (err: any) {
+      notify(err?.message || 'Collateral action failed.', 'error');
     } finally {
       setIsProcessing(false);
     }
@@ -523,7 +579,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         minWithdrawalUSD: parseFloat(settingsForm.minWithdrawalUSD) || 50,
         withdrawalFeePercentage: parseFloat(settingsForm.withdrawalFeePercentage) || 0.01,
         defaultLoanMonthlyRatePercent: parseFloat(settingsForm.defaultLoanMonthlyRatePercent) || 1.5,
-        maxLoanAmountUSD: parseFloat(settingsForm.maxLoanAmountUSD) || 50000,
+        minLoanAmountUSD: parseFloat(settingsForm.minLoanAmountUSD) || DEFAULT_MIN_LOAN_USD,
+        maxLoanAmountUSD: parseFloat(settingsForm.maxLoanAmountUSD) || DEFAULT_MAX_LOAN_USD,
+        defaultCollateralSmallPercent: Number.isFinite(parseFloat(settingsForm.defaultCollateralSmallPercent))
+          ? parseFloat(settingsForm.defaultCollateralSmallPercent)
+          : DEFAULT_COLLATERAL_SMALL_PERCENT,
+        defaultCollateralLargePercent: Number.isFinite(parseFloat(settingsForm.defaultCollateralLargePercent))
+          ? parseFloat(settingsForm.defaultCollateralLargePercent)
+          : DEFAULT_COLLATERAL_LARGE_PERCENT,
+        collateralThresholdUSD:
+          parseFloat(settingsForm.collateralThresholdUSD) || DEFAULT_COLLATERAL_THRESHOLD_USD,
+        minLoanTransactionsRequired:
+          parseInt(settingsForm.minLoanTransactionsRequired, 10) || 0,
         internalTransferFeePercent: parseFloat(settingsForm.internalTransferFeePercent) || 0,
         internalTransferDailyLimitUSD: parseFloat(settingsForm.internalTransferDailyLimitUSD) || 25000,
         miningTokenPriceUSDT: parseFloat(settingsForm.miningTokenPriceUSDT) || 0.056,
@@ -581,8 +648,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       ];
     } else if (type === 'loans') {
       rows = [
-        ['ID', 'Ref', 'Customer ID', 'Offer', 'Principal USD', 'Rate %/mo', 'Months', 'Total Repay', 'Paid', 'Outstanding', 'Status'],
-        ...loans.map((l) => [l.id, l.referenceNumber, l.customerId, l.offerName, l.principalAmountUSD, l.monthlyInterestRatePercent, l.durationMonths, l.totalRepaymentUSD, l.totalPaidUSD, l.outstandingBalanceUSD, l.status]),
+        ['ID', 'Ref', 'Customer ID', 'Offer', 'Principal USD', 'Rate %/mo', 'Months', 'Total Repay', 'Paid', 'Outstanding', 'Collateral USD', 'Collateral Status', 'Status'],
+        ...loans.map((l) => [l.id, l.referenceNumber, l.customerId, l.offerName, l.principalAmountUSD, l.monthlyInterestRatePercent, l.durationMonths, l.totalRepaymentUSD, l.totalPaidUSD, l.outstandingBalanceUSD, l.collateralRequiredUSD || 0, l.collateralStatus || 'NOT_REQUIRED', l.status]),
       ];
     } else if (type === 'transfers') {
       rows = [
@@ -1569,13 +1636,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     setEditingLoanOffer({
                       name: '',
                       description: '',
-                      minLoanUSD: '500',
-                      maxLoanUSD: '25000',
+                      minLoanUSD: String(DEFAULT_MIN_LOAN_USD),
+                      maxLoanUSD: String(DEFAULT_MAX_LOAN_USD),
                       monthlyInterestRatePercent: '1.5',
-                      durationOptionsCsv: '3, 6, 12',
+                      durationOptionsCsv: '3, 6, 12, 24',
                       repaymentFrequency: 'MONTHLY',
-                      eligibilityNote: 'Active account standing required.',
+                      eligibilityNote: 'Requires completed account transaction history and verified collateral.',
                       requiresKycVerified: false,
+                      requiresCollateral: true,
+                      collateralSmallPercent: String(DEFAULT_COLLATERAL_SMALL_PERCENT),
+                      collateralLargePercent: String(DEFAULT_COLLATERAL_LARGE_PERCENT),
+                      collateralThresholdUSD: String(DEFAULT_COLLATERAL_THRESHOLD_USD),
+                      minRequiredTransactions: String(DEFAULT_MIN_LOAN_TRANSACTIONS),
+                      minTransactionVolumeUSD: '0',
                       status: 'ACTIVE',
                     })
                   }
@@ -1618,7 +1691,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <input
                       type="number"
                       required
-                      placeholder="Min Loan USD"
+                      placeholder="Min Loan USD (e.g. 500)"
                       value={editingLoanOffer.minLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, minLoanUSD: e.target.value })}
                       className={`${inputClass} font-mono`}
@@ -1626,7 +1699,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <input
                       type="number"
                       required
-                      placeholder="Max Loan USD"
+                      placeholder="Max Loan USD (up to 5000000)"
                       value={editingLoanOffer.maxLoanUSD}
                       onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, maxLoanUSD: e.target.value })}
                       className={`${inputClass} font-mono`}
@@ -1640,6 +1713,66 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       <option value="BIWEEKLY">BIWEEKLY</option>
                     </select>
                   </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Small Collateral % (&le;Threshold)</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="100"
+                        value={editingLoanOffer.collateralSmallPercent}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, collateralSmallPercent: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Large Collateral % (&gt;Threshold)</label>
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="100"
+                        value={editingLoanOffer.collateralLargePercent}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, collateralLargePercent: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Collateral Threshold USD</label>
+                      <input
+                        type="number"
+                        step="100"
+                        min="0"
+                        value={editingLoanOffer.collateralThresholdUSD}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, collateralThresholdUSD: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Min Completed Txs</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={editingLoanOffer.minRequiredTransactions}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, minRequiredTransactions: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Min Tx Volume USD</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="50"
+                        value={editingLoanOffer.minTransactionVolumeUSD}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, minTransactionVolumeUSD: e.target.value })}
+                        className={`w-full ${inputClass} font-mono`}
+                      />
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <input
                       type="text"
@@ -1664,6 +1797,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                         onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, requiresKycVerified: e.target.checked })}
                       />
                       <span>Require KYC Verified</span>
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={editingLoanOffer.requiresCollateral}
+                        onChange={(e) => setEditingLoanOffer({ ...editingLoanOffer, requiresCollateral: e.target.checked })}
+                      />
+                      <span>Require Secured Collateral</span>
                     </label>
                     <select
                       value={editingLoanOffer.status}
@@ -1696,6 +1837,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     <div className="text-xs font-mono text-slate-700">
                       {fmtUSD(o.minLoanUSD)} – {fmtUSD(o.maxLoanUSD)} · {o.durationOptionsMonths.join('/')}m · {o.status}
                     </div>
+                    <div className="text-[11px] font-mono text-slate-500">
+                      Collateral:{' '}
+                      {o.requiresCollateral !== false
+                        ? `${o.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT}% (≤${fmtUSD(o.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)}) / ${o.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT}%`
+                        : 'Unsecured'}{' '}
+                      · Min Txs: {o.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS}
+                    </div>
                     <button
                       type="button"
                       onClick={() =>
@@ -1710,6 +1858,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                           repaymentFrequency: o.repaymentFrequency,
                           eligibilityNote: o.eligibilityNote,
                           requiresKycVerified: o.requiresKycVerified,
+                          requiresCollateral: o.requiresCollateral ?? true,
+                          collateralSmallPercent: String(o.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT),
+                          collateralLargePercent: String(o.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT),
+                          collateralThresholdUSD: String(o.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD),
+                          minRequiredTransactions: String(o.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS),
+                          minTransactionVolumeUSD: String(o.minTransactionVolumeUSD ?? 0),
                           status: o.status,
                         })
                       }
@@ -1736,6 +1890,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       <th className="p-3">Client</th>
                       <th className="p-3">Offer &amp; Term</th>
                       <th className="p-3">Principal</th>
+                      <th className="p-3">Collateral</th>
                       <th className="p-3">Outstanding</th>
                       <th className="p-3">Notes / Info</th>
                       <th className="p-3">Status</th>
@@ -1743,78 +1898,152 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {loans.map((l) => (
-                      <tr key={l.id} className="hover:bg-slate-50">
-                        <td className="p-3 text-[#1A1D26] font-bold">{l.referenceNumber}</td>
-                        <td className="p-3 text-slate-700">{l.customerId}</td>
-                        <td className="p-3 font-sans text-[#1A1D26]">
-                          <div>{l.offerName}</div>
-                          <div className="text-[11px] text-slate-500">{l.durationMonths}m @ {l.monthlyInterestRatePercent}%/mo</div>
-                        </td>
-                        <td className="p-3 text-[#1A1D26] font-bold">{fmtUSD(l.principalAmountUSD)}</td>
-                        <td className="p-3 text-[#FA6800] font-bold">{fmtUSD(l.outstandingBalanceUSD)}</td>
-                        <td className="p-3 font-sans text-slate-700 max-w-[200px]">
-                          <div className="truncate">{l.purpose}</div>
-                          {l.clientInfoResponse && (
-                            <div className="text-[11px] text-emerald-700 truncate">Reply: {l.clientInfoResponse}</div>
-                          )}
-                        </td>
-                        <td className="p-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FFF0E5] border border-[#FADBC5] text-[#FA6800]">
-                            {l.status}
-                          </span>
-                        </td>
-                        <td className="p-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            {(l.status === 'PENDING' || l.status === 'INFO_REQUESTED') && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleLoanAction(l.id, 'approve')}
-                                  className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setLoanInfoModal({ id: l.id, refNo: l.referenceNumber });
-                                    setLoanInfoQuestion('Please provide additional income or collateral details.');
-                                  }}
-                                  className="px-2.5 py-1 rounded bg-white border border-slate-300 text-[#1A1D26] text-[11px] cursor-pointer"
-                                >
-                                  Req Info
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setRejectModal({
-                                      kind: 'loan',
-                                      id: l.id,
-                                      label: `Loan ${l.referenceNumber}`,
-                                      defaultReason: 'Credit eligibility criteria not satisfied at this time',
-                                    });
-                                    setRejectReasonInput('Credit eligibility criteria not satisfied at this time');
-                                  }}
-                                  className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
-                                >
-                                  Reject
-                                </button>
-                              </>
+                    {loans.map((l) => {
+                      const needsCollateralVerify = l.collateralRequired && l.collateralStatus !== 'VERIFIED';
+                      const canReleaseCollateral =
+                        Boolean(l.collateralRequired) &&
+                        (l.status === 'REPAID' || l.status === 'REJECTED') &&
+                        l.collateralStatus !== 'RELEASED' &&
+                        l.collateralStatus !== 'NOT_REQUIRED';
+
+                      return (
+                        <tr key={l.id} className="hover:bg-slate-50">
+                          <td className="p-3 text-[#1A1D26] font-bold">{l.referenceNumber}</td>
+                          <td className="p-3 text-slate-700">{l.customerId}</td>
+                          <td className="p-3 font-sans text-[#1A1D26]">
+                            <div>{l.offerName}</div>
+                            <div className="text-[11px] text-slate-500">{l.durationMonths}m @ {l.monthlyInterestRatePercent}%/mo</div>
+                          </td>
+                          <td className="p-3 text-[#1A1D26] font-bold">{fmtUSD(l.principalAmountUSD)}</td>
+                          <td className="p-3 text-[#1A1D26]">
+                            {l.collateralRequired ? (
+                              <div className="space-y-0.5">
+                                <div className="font-bold">
+                                  {fmtUSD(l.collateralRequiredUSD || 0)} ({l.collateralPercent || 0}%)
+                                </div>
+                                <div className="text-[10px] text-[#FA6800] font-bold">
+                                  {l.collateralStatus || 'AWAITING_PAYMENT'}
+                                </div>
+                                {l.collateralMethod && (
+                                  <div className="text-[10px] text-slate-500">
+                                    {l.collateralMethod === 'BALANCE_PLEDGE' ? 'Balance Pledge' : `${l.collateralAsset || 'Crypto'} Escrow`}
+                                  </div>
+                                )}
+                                {l.collateralTxHash && (
+                                  <div className="text-[10px] text-slate-500 truncate max-w-[140px]" title={l.collateralTxHash}>
+                                    TX: {l.collateralTxHash}
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">None</span>
                             )}
-                            {l.status === 'APPROVED' && (
-                              <button
-                                type="button"
-                                onClick={() => handleLoanAction(l.id, 'disburse')}
-                                className="px-2.5 py-1 rounded bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-[11px] cursor-pointer"
-                              >
-                                Disburse Funds
-                              </button>
+                          </td>
+                          <td className="p-3 text-[#FA6800] font-bold">{fmtUSD(l.outstandingBalanceUSD)}</td>
+                          <td className="p-3 font-sans text-slate-700 max-w-[180px]">
+                            <div className="truncate">{l.purpose}</div>
+                            {l.clientInfoResponse && (
+                              <div className="text-[11px] text-emerald-700 truncate">Reply: {l.clientInfoResponse}</div>
                             )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td className="p-3">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#FFF0E5] border border-[#FADBC5] text-[#FA6800]">
+                              {l.status}
+                            </span>
+                          </td>
+                          <td className="p-3 text-right whitespace-nowrap">
+                            <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                              {l.collateralRequired && l.collateralStatus === 'PENDING_VERIFICATION' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleCollateralAction(l.id, 'verify')}
+                                    className="px-2.5 py-1 rounded bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Verify Collateral
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => {
+                                      setRejectModal({
+                                        kind: 'collateral',
+                                        id: l.id,
+                                        label: `Collateral · ${l.referenceNumber}`,
+                                        defaultReason: 'Submitted collateral proof could not be verified on-chain',
+                                      });
+                                      setRejectReasonInput('Submitted collateral proof could not be verified on-chain');
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Reject Proof
+                                  </button>
+                                </>
+                              )}
+                              {(l.status === 'PENDING' || l.status === 'INFO_REQUESTED') && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing || needsCollateralVerify}
+                                    title={needsCollateralVerify ? 'Verify required collateral before approving' : 'Approve Loan'}
+                                    onClick={() => handleLoanAction(l.id, 'approve')}
+                                    className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-bold text-[11px] cursor-pointer"
+                                  >
+                                    Approve
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setLoanInfoModal({ id: l.id, refNo: l.referenceNumber });
+                                      setLoanInfoQuestion('Please provide additional income or collateral details.');
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-white border border-slate-300 text-[#1A1D26] text-[11px] cursor-pointer"
+                                  >
+                                    Req Info
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRejectModal({
+                                        kind: 'loan',
+                                        id: l.id,
+                                        label: `Loan ${l.referenceNumber}`,
+                                        defaultReason: 'Credit eligibility criteria not satisfied at this time',
+                                      });
+                                      setRejectReasonInput('Credit eligibility criteria not satisfied at this time');
+                                    }}
+                                    className="px-2.5 py-1 rounded bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-semibold cursor-pointer"
+                                  >
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {l.status === 'APPROVED' && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing || needsCollateralVerify}
+                                  onClick={() => handleLoanAction(l.id, 'disburse')}
+                                  className="px-2.5 py-1 rounded bg-[#FA6800] hover:bg-[#E05A00] disabled:opacity-40 text-white font-bold text-[11px] cursor-pointer"
+                                >
+                                  Disburse Funds
+                                </button>
+                              )}
+                              {canReleaseCollateral && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() => handleCollateralAction(l.id, 'release')}
+                                  className="px-2.5 py-1 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[11px] cursor-pointer"
+                                >
+                                  Release Collateral
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1991,6 +2220,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   <option value="INVESTMENT_EARNINGS">INVESTMENT_EARNINGS</option>
                   <option value="LOAN_DISBURSED">LOAN_DISBURSED</option>
                   <option value="LOAN_REPAYMENT">LOAN_REPAYMENT</option>
+                  <option value="LOAN_COLLATERAL_LOCK">LOAN_COLLATERAL_LOCK</option>
+                  <option value="LOAN_COLLATERAL_RELEASE">LOAN_COLLATERAL_RELEASE</option>
                   <option value="TRANSFER_OUT">TRANSFER_OUT</option>
                   <option value="TRANSFER_IN">TRANSFER_IN</option>
                   <option value="WITHDRAWAL_LOCK">WITHDRAWAL_LOCK</option>
@@ -2259,6 +2490,71 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   type="number"
                   value={settingsForm.internalTransferDailyLimitUSD}
                   onChange={(e) => setSettingsForm({ ...settingsForm, internalTransferDailyLimitUSD: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Minimum Loan Amount (USD)</label>
+                <input
+                  type="number"
+                  min="100"
+                  value={settingsForm.minLoanAmountUSD}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, minLoanAmountUSD: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Maximum Loan Amount (USD, up to 5,000,000)</label>
+                <input
+                  type="number"
+                  min="500"
+                  value={settingsForm.maxLoanAmountUSD}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, maxLoanAmountUSD: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Collateral % ($500–Threshold)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="100"
+                  value={settingsForm.defaultCollateralSmallPercent}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, defaultCollateralSmallPercent: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Collateral % (&gt;Threshold)</label>
+                <input
+                  type="number"
+                  step="1"
+                  min="0"
+                  max="100"
+                  value={settingsForm.defaultCollateralLargePercent}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, defaultCollateralLargePercent: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Collateral Tier Threshold (USD)</label>
+                <input
+                  type="number"
+                  step="100"
+                  min="0"
+                  value={settingsForm.collateralThresholdUSD}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, collateralThresholdUSD: e.target.value })}
+                  className={`w-full ${inputClass} font-mono`}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Required Completed Account Transactions</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsForm.minLoanTransactionsRequired}
+                  onChange={(e) => setSettingsForm({ ...settingsForm, minLoanTransactionsRequired: e.target.value })}
                   className={`w-full ${inputClass} font-mono`}
                 />
               </div>

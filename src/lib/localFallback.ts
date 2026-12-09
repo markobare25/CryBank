@@ -17,14 +17,21 @@ import type {
   PlatformSettings,
   NotificationItem,
   ClientFinancialOverview,
+  CollateralMethod,
+  CollateralAsset,
 } from '../types/index.ts';
 import {
   getDefaultFintechState,
   DEFAULT_INVESTMENT_PLANS,
   DEFAULT_LOAN_OFFERS,
   DEFAULT_MINING_PACKAGES,
+  DEFAULT_MIN_LOAN_USD,
+  DEFAULT_MAX_LOAN_USD,
+  LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   calculateLoanQuote,
+  calculateRequiredCollateral,
+  evaluateLoanEligibility,
   type UserFintechState,
 } from './fintechData.ts';
 
@@ -639,11 +646,27 @@ export const localFallback = {
     const db = await loadDb();
     const record = await requireUser(db, token);
     const offer = DEFAULT_LOAN_OFFERS.find((o) => o.id === payload.offerId) || DEFAULT_LOAN_OFFERS[0];
+    const userLedger = db.ledger.filter((l) => l.userId === record.id);
+    const eligibility = evaluateLoanEligibility({
+      user: record,
+      offer,
+      ledger: userLedger,
+    });
+    if (!eligibility.hasRequiredHistory) {
+      throw new Error(LOAN_ELIGIBILITY_ERROR);
+    }
+    if (!eligibility.kycOk) {
+      throw new Error(eligibility.reason || 'This credit facility requires KYC verification.');
+    }
+
     const principal = round2(payload.principalAmountUSD);
-    if (!principal || principal < offer.minLoanUSD || principal > offer.maxLoanUSD) {
-      throw new Error(`Loan amount must be between $${offer.minLoanUSD} and $${offer.maxLoanUSD} USD.`);
+    const minAllowed = Math.max(offer.minLoanUSD, DEFAULT_MIN_LOAN_USD);
+    const maxAllowed = Math.min(offer.maxLoanUSD, DEFAULT_MAX_LOAN_USD);
+    if (!principal || principal < minAllowed || principal > maxAllowed) {
+      throw new Error(`Loan amount must be between $${minAllowed.toLocaleString()} and $${maxAllowed.toLocaleString()} USD.`);
     }
     const quote = calculateLoanQuote(principal, offer.monthlyInterestRatePercent, payload.durationMonths, offer.repaymentFrequency);
+    const collateral = calculateRequiredCollateral(principal, offer);
     const now = new Date().toISOString();
     const loan: LoanApplication = {
       id: generateId('loan'),
@@ -662,6 +685,11 @@ export const localFallback = {
       outstandingBalanceUSD: quote.totalRepaymentUSD,
       totalPaidUSD: 0,
       purpose: payload.purpose.trim(),
+      collateralRequired: collateral.collateralRequired,
+      collateralPercent: collateral.collateralPercent,
+      collateralRequiredUSD: collateral.collateralRequiredUSD,
+      collateralStatus: collateral.collateralRequired ? 'AWAITING_PAYMENT' : 'NOT_REQUIRED',
+      collateralBalanceLocked: false,
       status: 'PENDING',
       schedule: quote.schedule,
       createdAt: now,
@@ -670,6 +698,70 @@ export const localFallback = {
     db.loans.unshift({ ...loan, userId: record.id });
     saveDb(db);
     return { loan, message: `Loan application ${loan.referenceNumber} submitted.` };
+  },
+
+  submitLoanCollateral: async (
+    token: string | null,
+    loanId: string,
+    payload: {
+      method: CollateralMethod;
+      asset?: CollateralAsset;
+      network?: string;
+      walletAddress?: string;
+      txHash?: string;
+      proofNote?: string;
+    }
+  ) => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const loan = db.loans.find((l) => l.id === loanId && l.userId === record.id);
+    if (!loan) throw new Error('Loan application not found.');
+    if (!loan.collateralRequired || !(loan.collateralRequiredUSD && loan.collateralRequiredUSD > 0)) {
+      throw new Error('This loan does not require collateral.');
+    }
+    const now = new Date().toISOString();
+    const requiredUSD = round2(loan.collateralRequiredUSD);
+
+    if (payload.method === 'BALANCE_PLEDGE') {
+      if (loan.collateralBalanceLocked) throw new Error('Collateral is already pledged.');
+      const avail = round2(record.fintechState.sampleBalanceUSDT || 0);
+      if (avail < requiredUSD) {
+        throw new Error(`Insufficient available balance ($${avail.toLocaleString()} USD) for $${requiredUSD.toLocaleString()} USD collateral.`);
+      }
+      record.fintechState.sampleBalanceUSDT = round2(avail - requiredUSD);
+      db.ledger.unshift({
+        id: generateId('led'),
+        userId: record.id,
+        customerId: record.customerId,
+        type: 'LOAN_COLLATERAL_LOCK',
+        amountUSD: -requiredUSD,
+        referenceId: loan.id,
+        description: `Refundable Collateral Custody Lock (${loan.referenceNumber}): $${requiredUSD.toLocaleString()} USD`,
+        balanceAfterUSD: record.fintechState.sampleBalanceUSDT,
+        timestamp: now,
+      });
+      loan.collateralMethod = 'BALANCE_PLEDGE';
+      loan.collateralAsset = 'USD_BALANCE';
+      loan.collateralNetwork = 'Aethelgard Custody Reserve';
+      loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
+      loan.collateralBalanceLocked = true;
+    } else {
+      const cleanTx = (payload.txHash || '').trim();
+      if (cleanTx.length < 10) throw new Error('Enter a valid blockchain transaction hash (min 10 chars).');
+      loan.collateralMethod = 'CRYPTO_ESCROW';
+      loan.collateralAsset = payload.asset || 'USDT';
+      loan.collateralNetwork = payload.network || 'Ethereum (USDT ERC-20)';
+      loan.collateralWalletAddress = payload.walletAddress || '';
+      loan.collateralTxHash = cleanTx;
+    }
+    loan.collateralProofNote = payload.proofNote?.trim();
+    loan.collateralStatus = 'PENDING_VERIFICATION';
+    loan.collateralRejectionReason = undefined;
+    loan.collateralSubmittedAt = now;
+    loan.updatedAt = now;
+    saveDb(db);
+    const { userId: _, ...cleanLoan } = loan;
+    return { loan: cleanLoan, message: 'Collateral submitted and pending verification.' };
   },
 
   respondLoanInfo: async (token: string | null, loanId: string, response: string) => {
