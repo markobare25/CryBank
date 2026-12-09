@@ -69,6 +69,9 @@ export interface DepositRequest {
   txHash?: string;
   proofFileName?: string;
   proofNote?: string;
+  purpose?: 'GENERAL' | 'LOAN_COLLATERAL';
+  loanId?: string;
+  loanReferenceNumber?: string;
   status: DepositStatus;
   confirmations: number;
   requiredConfirmations: number;
@@ -262,12 +265,21 @@ export interface LoanApplication {
   collateralReleasedAt?: string;
   assessedLimitUSD?: number;
   collateralArrangementAccepted?: boolean;
+  collateralDepositId?: string;
   status: LoanStatus;
   schedule: LoanScheduleItem[];
   createdAt: string;
   updatedAt: string;
   disbursedAt?: string;
   repaidAt?: string;
+}
+
+export interface CollateralDepositPrefill {
+  loanId: string;
+  loanReferenceNumber: string;
+  amountUSD: number;
+  currency: CryptoCurrency;
+  network?: string;
 }
 
 export interface LoanLimitAssessment {

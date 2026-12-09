@@ -21,6 +21,7 @@ import type {
   InternalTransfer,
   LedgerEntry,
   NotificationItem,
+  CollateralDepositPrefill,
 } from '../../types/index.ts';
 import {
   LayoutDashboard,
@@ -50,6 +51,7 @@ import {
   LogOut,
   Plus,
   Lock,
+  Clock,
 } from 'lucide-react';
 import { FinancialOverviewCharts } from '../banking/BankingCharts.tsx';
 import { DepositsPanel } from '../banking/DepositsPanel.tsx';
@@ -139,8 +141,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [heroSlide, setHeroSlide] = useState<number>(0);
   const [hideBalances, setHideBalances] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{
+    message: string;
+    tone: 'success' | 'info' | 'warning' | 'error';
+  } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [collateralDepositPrefill, setCollateralDepositPrefill] =
+    useState<CollateralDepositPrefill | null>(null);
 
   const [overview, setOverview] = useState<ClientFinancialOverview>(EMPTY_OVERVIEW);
   const [settings, setSettings] = useState<PlatformSettings>(DEFAULT_PLATFORM_SETTINGS);
@@ -185,10 +192,20 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     }
   }, [user]);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => setToast(null), 4500);
-  }, []);
+  const showToast = useCallback(
+    (msg: string, explicitTone?: 'success' | 'info' | 'warning' | 'error') => {
+      const inferredTone: 'success' | 'info' | 'warning' | 'error' =
+        explicitTone ||
+        (/failed|error|rejected/i.test(msg)
+          ? 'error'
+          : /awaiting|pending|recorded|queued|under review|copied/i.test(msg)
+          ? 'info'
+          : 'success');
+      setToast({ message: msg, tone: inferredTone });
+      setTimeout(() => setToast(null), 4500);
+    },
+    []
+  );
 
   const fetchAllData = useCallback(async () => {
     if (!user) return;
@@ -492,9 +509,23 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
 
           <div className="p-0 sm:p-6 lg:p-8 space-y-5">
             {toast && (
-              <div className="mx-4 sm:mx-0 mt-4 sm:mt-0 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{toast}</span>
+              <div
+                className={`mx-4 sm:mx-0 mt-4 sm:mt-0 p-3.5 rounded-2xl border text-xs font-medium flex items-center gap-2 ${
+                  toast.tone === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : toast.tone === 'error'
+                    ? 'bg-rose-50 border-rose-200 text-rose-700'
+                    : 'bg-[#FFF0E5] border-[#FADBC5] text-[#9A3412]'
+                }`}
+              >
+                {toast.tone === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : toast.tone === 'error' ? (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                ) : (
+                  <Clock className="w-4 h-4 shrink-0" />
+                )}
+                <span>{toast.message}</span>
               </div>
             )}
 
@@ -1085,6 +1116,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     onOpenVerification={() => setShowVerificationModal(true)}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
+                    collateralPrefill={collateralDepositPrefill}
+                    onClearCollateralPrefill={() => setCollateralDepositPrefill(null)}
+                    onReturnToBorrow={() => switchTab('loans')}
                   />
                 )}
 
@@ -1137,10 +1171,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     overview={overview}
                     ledger={ledger}
                     wallets={wallets}
+                    deposits={deposits}
                     settings={settings}
                     onRefresh={fetchAllData}
                     onNotify={showToast}
                     onReturnToDashboard={() => switchTab('dashboard')}
+                    onGoToCollateralDeposit={(prefill) => {
+                      setCollateralDepositPrefill(prefill);
+                      switchTab('deposit');
+                    }}
                   />
                 )}
 

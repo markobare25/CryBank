@@ -1172,6 +1172,9 @@ class StorageEngine {
     txHash?: string;
     proofFileName?: string;
     proofNote?: string;
+    purpose?: 'GENERAL' | 'LOAN_COLLATERAL';
+    loanId?: string;
+    loanReferenceNumber?: string;
   }): DepositRequest {
     const userRecord = this.findUserByCustomerId(params.customerId);
     if (!userRecord || (!userRecord.isVerified && userRecord.kycStatus !== 'VERIFIED')) {
@@ -1180,6 +1183,20 @@ class StorageEngine {
     const amount = round2(params.intendedAmountUSD);
     if (!Number.isFinite(amount) || amount < this.data.settings.minDepositUSD) {
       throw new Error(`Minimum deposit is $${this.data.settings.minDepositUSD.toLocaleString()} USD.`);
+    }
+
+    let linkedLoan: LoanApplication | undefined;
+    if (params.loanId) {
+      linkedLoan = this.data.loans.find((l) => l.id === params.loanId && l.customerId === params.customerId);
+      if (!linkedLoan) {
+        throw new Error('Linked loan application not found.');
+      }
+      if (['ACTIVE', 'DISBURSED', 'REPAID', 'REJECTED'].includes(linkedLoan.status)) {
+        throw new Error(`Cannot deposit collateral while loan is ${linkedLoan.status}.`);
+      }
+      if (linkedLoan.collateralStatus === 'VERIFIED' || linkedLoan.collateralStatus === 'RELEASED') {
+        throw new Error('Collateral has already been verified for this loan.');
+      }
     }
 
     const matchedChannel = CRYPTO_NETWORK_CHANNELS.find(
@@ -1201,6 +1218,8 @@ class StorageEngine {
 
     const initialStatus: DepositRequest['status'] = params.txHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
     const refNo = generateRef('DEP');
+    const now = new Date().toISOString();
+    const purpose: 'GENERAL' | 'LOAN_COLLATERAL' = linkedLoan || params.purpose === 'LOAN_COLLATERAL' ? 'LOAN_COLLATERAL' : 'GENERAL';
 
     const deposit: DepositRequest = {
       id: generateId('dep'),
@@ -1216,20 +1235,38 @@ class StorageEngine {
       txHash: params.txHash?.trim(),
       proofFileName: params.proofFileName,
       proofNote: params.proofNote?.trim(),
+      purpose,
+      loanId: linkedLoan?.id || params.loanId,
+      loanReferenceNumber: linkedLoan?.referenceNumber || params.loanReferenceNumber,
       status: initialStatus,
       confirmations: params.txHash ? 2 : 0,
       requiredConfirmations,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
 
     this.data.deposits.push(deposit);
 
+    if (linkedLoan) {
+      linkedLoan.collateralDepositId = deposit.id;
+      linkedLoan.collateralMethod = 'CRYPTO_ESCROW';
+      linkedLoan.collateralAsset = deposit.currency;
+      linkedLoan.collateralNetwork = deposit.network;
+      linkedLoan.collateralWalletAddress = deposit.walletAddress;
+      linkedLoan.collateralTxHash = deposit.txHash;
+      linkedLoan.collateralStatus = 'AWAITING_PAYMENT';
+      linkedLoan.collateralRejectionReason = undefined;
+      linkedLoan.collateralSubmittedAt = now;
+      linkedLoan.updatedAt = now;
+    }
+
     this.addNotification({
       customerId: params.customerId,
-      title: 'Deposit Request Recorded',
-      message: `Deposit ${refNo} for $${amount.toLocaleString()} USD (${params.currency}) submitted. Funds remain uncredited until verified.`,
-      type: 'DEPOSIT',
+      title: linkedLoan ? 'Collateral Deposit Recorded' : 'Deposit Request Recorded',
+      message: linkedLoan
+        ? `Collateral deposit ${refNo} ($${amount.toLocaleString()} USD) for loan ${linkedLoan.referenceNumber} is Awaiting Payment verification.`
+        : `Deposit ${refNo} for $${amount.toLocaleString()} USD (${params.currency}) submitted. Funds remain uncredited until verified.`,
+      type: linkedLoan ? 'LOAN' : 'DEPOSIT',
     });
 
     this.logAudit({
@@ -1239,7 +1276,7 @@ class StorageEngine {
       action: 'DEPOSIT_REQUESTED',
       targetType: 'DEPOSIT',
       targetId: deposit.id,
-      details: `Initiated ${deposit.method} deposit ${refNo} for $${amount.toLocaleString()} USD.`,
+      details: `Initiated ${deposit.method} ${purpose} deposit ${refNo} for $${amount.toLocaleString()} USD${linkedLoan ? ` (Loan ${linkedLoan.referenceNumber})` : ''}.`,
     });
 
     this.saveData();
@@ -1259,17 +1296,29 @@ class StorageEngine {
       throw new Error('Deposit is in a terminal state and cannot be modified.');
     }
 
+    const now = new Date().toISOString();
     deposit.txHash = txHash.trim();
     if (proofFileName) deposit.proofFileName = proofFileName;
     if (proofNote) deposit.proofNote = proofNote.trim();
     deposit.status = 'PENDING_CONFIRMATION';
     deposit.confirmations = Math.max(deposit.confirmations, 3);
-    deposit.updatedAt = new Date().toISOString();
+    deposit.updatedAt = now;
+
+    if (deposit.loanId) {
+      const linkedLoan = this.data.loans.find((l) => l.id === deposit.loanId && l.customerId === customerId);
+      if (linkedLoan && linkedLoan.collateralStatus !== 'VERIFIED' && linkedLoan.collateralStatus !== 'RELEASED') {
+        linkedLoan.collateralDepositId = deposit.id;
+        linkedLoan.collateralTxHash = deposit.txHash;
+        linkedLoan.collateralSubmittedAt = now;
+        linkedLoan.collateralStatus = 'AWAITING_PAYMENT';
+        linkedLoan.updatedAt = now;
+      }
+    }
 
     this.addNotification({
       customerId,
       title: 'Deposit Proof Submitted',
-      message: `Settlement proof submitted for deposit ${deposit.referenceNumber || depositId}. Review queue active.`,
+      message: `Settlement proof submitted for deposit ${deposit.referenceNumber || depositId}. Verification queue active.`,
       type: 'DEPOSIT',
     });
 
@@ -1317,6 +1366,11 @@ class StorageEngine {
     if (!deposit) throw new Error('Deposit not found');
     if (deposit.status === 'CONFIRMED') throw new Error('Deposit is already confirmed');
 
+    const isCollateralDeposit = Boolean(deposit.purpose === 'LOAN_COLLATERAL' || deposit.loanId);
+    if (isCollateralDeposit && !deposit.txHash) {
+      throw new Error('A valid blockchain transaction hash is required before verifying a collateral deposit.');
+    }
+
     if (deposit.txHash) {
       const check = this.verifyBlockchainTx(deposit.txHash, deposit.currency);
       if (!check.verified) {
@@ -1330,12 +1384,13 @@ class StorageEngine {
       };
     }
 
+    const now = new Date().toISOString();
     deposit.status = 'CONFIRMED';
     deposit.confirmations = deposit.requiredConfirmations;
-    deposit.updatedAt = new Date().toISOString();
+    deposit.updatedAt = now;
 
     const currentOverview = this.getClientFinancialOverview(deposit.customerId);
-    const newAvailable = round2(currentOverview.availableBalanceUSD + deposit.intendedAmountUSD);
+    let newAvailable = round2(currentOverview.availableBalanceUSD + deposit.intendedAmountUSD);
 
     const ledgerEntry: LedgerEntry = {
       id: generateId('led'),
@@ -1345,15 +1400,56 @@ class StorageEngine {
       referenceId: deposit.id,
       description: `${deposit.currency} (${deposit.network}) Confirmed Deposit ${deposit.referenceNumber || deposit.id}: $${deposit.intendedAmountUSD.toLocaleString()} USD`,
       balanceAfterUSD: newAvailable,
-      timestamp: new Date().toISOString(),
+      timestamp: now,
     };
 
     this.data.ledger.push(ledgerEntry);
 
+    const linkedLoan = deposit.loanId
+      ? this.data.loans.find((l) => l.id === deposit.loanId && l.customerId === deposit.customerId)
+      : this.data.loans.find((l) => l.collateralDepositId === deposit.id && l.customerId === deposit.customerId);
+
+    if (linkedLoan && linkedLoan.collateralRequired && linkedLoan.collateralStatus !== 'RELEASED') {
+      const requiredUSD = round2(linkedLoan.collateralRequiredUSD || 0);
+      if (deposit.intendedAmountUSD >= requiredUSD && requiredUSD > 0) {
+        if (!linkedLoan.collateralBalanceLocked) {
+          newAvailable = round2(Math.max(0, newAvailable - requiredUSD));
+          this.data.ledger.push({
+            id: generateId('led'),
+            customerId: deposit.customerId,
+            type: 'LOAN_COLLATERAL_LOCK',
+            amountUSD: -requiredUSD,
+            referenceId: linkedLoan.id,
+            description: `Collateral Custody Lock (${linkedLoan.referenceNumber} via ${deposit.referenceNumber || deposit.id}): $${requiredUSD.toLocaleString()} USD`,
+            balanceAfterUSD: newAvailable,
+            timestamp: now,
+          });
+          linkedLoan.collateralBalanceLocked = true;
+        }
+        linkedLoan.collateralDepositId = deposit.id;
+        linkedLoan.collateralMethod = 'CRYPTO_ESCROW';
+        linkedLoan.collateralAsset = deposit.currency;
+        linkedLoan.collateralNetwork = deposit.network;
+        linkedLoan.collateralWalletAddress = deposit.walletAddress;
+        linkedLoan.collateralTxHash = deposit.txHash;
+        linkedLoan.collateralStatus = 'VERIFIED';
+        linkedLoan.collateralVerifiedAt = now;
+        linkedLoan.collateralRejectionReason = undefined;
+        linkedLoan.updatedAt = now;
+
+        this.addNotification({
+          customerId: deposit.customerId,
+          title: 'Collateral Received',
+          message: `Verified collateral deposit ${deposit.referenceNumber || deposit.id} ($${requiredUSD.toLocaleString()} USD) received in custody for loan ${linkedLoan.referenceNumber}.`,
+          type: 'LOAN',
+        });
+      }
+    }
+
     this.addNotification({
       customerId: deposit.customerId,
       title: 'Deposit Confirmed & Credited',
-      message: `Your deposit ${deposit.referenceNumber || deposit.id} of $${deposit.intendedAmountUSD.toLocaleString()} USD has been verified and credited to your available balance.`,
+      message: `Your deposit ${deposit.referenceNumber || deposit.id} of $${deposit.intendedAmountUSD.toLocaleString()} USD has been verified on-chain.`,
       type: 'DEPOSIT',
     });
 
@@ -1376,9 +1472,28 @@ class StorageEngine {
     if (!deposit) throw new Error('Deposit not found');
     if (deposit.status === 'CONFIRMED') throw new Error('Cannot reject an already confirmed deposit.');
 
+    const now = new Date().toISOString();
     deposit.status = 'REJECTED';
     deposit.rejectionReason = reason;
-    deposit.updatedAt = new Date().toISOString();
+    deposit.updatedAt = now;
+
+    const linkedLoan = deposit.loanId
+      ? this.data.loans.find((l) => l.id === deposit.loanId && l.customerId === deposit.customerId)
+      : this.data.loans.find((l) => l.collateralDepositId === deposit.id && l.customerId === deposit.customerId);
+
+    if (linkedLoan && linkedLoan.collateralRequired && linkedLoan.collateralStatus !== 'VERIFIED' && linkedLoan.collateralStatus !== 'RELEASED') {
+      linkedLoan.collateralDepositId = deposit.id;
+      linkedLoan.collateralStatus = 'REJECTED';
+      linkedLoan.collateralRejectionReason = reason;
+      linkedLoan.updatedAt = now;
+
+      this.addNotification({
+        customerId: deposit.customerId,
+        title: 'Collateral Payment Failed',
+        message: `Collateral payment for loan ${linkedLoan.referenceNumber} failed verification: ${reason}`,
+        type: 'LOAN',
+      });
+    }
 
     this.addNotification({
       customerId: deposit.customerId,

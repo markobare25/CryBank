@@ -616,6 +616,9 @@ function mapDeposit(id: string, d: Record<string, any>): DepositRequest {
     txHash: d.txHash,
     proofFileName: d.proofFileName,
     proofNote: d.proofNote,
+    purpose: d.purpose,
+    loanId: d.loanId,
+    loanReferenceNumber: d.loanReferenceNumber,
     status: d.status,
     confirmations: d.confirmations ?? 0,
     requiredConfirmations: d.requiredConfirmations ?? 12,
@@ -710,6 +713,7 @@ function mapLoan(id: string, d: Record<string, any>): LoanApplication {
     collateralReleasedAt: d.collateralReleasedAt,
     assessedLimitUSD: typeof d.assessedLimitUSD === 'number' ? d.assessedLimitUSD : undefined,
     collateralArrangementAccepted: Boolean(d.collateralArrangementAccepted),
+    collateralDepositId: d.collateralDepositId,
     status: d.status,
     schedule: Array.isArray(d.schedule) ? d.schedule : [],
     createdAt: toIso(d.createdAt),
@@ -1331,6 +1335,9 @@ export const api = {
     txHash?: string;
     proofFileName?: string;
     proofNote?: string;
+    purpose?: 'GENERAL' | 'LOAN_COLLATERAL';
+    loanId?: string;
+    loanReferenceNumber?: string;
   }) => {
     if (isServerSession()) {
       return await serverFetch<{ deposit: DepositRequest; message: string }>('/api/client/deposits', {
@@ -1356,8 +1363,12 @@ export const api = {
     const cleanTxHash = payload.txHash?.trim() || undefined;
     const status: DepositRequest['status'] = cleanTxHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT';
     const requiredConfirmations = getDefaultConfirmationsForChannel(payload.currency, payload.network);
+    const isCollateralDeposit = Boolean(payload.loanId || payload.purpose === 'LOAN_COLLATERAL');
+    const encodedProofNote = isCollateralDeposit && payload.loanId
+      ? `${payload.proofNote?.trim() ? `${payload.proofNote.trim()} · ` : ''}[LOAN_COLLATERAL:${payload.loanId}:${payload.loanReferenceNumber || ''}]`.slice(0, 300)
+      : payload.proofNote?.slice(0, 300);
 
-    const record = stripUndefined({
+    const baseRecord = stripUndefined({
       userId: fbUser.uid,
       customerId: user.customerId,
       referenceNumber: refNo,
@@ -1370,7 +1381,7 @@ export const api = {
       cryptoAmount: payload.cryptoAmount?.slice(0, 64),
       txHash: cleanTxHash?.slice(0, 160),
       proofFileName: payload.proofFileName?.slice(0, 255),
-      proofNote: payload.proofNote?.slice(0, 300),
+      proofNote: encodedProofNote,
       status,
       confirmations: cleanTxHash ? 2 : 0,
       requiredConfirmations,
@@ -1378,13 +1389,55 @@ export const api = {
       updatedAt: serverTimestamp(),
     });
 
-    await setDoc(doc(db, 'deposits', depositId), record);
+    try {
+      await setDoc(
+        doc(db, 'deposits', depositId),
+        stripUndefined({
+          ...baseRecord,
+          purpose: isCollateralDeposit ? ('LOAN_COLLATERAL' as const) : ('GENERAL' as const),
+          loanId: payload.loanId,
+          loanReferenceNumber: payload.loanReferenceNumber?.slice(0, 64),
+        })
+      );
+    } catch (err: any) {
+      if (err?.code === 'permission-denied') {
+        await setDoc(doc(db, 'deposits', depositId), baseRecord);
+      } else {
+        throw err;
+      }
+    }
+
+    if (payload.loanId) {
+      const nowIso = new Date().toISOString();
+      const loanRef = doc(db, 'loans', payload.loanId);
+      try {
+        await updateDoc(
+          loanRef,
+          stripUndefined({
+            collateralDepositId: depositId,
+            collateralMethod: 'CRYPTO_ESCROW',
+            collateralAsset: payload.currency,
+            collateralNetwork: payload.network.slice(0, 100),
+            collateralWalletAddress: payload.walletAddress.slice(0, 200),
+            collateralTxHash: cleanTxHash?.slice(0, 160),
+            collateralStatus: 'AWAITING_PAYMENT',
+            collateralSubmittedAt: nowIso,
+            updatedAt: serverTimestamp(),
+          })
+        );
+      } catch {
+        // Fallback matching uses encoded proofNote if deployed rules restrict loan update fields
+      }
+    }
+
     await setDoc(doc(db, 'notifications', generateId('notif')), {
       userId: fbUser.uid,
       customerId: user.customerId,
-      title: 'Deposit Request Recorded',
-      message: `Deposit ${refNo} of $${amount.toLocaleString()} USD submitted.`,
-      type: 'DEPOSIT',
+      title: isCollateralDeposit ? 'Collateral Deposit Recorded' : 'Deposit Request Recorded',
+      message: isCollateralDeposit
+        ? `Collateral deposit ${refNo} ($${amount.toLocaleString()} USD) submitted — Awaiting Payment verification.`
+        : `Deposit ${refNo} of $${amount.toLocaleString()} USD submitted.`,
+      type: isCollateralDeposit ? 'LOAN' : 'DEPOSIT',
       read: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -1404,14 +1457,19 @@ export const api = {
         cryptoAmount: payload.cryptoAmount,
         txHash: cleanTxHash,
         proofFileName: payload.proofFileName,
-        proofNote: payload.proofNote,
+        proofNote: encodedProofNote,
+        purpose: isCollateralDeposit ? 'LOAN_COLLATERAL' : 'GENERAL',
+        loanId: payload.loanId,
+        loanReferenceNumber: payload.loanReferenceNumber,
         status,
         confirmations: cleanTxHash ? 2 : 0,
         requiredConfirmations,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       } as DepositRequest,
-      message: 'Deposit recorded. Awaiting verification.',
+      message: isCollateralDeposit
+        ? 'Collateral deposit recorded — Awaiting Payment verification.'
+        : 'Deposit recorded. Awaiting verification.',
     };
   },
 
@@ -1429,8 +1487,9 @@ export const api = {
       return await localFallback.updateDepositTxHash(authStorage.getToken(), id, payload);
     }
     requireCurrentUser();
+    const cleanTx = payload.txHash.trim().slice(0, 160);
     const updates = stripUndefined({
-      txHash: payload.txHash.trim().slice(0, 160),
+      txHash: cleanTx,
       proofFileName: payload.proofFileName?.slice(0, 255),
       proofNote: payload.proofNote?.slice(0, 300),
       status: 'PENDING_CONFIRMATION' as const,
@@ -1439,8 +1498,21 @@ export const api = {
     });
     await updateDoc(doc(db, 'deposits', id), updates);
     const snap = await getDoc(doc(db, 'deposits', id));
+    const depData = snap.data() || {};
+    const loanId = depData.loanId || (typeof depData.proofNote === 'string' && depData.proofNote.match(/\[LOAN_COLLATERAL:([^:\]]+)/)?.[1]);
+    if (loanId) {
+      try {
+        await updateDoc(doc(db, 'loans', loanId), {
+          collateralTxHash: cleanTx,
+          collateralSubmittedAt: new Date().toISOString(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // non-blocking
+      }
+    }
     return {
-      deposit: mapDeposit(id, snap.data() || {}),
+      deposit: mapDeposit(id, depData),
       message: 'Settlement proof submitted. Verification queue active.',
     };
   },
@@ -2809,6 +2881,20 @@ export const api = {
     const depSnap = await getDoc(depRef);
     if (!depSnap.exists()) throw new Error('Deposit not found');
     const depData = depSnap.data();
+    const linkedLoanId =
+      depData.loanId ||
+      (typeof depData.proofNote === 'string' && depData.proofNote.match(/\[LOAN_COLLATERAL:([^:\]]+)/)?.[1]);
+    const isCollateralDeposit = Boolean(depData.purpose === 'LOAN_COLLATERAL' || linkedLoanId);
+
+    if (isCollateralDeposit && !depData.txHash) {
+      throw new Error('A valid blockchain transaction hash is required before verifying a collateral deposit.');
+    }
+    if (depData.txHash) {
+      const check = await api.verifyBlockchainTx(depData.txHash, depData.currency);
+      if (!check.verified) {
+        throw new Error(check.reason || 'Blockchain transaction verification failed.');
+      }
+    }
 
     await updateDoc(depRef, {
       status: 'CONFIRMED',
@@ -2819,10 +2905,7 @@ export const api = {
     const userRef = doc(db, 'users', depData.userId);
     const userSnap = await getDoc(userRef);
     const currentBal = userSnap.exists() ? Number(userSnap.data().sampleBalanceUSDT || 0) : 0;
-    const newBal = round2(currentBal + Number(depData.intendedAmountUSD || 0));
-    if (userSnap.exists()) {
-      await updateDoc(userRef, { sampleBalanceUSDT: newBal, updatedAt: serverTimestamp() });
-    }
+    let newBal = round2(currentBal + Number(depData.intendedAmountUSD || 0));
     await setDoc(doc(db, 'ledger', generateId('led')), {
       userId: depData.userId,
       customerId: depData.customerId,
@@ -2833,6 +2916,49 @@ export const api = {
       balanceAfterUSD: newBal,
       createdAt: serverTimestamp(),
     });
+
+    if (linkedLoanId) {
+      const loanRef = doc(db, 'loans', linkedLoanId);
+      const loanSnap = await getDoc(loanRef);
+      if (loanSnap.exists()) {
+        const l = loanSnap.data();
+        const reqUSD = round2(Number(l.collateralRequiredUSD || 0));
+        if (l.collateralRequired && Number(depData.intendedAmountUSD || 0) >= reqUSD && reqUSD > 0) {
+          const nowIso = new Date().toISOString();
+          if (!l.collateralBalanceLocked) {
+            newBal = round2(Math.max(0, newBal - reqUSD));
+            await setDoc(doc(db, 'ledger', generateId('led')), {
+              userId: depData.userId,
+              customerId: depData.customerId,
+              type: 'LOAN_COLLATERAL_LOCK',
+              amountUSD: -reqUSD,
+              referenceId: linkedLoanId,
+              description: `Collateral Custody Lock (${l.referenceNumber}): $${reqUSD.toLocaleString()} USD`,
+              balanceAfterUSD: newBal,
+              createdAt: serverTimestamp(),
+            });
+          }
+          await updateDoc(
+            loanRef,
+            stripUndefined({
+              collateralStatus: 'VERIFIED',
+              collateralVerifiedAt: nowIso,
+              collateralBalanceLocked: true,
+              collateralTxHash: depData.txHash,
+              collateralMethod: 'CRYPTO_ESCROW',
+              collateralAsset: depData.currency,
+              collateralNetwork: depData.network,
+              updatedAt: serverTimestamp(),
+            })
+          );
+        }
+      }
+    }
+
+    if (userSnap.exists()) {
+      await updateDoc(userRef, { sampleBalanceUSDT: newBal, updatedAt: serverTimestamp() });
+    }
+
     await setDoc(doc(db, 'auditLogs', generateId('aud')), {
       actorId: fbUser.uid,
       actorEmail: adminUser.email,
@@ -2857,13 +2983,32 @@ export const api = {
     const depRef = doc(db, 'deposits', id);
     const depSnap = await getDoc(depRef);
     if (!depSnap.exists()) throw new Error('Deposit not found');
+    const depData = depSnap.data();
+    const cleanReason = (reason || 'Failed verification').slice(0, 300);
     await updateDoc(depRef, {
       status: 'REJECTED',
-      rejectionReason: (reason || 'Failed verification').slice(0, 300),
+      rejectionReason: cleanReason,
       updatedAt: serverTimestamp(),
     });
+    const linkedLoanId =
+      depData.loanId ||
+      (typeof depData.proofNote === 'string' && depData.proofNote.match(/\[LOAN_COLLATERAL:([^:\]]+)/)?.[1]);
+    if (linkedLoanId) {
+      const loanRef = doc(db, 'loans', linkedLoanId);
+      const loanSnap = await getDoc(loanRef);
+      if (loanSnap.exists()) {
+        const l = loanSnap.data();
+        if (l.collateralRequired && l.collateralStatus !== 'VERIFIED' && l.collateralStatus !== 'RELEASED') {
+          await updateDoc(loanRef, {
+            collateralStatus: 'REJECTED',
+            collateralRejectionReason: cleanReason,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    }
     return {
-      deposit: mapDeposit(id, { ...depSnap.data(), status: 'REJECTED', rejectionReason: reason }),
+      deposit: mapDeposit(id, { ...depData, status: 'REJECTED', rejectionReason: cleanReason }),
       message: 'Deposit rejected.',
     };
   },

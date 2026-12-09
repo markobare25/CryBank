@@ -1171,7 +1171,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       })
                       .map((d) => (
                         <tr key={d.id} className="hover:bg-slate-50">
-                          <td className="p-3 text-[#1A1D26] font-bold">{d.referenceNumber || d.id}</td>
+                          <td className="p-3 text-[#1A1D26] font-bold">
+                            <div>{d.referenceNumber || d.id}</div>
+                            {(d.purpose === 'LOAN_COLLATERAL' || d.loanReferenceNumber) && (
+                              <span className="inline-block mt-1 px-2 py-0.5 rounded bg-[#FFF0E5] border border-[#FADBC5] text-[#D95800] text-[10px] font-bold">
+                                Collateral · {d.loanReferenceNumber || d.loanId}
+                              </span>
+                            )}
+                          </td>
                           <td className="p-3 text-slate-700">
                             <div>{d.customerId}</div>
                             <div className="text-[10px] text-slate-500">{d.userEmail}</div>
@@ -2025,8 +2032,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                                 <div className="font-bold">
                                   {fmtUSD(l.collateralRequiredUSD || 0)} ({l.collateralPercent || 0}%)
                                 </div>
-                                <div className="text-[10px] text-[#FA6800] font-bold">
-                                  {l.collateralStatus || 'AWAITING_PAYMENT'}
+                                <div
+                                  className={`text-[10px] font-bold ${
+                                    l.collateralStatus === 'VERIFIED'
+                                      ? 'text-emerald-700'
+                                      : l.collateralStatus === 'REJECTED'
+                                      ? 'text-rose-700'
+                                      : 'text-[#FA6800]'
+                                  }`}
+                                >
+                                  {l.collateralStatus === 'VERIFIED'
+                                    ? 'Collateral Received'
+                                    : l.collateralStatus === 'REJECTED'
+                                    ? 'Payment Failed'
+                                    : l.collateralStatus === 'RELEASED'
+                                    ? 'Collateral Released'
+                                    : 'Awaiting Payment'}
                                 </div>
                                 {l.collateralMethod && (
                                   <div className="text-[10px] text-slate-500">

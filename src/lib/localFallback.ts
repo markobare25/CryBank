@@ -437,6 +437,9 @@ export const localFallback = {
       txHash?: string;
       proofFileName?: string;
       proofNote?: string;
+      purpose?: 'GENERAL' | 'LOAN_COLLATERAL';
+      loanId?: string;
+      loanReferenceNumber?: string;
     },
     settings: PlatformSettings
   ) => {
@@ -450,6 +453,10 @@ export const localFallback = {
       throw new Error(`Minimum deposit is $${settings.minDepositUSD.toLocaleString()} USD.`);
     }
     const cleanTxHash = payload.txHash?.trim() || undefined;
+    const now = new Date().toISOString();
+    const linkedLoan = payload.loanId
+      ? db.loans.find((l) => l.id === payload.loanId && l.userId === record.id)
+      : undefined;
     const deposit: DepositRequest = {
       id: generateId('dep'),
       referenceNumber: generateRef('DEP'),
@@ -464,15 +471,35 @@ export const localFallback = {
       txHash: cleanTxHash,
       proofFileName: payload.proofFileName,
       proofNote: payload.proofNote,
+      purpose: linkedLoan || payload.purpose === 'LOAN_COLLATERAL' ? 'LOAN_COLLATERAL' : 'GENERAL',
+      loanId: linkedLoan?.id || payload.loanId,
+      loanReferenceNumber: linkedLoan?.referenceNumber || payload.loanReferenceNumber,
       status: cleanTxHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT',
       confirmations: cleanTxHash ? 2 : 0,
       requiredConfirmations: getDefaultConfirmationsForChannel(payload.currency, payload.network),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
+      createdAt: now,
+      updatedAt: now,
     };
     db.deposits.unshift({ ...deposit, userId: record.id });
+    if (linkedLoan) {
+      linkedLoan.collateralDepositId = deposit.id;
+      linkedLoan.collateralMethod = 'CRYPTO_ESCROW';
+      linkedLoan.collateralAsset = deposit.currency;
+      linkedLoan.collateralNetwork = deposit.network;
+      linkedLoan.collateralWalletAddress = deposit.walletAddress;
+      linkedLoan.collateralTxHash = cleanTxHash;
+      linkedLoan.collateralStatus = 'AWAITING_PAYMENT';
+      linkedLoan.collateralRejectionReason = undefined;
+      linkedLoan.collateralSubmittedAt = now;
+      linkedLoan.updatedAt = now;
+    }
     saveDb(db);
-    return { deposit, message: 'Deposit recorded. Awaiting verification.' };
+    return {
+      deposit,
+      message: linkedLoan
+        ? 'Collateral deposit recorded — Awaiting Payment verification.'
+        : 'Deposit recorded. Awaiting verification.',
+    };
   },
 
   updateDepositTxHash: async (
@@ -484,15 +511,25 @@ export const localFallback = {
     const record = await requireUser(db, token);
     const dep = db.deposits.find((d) => d.id === id && d.userId === record.id);
     if (!dep) throw new Error('Deposit not found');
+    const now = new Date().toISOString();
     dep.txHash = payload.txHash.trim();
     if (payload.proofFileName) dep.proofFileName = payload.proofFileName;
     if (payload.proofNote) dep.proofNote = payload.proofNote;
     dep.status = 'PENDING_CONFIRMATION';
     dep.confirmations = 3;
-    dep.updatedAt = new Date().toISOString();
+    dep.updatedAt = now;
+    if (dep.loanId) {
+      const linkedLoan = db.loans.find((l) => l.id === dep.loanId && l.userId === record.id);
+      if (linkedLoan && linkedLoan.collateralStatus !== 'VERIFIED' && linkedLoan.collateralStatus !== 'RELEASED') {
+        linkedLoan.collateralTxHash = dep.txHash;
+        linkedLoan.collateralSubmittedAt = now;
+        linkedLoan.collateralStatus = 'AWAITING_PAYMENT';
+        linkedLoan.updatedAt = now;
+      }
+    }
     saveDb(db);
     const { userId: _, ...clean } = dep;
-    return { deposit: clean, message: 'Settlement proof submitted.' };
+    return { deposit: clean, message: 'Settlement proof submitted. Awaiting verification.' };
   },
 
   getInvestmentPlans: async (): Promise<{ plans: InvestmentPlan[] }> => ({

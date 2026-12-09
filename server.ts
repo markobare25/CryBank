@@ -198,7 +198,20 @@ app.get('/api/client/wallets', requireAuth, (_req: AuthenticatedRequest, res: Re
 
 app.post('/api/client/deposits', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
-    const { method, currency, network, walletAddress, intendedAmountUSD, cryptoAmount, txHash, proofFileName, proofNote } = req.body;
+    const {
+      method,
+      currency,
+      network,
+      walletAddress,
+      intendedAmountUSD,
+      cryptoAmount,
+      txHash,
+      proofFileName,
+      proofNote,
+      purpose,
+      loanId,
+      loanReferenceNumber,
+    } = req.body;
     const deposit = storage.submitDepositRequest({
       customerId: req.user!.customerId,
       userEmail: req.user!.email,
@@ -211,8 +224,17 @@ app.post('/api/client/deposits', requireAuth, (req: AuthenticatedRequest, res: R
       txHash,
       proofFileName,
       proofNote,
+      purpose,
+      loanId,
+      loanReferenceNumber,
     });
-    res.status(201).json({ deposit, message: 'Deposit recorded. Awaiting verification.' });
+    res.status(201).json({
+      deposit,
+      message:
+        deposit.purpose === 'LOAN_COLLATERAL'
+          ? 'Collateral deposit recorded — Awaiting Payment verification.'
+          : 'Deposit recorded. Awaiting verification.',
+    });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }

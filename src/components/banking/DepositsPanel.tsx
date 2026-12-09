@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api } from '../../lib/api.ts';
 import {
@@ -10,6 +10,7 @@ import type {
   CryptoWallet,
   DepositRequest,
   PlatformSettings,
+  CollateralDepositPrefill,
 } from '../../types/index.ts';
 import {
   ChevronLeft,
@@ -31,7 +32,10 @@ interface DepositsPanelProps {
   isVerified?: boolean;
   onOpenVerification?: () => void;
   onRefresh: () => Promise<void>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: 'success' | 'info' | 'warning' | 'error') => void;
+  collateralPrefill?: CollateralDepositPrefill | null;
+  onClearCollateralPrefill?: () => void;
+  onReturnToBorrow?: () => void;
 }
 
 const fmtUSD = (v: number) =>
@@ -45,6 +49,9 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
   onOpenVerification,
   onRefresh,
   onNotify,
+  collateralPrefill,
+  onClearCollateralPrefill,
+  onReturnToBorrow,
 }) => {
   const [selectedChannel, setSelectedChannel] = useState<CryptoChannelConfig | null>(null);
   const [amountStr, setAmountStr] = useState<string>('1000');
@@ -57,6 +64,28 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
 
   const [pendingTxById, setPendingTxById] = useState<Record<string, string>>({});
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!collateralPrefill) return;
+    const netLower = (collateralPrefill.network || '').toLowerCase();
+    const matchedChannel =
+      CRYPTO_NETWORK_CHANNELS.find(
+        (ch) =>
+          ch.currency === collateralPrefill.currency &&
+          (ch.canonicalNetwork.toLowerCase() === netLower ||
+            ch.networkAliases.some((a) => a.toLowerCase() === netLower || netLower.includes(a.toLowerCase())))
+      ) ||
+      CRYPTO_NETWORK_CHANNELS.find((ch) => ch.currency === collateralPrefill.currency) ||
+      CRYPTO_NETWORK_CHANNELS[0];
+
+    if (matchedChannel) {
+      setSelectedChannel(matchedChannel);
+    }
+    if (collateralPrefill.amountUSD > 0) {
+      setAmountStr(String(Math.round(collateralPrefill.amountUSD * 100) / 100));
+    }
+    setError(null);
+  }, [collateralPrefill]);
 
   const verifiedWallet = selectedChannel
     ? resolveWalletForChannel(selectedChannel, wallets)
@@ -114,6 +143,12 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       setError(`Minimum deposit is ${fmtUSD(minDeposit)}.`);
       return;
     }
+    if (collateralPrefill && amount < collateralPrefill.amountUSD) {
+      setError(
+        `Collateral deposit must be at least ${fmtUSD(collateralPrefill.amountUSD)} for ${collateralPrefill.loanReferenceNumber}.`
+      );
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -127,12 +162,18 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
         txHash: txHash.trim() || undefined,
         proofFileName: proofRef.trim() || undefined,
         proofNote: proofNote.trim() || undefined,
+        purpose: collateralPrefill ? 'LOAN_COLLATERAL' : 'GENERAL',
+        loanId: collateralPrefill?.loanId,
+        loanReferenceNumber: collateralPrefill?.loanReferenceNumber,
       });
       setTxHash('');
       setProofRef('');
       setProofNote('');
+      if (collateralPrefill) {
+        onClearCollateralPrefill?.();
+      }
       await onRefresh();
-      onNotify(res.message);
+      onNotify(res.message, 'info');
     } catch (err: any) {
       setError(err.message || 'Unable to log deposit request.');
     } finally {
@@ -149,7 +190,7 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
       const res = await api.updateDepositTxHash(depositId, { txHash: hash });
       setPendingTxById((prev) => ({ ...prev, [depositId]: '' }));
       await onRefresh();
-      onNotify(res.message);
+      onNotify(res.message, 'info');
     } catch (err: any) {
       setError(err.message || 'Failed to attach TX hash.');
     } finally {
@@ -183,6 +224,46 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
               Verify Identity →
             </button>
           )}
+        </div>
+      )}
+
+      {collateralPrefill && (
+        <div className="rounded-2xl bg-[#FFF0E5] border border-[#FADBC5] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs">
+            <Lock className="w-4 h-4 text-[#D95800] shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-[#1A1D26]">
+                Loan Collateral Deposit · {collateralPrefill.loanReferenceNumber}
+              </div>
+              <div className="text-[#6B7280] mt-0.5">
+                Required amount:{' '}
+                <strong className="font-mono text-[#D95800]">
+                  {fmtUSD(collateralPrefill.amountUSD)}
+                </strong>{' '}
+                · Status: <strong className="text-[#D95800]">Awaiting Payment</strong>
+              </div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {onReturnToBorrow && (
+              <button
+                type="button"
+                onClick={onReturnToBorrow}
+                className="px-3 py-1.5 rounded-xl bg-white border border-[#FADBC5] text-[#1A1D26] text-xs font-bold cursor-pointer"
+              >
+                Back to Borrow
+              </button>
+            )}
+            {onClearCollateralPrefill && (
+              <button
+                type="button"
+                onClick={onClearCollateralPrefill}
+                className="px-3 py-1.5 rounded-xl text-[#D95800] text-xs font-semibold hover:bg-white/60 cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -470,6 +551,11 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                     <span className="font-mono text-[11px] px-2 py-0.5 rounded-full bg-white text-[#1A1D26] font-semibold">
                       {dep.currency} · {dep.network}
                     </span>
+                    {(dep.purpose === 'LOAN_COLLATERAL' || dep.loanReferenceNumber) && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FFF0E5] text-[#D95800] border border-[#FADBC5]">
+                        Collateral · {dep.loanReferenceNumber || 'Loan'}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="font-mono font-extrabold text-sm text-[#1A1D26] tabular-nums">
@@ -481,10 +567,16 @@ export const DepositsPanel: React.FC<DepositsPanelProps> = ({
                           ? 'bg-emerald-100 text-emerald-700'
                           : dep.status === 'REJECTED'
                           ? 'bg-rose-100 text-rose-700'
-                          : 'bg-[#FFF0E5] text-[#FA6800]'
+                          : 'bg-[#FFF0E5] text-[#D95800]'
                       }`}
                     >
-                      {dep.status}
+                      {dep.status === 'CONFIRMED'
+                        ? dep.purpose === 'LOAN_COLLATERAL'
+                          ? 'Collateral Received'
+                          : 'CONFIRMED'
+                        : dep.status === 'REJECTED'
+                        ? 'Payment Failed'
+                        : 'Awaiting Payment'}
                     </span>
                   </div>
                 </div>

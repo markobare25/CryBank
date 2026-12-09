@@ -138,6 +138,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'userId', 'customerId', 'referenceNumber', 'userEmail', 'method', 'currency', 'network',
         'walletAddress', 'intendedAmountUSD', 'cryptoAmount', 'txHash', 'proofFileName', 'proofNote',
+        'purpose', 'loanId', 'loanReferenceNumber',
         'status', 'confirmations', 'requiredConfirmations', 'rejectionReason',
         'createdAt', 'updatedAt'
       ])
@@ -154,6 +155,9 @@ service cloud.firestore {
       && (!('txHash' in data) || (data.txHash is string && data.txHash.size() <= 160))
       && (!('proofFileName' in data) || (data.proofFileName is string && data.proofFileName.size() <= 255))
       && (!('proofNote' in data) || (data.proofNote is string && data.proofNote.size() <= 300))
+      && (!('purpose' in data) || data.purpose in ['GENERAL', 'LOAN_COLLATERAL'])
+      && (!('loanId' in data) || isValidId(data.loanId))
+      && (!('loanReferenceNumber' in data) || (data.loanReferenceNumber is string && data.loanReferenceNumber.size() <= 64))
       && data.status in ['AWAITING_PAYMENT', 'PENDING_CONFIRMATION', 'UNDER_REVIEW', 'CONFIRMED', 'REJECTED']
       && data.confirmations is number && data.confirmations >= 0
       && data.requiredConfirmations is number && data.requiredConfirmations >= 0
@@ -326,7 +330,7 @@ service cloud.firestore {
         'collateralAsset', 'collateralNetwork', 'collateralWalletAddress', 'collateralTxHash',
         'collateralProofNote', 'collateralStatus', 'collateralBalanceLocked',
         'collateralRejectionReason', 'collateralSubmittedAt', 'collateralVerifiedAt', 'collateralReleasedAt',
-        'assessedLimitUSD', 'collateralArrangementAccepted',
+        'assessedLimitUSD', 'collateralArrangementAccepted', 'collateralDepositId',
         'status', 'schedule', 'createdAt', 'updatedAt',
         'disbursedAt', 'repaidAt'
       ])
@@ -366,6 +370,7 @@ service cloud.firestore {
       && (!('collateralReleasedAt' in data) || (data.collateralReleasedAt is string && data.collateralReleasedAt.size() <= 64))
       && (!('assessedLimitUSD' in data) || (data.assessedLimitUSD is number && data.assessedLimitUSD >= 0 && data.assessedLimitUSD <= 10000000))
       && (!('collateralArrangementAccepted' in data) || data.collateralArrangementAccepted is bool)
+      && (!('collateralDepositId' in data) || isValidId(data.collateralDepositId))
       && data.status in ['PENDING', 'INFO_REQUESTED', 'APPROVED', 'DISBURSED', 'ACTIVE', 'REJECTED', 'REPAID']
       && data.schedule is list && data.schedule.size() <= 60
       && data.createdAt is timestamp
@@ -792,13 +797,13 @@ service cloud.firestore {
             && existing().collateralStatus in ['AWAITING_PAYMENT', 'PENDING_VERIFICATION', 'REJECTED']
             && !(existing().status in ['REJECTED', 'REPAID'])
             && incoming().status == existing().status
-            && incoming().collateralStatus == 'PENDING_VERIFICATION'
+            && incoming().collateralStatus in ['AWAITING_PAYMENT', 'PENDING_VERIFICATION']
             && incoming().collateralRequiredUSD == existing().collateralRequiredUSD
             && incoming().collateralPercent == existing().collateralPercent
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'collateralMethod', 'collateralAsset', 'collateralNetwork', 'collateralWalletAddress',
               'collateralTxHash', 'collateralProofNote', 'collateralStatus',
-              'collateralBalanceLocked', 'collateralSubmittedAt', 'updatedAt'
+              'collateralBalanceLocked', 'collateralSubmittedAt', 'collateralDepositId', 'updatedAt'
             ])
           )
           || (
