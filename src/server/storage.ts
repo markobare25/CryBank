@@ -158,12 +158,19 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 
+const LEGACY_SEED_WALLET_ADDRESSES = new Set([
+  'bc1q9x3d8h6zkm0f92nv7a5xypk4el8rq2s4u5c3wq',
+  '0x71C8A60e42562476bDa912079f53e346513A1f34',
+  'TYDZSxdvvdE45g8n7m9wM2yYpPq2wZz1K',
+  '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+]);
+
 const INITIAL_WALLETS: CryptoWallet[] = [
   {
     id: 'w-btc-1',
     currency: 'BTC',
     network: 'Bitcoin Mainnet (SegWit)',
-    address: 'bc1q9x3d8h6zkm0f92nv7a5xypk4el8rq2s4u5c3wq',
+    address: 'bc1qucnw8wt7fmd8xqsjmlvzcjdh9lep0h0nh7qwkl',
     qrCodeNote: 'Only send native Bitcoin (BTC) to this address. Minimum 3 confirmations required.',
     isActive: true,
     minDepositUSD: 100,
@@ -174,7 +181,7 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     id: 'w-eth-1',
     currency: 'ETH',
     network: 'Ethereum (ERC-20)',
-    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    address: '0x56046EAd678F7f400BF8Cf9535E5C06Ba617561d',
     qrCodeNote: 'Only send Ether (ETH) via Ethereum Mainnet. Smart contract internal deposits supported.',
     isActive: true,
     minDepositUSD: 100,
@@ -185,7 +192,7 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     id: 'w-usdt-erc20',
     currency: 'USDT',
     network: 'Ethereum (USDT ERC-20)',
-    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    address: '0x56046EAd678F7f400BF8Cf9535E5C06Ba617561d',
     qrCodeNote: 'Tether USD on Ethereum ERC-20. Do not send non-ERC20 tokens.',
     isActive: true,
     minDepositUSD: 100,
@@ -196,7 +203,7 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     id: 'w-usdt-trc20',
     currency: 'USDT',
     network: 'Tron (USDT TRC-20)',
-    address: 'TYDZSxdvvdE45g8n7m9wM2yYpPq2wZz1K',
+    address: 'TRcAScpqDC3t4ZnCo5NTgLv7DstYrrVkwG',
     qrCodeNote: 'Fast low-fee Tether TRC-20 deposit channel. 19 confirmations required.',
     isActive: true,
     minDepositUSD: 100,
@@ -207,7 +214,7 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     id: 'w-sol-1',
     currency: 'SOL',
     network: 'Solana Network',
-    address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+    address: 'A6dyHgvSZBywiWnZNiokAAeSXE6jRMFjP3aaFPxGidEj',
     qrCodeNote: 'Only send native Solana (SOL) to this address.',
     isActive: true,
     minDepositUSD: 100,
@@ -218,7 +225,7 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     id: 'w-bnb-1',
     currency: 'BNB',
     network: 'BNB Smart Chain (BEP-20)',
-    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    address: '0x56046EAd678F7f400BF8Cf9535E5C06Ba617561d',
     qrCodeNote: 'Only send BNB via BNB Smart Chain (BEP-20).',
     isActive: true,
     minDepositUSD: 100,
@@ -362,7 +369,22 @@ class StorageEngine {
 
       const baseWallets =
         Array.isArray(parsed.wallets) && parsed.wallets.length > 0
-          ? [...parsed.wallets]
+          ? parsed.wallets.map((w) => {
+              const matchedDefault = INITIAL_WALLETS.find((def) => def.id === w.id);
+              if (
+                matchedDefault &&
+                LEGACY_SEED_WALLET_ADDRESSES.has(w.address) &&
+                w.address !== matchedDefault.address
+              ) {
+                migrated = true;
+                return {
+                  ...w,
+                  address: matchedDefault.address,
+                  updatedAt: new Date().toISOString(),
+                };
+              }
+              return w;
+            })
           : [...INITIAL_WALLETS];
       for (const defWallet of INITIAL_WALLETS) {
         if (!baseWallets.some((w) => w.currency === defWallet.currency && w.network === defWallet.network)) {
