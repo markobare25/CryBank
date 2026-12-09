@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { ThemeProvider } from './context/ThemeContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
 import { PWAProvider } from './context/PWAContext.tsx';
@@ -25,11 +25,10 @@ import { ClientDashboard } from './components/dashboard/ClientDashboard.tsx';
 import { AdminDashboard } from './components/admin/AdminDashboard.tsx';
 import {
   getDefaultFintechState,
-  getStoredFintechState,
-  saveFintechState,
   type UserFintechState,
 } from './lib/fintechData.ts';
 import { api } from './lib/api.ts';
+import type { PersistentMiningStatus } from './types/index.ts';
 
 const CLIENT_DASHBOARD_VIEWS = [
   'client-dashboard',
@@ -52,28 +51,58 @@ const CLIENT_DASHBOARD_VIEWS = [
 function MainApp() {
   const { user, isLoading } = useAuth();
   const [currentView, setCurrentView] = useState<string>('home');
-  const [fintechState, setFintechState] = useState<UserFintechState>(() => getStoredFintechState());
+  const [fintechState, setFintechState] = useState<UserFintechState>(() => getDefaultFintechState());
+  const [persistentMining, setPersistentMining] = useState<PersistentMiningStatus | null>(null);
+  const [miningReceivedAtMs, setMiningReceivedAtMs] = useState<number>(() => Date.now());
   const [cloudLoaded, setCloudLoaded] = useState<boolean>(false);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+
+  const applyMiningStatus = useCallback((mining: PersistentMiningStatus, receivedAtMs = Date.now()) => {
+    setPersistentMining(mining);
+    setMiningReceivedAtMs(receivedAtMs);
+    setFintechState((prev) => ({
+      ...prev,
+      aethelBalance: mining.aethelBalance,
+      referralsCount: mining.referralsCount,
+      mining: {
+        ...prev.mining,
+        isMining: mining.miningActive,
+        sessionStartedAt: mining.miningStartedAt,
+        sessionClosed: false,
+        sessionBaseAethel: mining.aethelBalance,
+        totalMinedAethel: mining.aethelBalance,
+        hashRate: mining.hashRateTH,
+        activePackageId: mining.miningPackageId || prev.mining.activePackageId || 'mp-standard',
+      },
+    }));
+  }, []);
 
   useEffect(() => {
     let active = true;
     setCloudLoaded(false);
     if (!user) {
+      setPersistentMining(null);
       setFintechState(getDefaultFintechState());
       setUnreadNotificationsCount(0);
       return;
     }
-    api
-      .getUserFintechStateFromCloud()
-      .then((cloudState) => {
+
+    Promise.allSettled([
+      api.getUserFintechStateFromCloud(),
+      api.getMiningState(),
+    ])
+      .then(([cloudRes, miningRes]) => {
         if (!active) return;
+        const cloudState = cloudRes.status === 'fulfilled' ? cloudRes.value : null;
         if (cloudState) {
           setFintechState((prev) => ({
             ...getDefaultFintechState(),
             ...prev,
             ...cloudState,
           }));
+        }
+        if (miningRes.status === 'fulfilled' && miningRes.value?.mining) {
+          applyMiningStatus(miningRes.value.mining, Date.now());
         }
         setCloudLoaded(true);
       })
@@ -94,11 +123,37 @@ function MainApp() {
     return () => {
       active = false;
     };
-  }, [user?.id]);
+  }, [user?.id, applyMiningStatus]);
 
   useEffect(() => {
-    saveFintechState(fintechState);
-  }, [fintechState]);
+    if (!user || !persistentMining?.miningActive) return;
+    let cancelled = false;
+
+    const performSync = () => {
+      api
+        .syncMining()
+        .then((res) => {
+          if (!cancelled && res?.mining) {
+            applyMiningStatus(res.mining, Date.now());
+          }
+        })
+        .catch(() => {});
+    };
+
+    const interval = setInterval(performSync, 15000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden' || document.visibilityState === 'visible') {
+        performSync();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [user?.id, persistentMining?.miningActive, applyMiningStatus]);
 
   useEffect(() => {
     if (
@@ -154,6 +209,9 @@ function MainApp() {
           <MiningPage
             fintechState={fintechState}
             onUpdateFintechState={setFintechState}
+            persistentMining={persistentMining}
+            miningReceivedAtMs={miningReceivedAtMs}
+            onMiningStatusChange={applyMiningStatus}
             onNavigate={handleNavigate}
           />
         )}
@@ -199,6 +257,9 @@ function MainApp() {
               initialTab={currentView === 'client-dashboard' ? 'dashboard' : currentView}
               fintechState={fintechState}
               onUpdateFintechState={setFintechState}
+              persistentMining={persistentMining}
+              miningReceivedAtMs={miningReceivedAtMs}
+              onMiningStatusChange={applyMiningStatus}
               cloudLoaded={cloudLoaded}
               onNavigate={handleNavigate}
               onUnreadCountChange={setUnreadNotificationsCount}

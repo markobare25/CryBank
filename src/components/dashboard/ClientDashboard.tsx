@@ -22,6 +22,7 @@ import type {
   LedgerEntry,
   NotificationItem,
   CollateralDepositPrefill,
+  PersistentMiningStatus,
 } from '../../types/index.ts';
 import {
   LayoutDashboard,
@@ -69,6 +70,9 @@ interface ClientDashboardProps {
   initialTab?: string;
   fintechState: UserFintechState;
   onUpdateFintechState: React.Dispatch<React.SetStateAction<UserFintechState>>;
+  persistentMining?: PersistentMiningStatus | null;
+  miningReceivedAtMs?: number;
+  onMiningStatusChange?: (mining: PersistentMiningStatus, receivedAtMs: number) => void;
   cloudLoaded: boolean;
   onUnreadCountChange?: (count: number) => void;
 }
@@ -126,6 +130,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   initialTab = 'dashboard',
   fintechState,
   onUpdateFintechState,
+  persistentMining,
+  miningReceivedAtMs,
+  onMiningStatusChange,
   onUnreadCountChange,
 }) => {
   const { user, refreshUser, logout } = useAuth();
@@ -292,7 +299,9 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const verified = isUserVerified(user);
   const unreadCount = notifications.filter((n) => !n.read).length;
   const activeInvestmentCount = investments.filter((i) => i.status === 'ACTIVE').length;
-  const liveMiningAethel = Math.max(overview.miningBalanceAethel, fintechState.aethelBalance);
+  const liveMiningAethel = persistentMining
+    ? Math.max(overview.miningBalanceAethel, persistentMining.aethelBalance)
+    : Math.max(overview.miningBalanceAethel, fintechState.aethelBalance);
   const liveMiningUSD =
     Math.round(liveMiningAethel * (settings.miningTokenPriceUSDT || 0.056) * 100) / 100;
   const displayedTotalBalanceUSD =
@@ -585,26 +594,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           <UserIcon className="w-5 h-5" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs text-white/90 font-medium leading-tight">
-                            Welcome,
-                          </div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="text-sm font-bold text-white truncate uppercase tracking-wide">
-                              {user.fullName}
-                            </span>
-                            <span
-                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                verified
-                                  ? 'bg-emerald-500/25 text-white border border-emerald-200/40'
-                                  : 'bg-[#9B1C31] text-white border border-white/30'
-                              }`}
-                            >
-                              {verified ? (
-                                <CheckCircle2 className="w-3 h-3" />
-                              ) : (
-                                <AlertCircle className="w-3 h-3" />
-                              )}
-                              <span>{verified ? 'Verified' : 'Unverified'}</span>
+                          <div className="text-sm sm:text-base font-bold text-white truncate tracking-wide">
+                            Welcome,{' '}
+                            <span className="uppercase">
+                              {(user.fullName || '').trim().split(/\s+/)[0]?.replace(/,+$/, '') || 'CLIENT'}
                             </span>
                           </div>
                         </div>
@@ -992,7 +985,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                 {/* 2. ACCOUNTS */}
                 {activeTab === 'accounts' && (
                   <div className="space-y-4">
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 gap-4">
                       <div className="aeth-card p-5 space-y-3">
                         <div className="flex items-center justify-between">
                           <span className="text-xs font-medium text-[#6B7280]">Primary Account</span>
@@ -1017,48 +1010,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             className="px-4 py-2 rounded-xl bg-[#FDECE0] hover:bg-[#FADBC5] text-[#1A1D26] text-xs font-bold cursor-pointer"
                           >
                             Transfer
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="aeth-card p-5 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-[#6B7280]">Identity Status</span>
-                          <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
-                              verified
-                                ? 'bg-emerald-100 text-emerald-700'
-                                : 'bg-[#9B1C31]/10 text-[#9B1C31]'
-                            }`}
-                          >
-                            {verified ? (
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                            ) : (
-                              <AlertCircle className="w-3.5 h-3.5" />
-                            )}
-                            <span>{verified ? 'Verified' : 'Unverified'}</span>
-                          </span>
-                        </div>
-                        <div className="text-base font-bold text-[#1A1D26]">{user.fullName}</div>
-                        <div className="text-xs font-mono text-[#6B7280]">
-                          {user.email} · {user.country}
-                        </div>
-                        <div className="flex flex-wrap gap-2 pt-1">
-                          {!verified && (
-                            <button
-                              type="button"
-                              onClick={() => setShowVerificationModal(true)}
-                              className="px-4 py-2 rounded-xl bg-[#9B1C31] hover:bg-[#801628] text-white text-xs font-bold cursor-pointer"
-                            >
-                              Verify Identity
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => switchTab('settings')}
-                            className="px-4 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] text-xs font-bold cursor-pointer"
-                          >
-                            Profile
                           </button>
                         </div>
                       </div>
@@ -1188,6 +1139,12 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                   <MiningPage
                     fintechState={fintechState}
                     onUpdateFintechState={onUpdateFintechState}
+                    persistentMining={persistentMining}
+                    miningReceivedAtMs={miningReceivedAtMs}
+                    onMiningStatusChange={onMiningStatusChange}
+                    onMiningSynced={() => {
+                      fetchAllData().catch(() => {});
+                    }}
                     onNavigate={(v) => (onNavigate ? onNavigate(v) : switchTab(v))}
                     embedded
                   />

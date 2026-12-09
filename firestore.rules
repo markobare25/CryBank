@@ -74,7 +74,8 @@ service cloud.firestore {
         'uid', 'customerId', 'fullName', 'email', 'phone', 'country', 'role',
         'kycStatus', 'isVerified', 'kycDetails', 'status', 'twoFactorEnabled', 'referralCode',
         'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance',
-        'referralsCount', 'tasksCompletedCount', 'completedTaskIds', 'dailyStreak',
+        'referralsCount', 'miningActive', 'miningStartedAt', 'miningLastCheckpointAt', 'miningPackageId',
+        'tasksCompletedCount', 'completedTaskIds', 'dailyStreak',
         'createdAt', 'updatedAt'
       ])
       && isValidId(data.uid)
@@ -94,6 +95,10 @@ service cloud.firestore {
       && data.investedBalanceUSDT is number && data.investedBalanceUSDT >= 0
       && data.aethelBalance is number && data.aethelBalance >= 0
       && data.referralsCount is number && data.referralsCount >= 0
+      && (!('miningActive' in data) || data.miningActive is bool)
+      && (!('miningStartedAt' in data) || data.miningStartedAt == null || data.miningStartedAt is timestamp)
+      && (!('miningLastCheckpointAt' in data) || data.miningLastCheckpointAt == null || data.miningLastCheckpointAt is timestamp)
+      && (!('miningPackageId' in data) || (data.miningPackageId is string && data.miningPackageId.size() <= 64))
       && (!('tasksCompletedCount' in data) || (data.tasksCompletedCount is number && data.tasksCompletedCount >= 0))
       && (!('completedTaskIds' in data) || (data.completedTaskIds is list && data.completedTaskIds.size() <= 100))
       && (!('dailyStreak' in data) || (data.dailyStreak is number && data.dailyStreak >= 0))
@@ -592,6 +597,10 @@ service cloud.firestore {
         && incoming().role == 'CLIENT'
         && incoming().kycStatus == 'UNVERIFIED'
         && (!('isVerified' in incoming()) || incoming().isVerified == false)
+        && incoming().aethelBalance == 0
+        && (!('miningActive' in incoming()) || incoming().miningActive == false)
+        && (!('miningStartedAt' in incoming()) || incoming().miningStartedAt == null)
+        && (!('miningLastCheckpointAt' in incoming()) || incoming().miningLastCheckpointAt == null)
         && incoming().status == 'ACTIVE'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -608,10 +617,44 @@ service cloud.firestore {
             && incoming().role == existing().role
             && incoming().status == existing().status
             && (
-              // Action: Update balance, investment, loan, or mining state
+              // Action: Update investment/cash balance state (aethelBalance locked to mining actions)
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance', 'updatedAt'
+                'sampleBalanceUSDT', 'investedBalanceUSDT', 'updatedAt'
               ])
+              // Action: Start mining session
+              || (
+                (!('miningActive' in existing()) || existing().miningActive == false)
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'miningActive', 'miningStartedAt', 'miningLastCheckpointAt', 'miningPackageId', 'updatedAt'
+                ])
+                && incoming().miningActive == true
+                && incoming().miningStartedAt == request.time
+                && incoming().miningLastCheckpointAt == request.time
+              )
+              // Action: Sync checkpoint or stop active mining session with monotonic balance & rate cap
+              || (
+                ('miningActive' in existing())
+                && existing().miningActive == true
+                && ('miningLastCheckpointAt' in existing())
+                && existing().miningLastCheckpointAt is timestamp
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'aethelBalance', 'miningActive', 'miningStartedAt', 'miningLastCheckpointAt', 'updatedAt'
+                ])
+                && incoming().aethelBalance >= existing().aethelBalance
+                && incoming().aethelBalance <= existing().aethelBalance + (((request.time.toMillis() - existing().miningLastCheckpointAt.toMillis()) / 1000.0 + 15.0) * 0.5) + 0.05
+                && (
+                  (
+                    incoming().miningActive == true
+                    && incoming().miningStartedAt == existing().miningStartedAt
+                    && incoming().miningLastCheckpointAt == request.time
+                  )
+                  || (
+                    incoming().miningActive == false
+                    && incoming().miningStartedAt == null
+                    && incoming().miningLastCheckpointAt == null
+                  )
+                )
+              )
               // Action: Submit KYC or update profile contact info
               || (
                 incoming().diff(existing()).affectedKeys().hasOnly([

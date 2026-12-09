@@ -540,6 +540,18 @@ export interface MiningState {
   activePackageId?: string;
 }
 
+export interface PersistentMiningStatus {
+  aethelBalance: number;
+  miningActive: boolean;
+  miningStartedAt: number | null;
+  miningLastCheckpointAt: number | null;
+  miningPackageId: string;
+  hashRateTH: number;
+  ratePerSecond: number;
+  referralsCount: number;
+  serverNowMs: number;
+}
+
 export interface InvitedFriend {
   id: string;
   name: string;

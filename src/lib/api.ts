@@ -20,6 +20,7 @@ import {
   limit,
   serverTimestamp,
   writeBatch,
+  runTransaction,
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db, authPersistenceReady, handleFirestoreError, OperationType } from './firebase.ts';
@@ -40,6 +41,7 @@ import type {
   TransferRecipientPreview,
   MiningPackage,
   MiningActivityRecord,
+  PersistentMiningStatus,
   LedgerEntry,
   PlatformSettings,
   NotificationItem,
@@ -66,6 +68,10 @@ import {
   DEFAULT_LOAN_APPROVAL_CRITERIA,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
+  AETHEL_PER_SECOND,
+  BASE_HASH_RATE_TH,
+  CYCLE_DURATION_SECONDS,
+  getReferralTierForCount,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
@@ -234,10 +240,65 @@ export const DEFAULT_WALLETS: CryptoWallet[] = [
     requiredConfirmations: 19,
     updatedAt: new Date().toISOString(),
   },
+  {
+    id: 'w-sol-1',
+    currency: 'SOL',
+    network: 'Solana Network',
+    address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+    qrCodeNote: 'Only send native Solana (SOL) to this address.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 32,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'w-bnb-1',
+    currency: 'BNB',
+    network: 'BNB Smart Chain (BEP-20)',
+    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    qrCodeNote: 'Only send BNB via BNB Smart Chain (BEP-20).',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 15,
+    updatedAt: new Date().toISOString(),
+  },
 ];
 
 function round2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function round4(n: number): number {
+  return Math.round((Number(n) || 0) * 10000) / 10000;
+}
+
+function toMillisOrNull(val: unknown): number | null {
+  if (val === null || val === undefined) return null;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (val instanceof Timestamp) return val.toMillis();
+  if (typeof val === 'object' && val !== null && 'toMillis' in val && typeof (val as any).toMillis === 'function') {
+    return (val as any).toMillis();
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+async function fetchServerNowMs(): Promise<number> {
+  try {
+    const res = await fetch('/api/public/time');
+    if (res.ok) {
+      const json = await res.json();
+      if (typeof json?.nowMs === 'number' && Number.isFinite(json.nowMs)) {
+        return json.nowMs;
+      }
+    }
+  } catch {
+    // Fallback cleanly to local clock if offline
+  }
+  return Date.now();
 }
 
 function toIso(val: unknown): string {
@@ -451,6 +512,10 @@ async function ensureUserProfile(
       investedBalanceUSDT: 0,
       aethelBalance: 0,
       referralsCount: 0,
+      miningActive: false,
+      miningStartedAt: null,
+      miningLastCheckpointAt: null,
+      miningPackageId: 'mp-standard',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -541,10 +606,12 @@ async function ensureAdminDefaults(fbUser: FirebaseUser): Promise<void> {
       });
     }
 
-    const walletsSnap = await getDocs(query(collection(db, 'wallets'), limit(10)));
-    if (walletsSnap.empty) {
+    const walletsSnap = await getDocs(query(collection(db, 'wallets'), limit(25)));
+    const existingWalletIds = new Set(walletsSnap.docs.map((d) => d.id));
+    const missingDefaults = DEFAULT_WALLETS.filter((w) => !existingWalletIds.has(w.id));
+    if (walletsSnap.empty || missingDefaults.length > 0) {
       const batch = writeBatch(db);
-      for (const w of DEFAULT_WALLETS) {
+      for (const w of walletsSnap.empty ? DEFAULT_WALLETS : missingDefaults) {
         batch.set(doc(db, 'wallets', w.id), {
           currency: w.currency,
           network: w.network,
@@ -833,7 +900,7 @@ function computeOverviewFromRecords(
   const totalEarningsUSD = round2(
     ledger.filter((l) => l.type === 'INVESTMENT_EARNINGS').reduce((acc, l) => acc + l.amountUSD, 0)
   );
-  const miningBalanceAethel = round2(typeof rawUser.aethelBalance === 'number' ? rawUser.aethelBalance : 0);
+  const miningBalanceAethel = round4(typeof rawUser.aethelBalance === 'number' ? rawUser.aethelBalance : 0);
   const miningBalanceUSD = round2(miningBalanceAethel * (settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT));
   const outstandingLoanBalanceUSD = round2(
     loans
@@ -1129,18 +1196,18 @@ export const api = {
       if (isServerSession()) {
         await serverFetch('/api/client/fintech-state', {
           method: 'PUT',
-          body: JSON.stringify(state),
+          body: JSON.stringify({ referralsCount: state.referralsCount }),
         });
       } else if (isLocalSession()) {
         await localFallback.saveFintechState(authStorage.getToken(), state);
       }
       return;
     }
+    // Mining balance and session state are managed exclusively via atomic mining transactions.
     try {
       await updateDoc(doc(db, 'users', fbUser.uid), {
         sampleBalanceUSDT: Math.max(0, Number(state.sampleBalanceUSDT) || 0),
         investedBalanceUSDT: Math.max(0, Number(state.investedBalanceUSDT) || 0),
-        aethelBalance: Math.max(0, Number(state.aethelBalance) || 0),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -1286,22 +1353,23 @@ export const api = {
     try {
       const snap = await getDocs(query(collection(db, 'wallets'), where('isActive', '==', true), limit(25)));
       if (snap.empty) return { wallets: DEFAULT_WALLETS };
-      return {
-        wallets: snap.docs.map((docSnap) => {
-          const d = docSnap.data();
-          return {
-            id: docSnap.id,
-            currency: d.currency,
-            network: d.network,
-            address: d.address,
-            qrCodeNote: d.qrCodeNote,
-            isActive: d.isActive,
-            minDepositUSD: d.minDepositUSD,
-            requiredConfirmations: d.requiredConfirmations,
-            updatedAt: toIso(d.updatedAt),
-          };
-        }),
-      };
+      const fetched: CryptoWallet[] = snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: docSnap.id,
+          currency: d.currency,
+          network: d.network,
+          address: d.address,
+          qrCodeNote: d.qrCodeNote,
+          isActive: d.isActive,
+          minDepositUSD: d.minDepositUSD,
+          requiredConfirmations: d.requiredConfirmations,
+          updatedAt: toIso(d.updatedAt),
+        };
+      });
+      const existingCurrencies = new Set(fetched.map((w) => w.currency));
+      const missingChannels = DEFAULT_WALLETS.filter((w) => !existingCurrencies.has(w.currency));
+      return { wallets: [...fetched, ...missingChannels] };
     } catch (err) {
       handleFirestoreError(err, OperationType.LIST, 'wallets');
     }
@@ -2505,7 +2573,348 @@ export const api = {
     };
   },
 
-  // --- Mining Packages & Logs ---
+  // --- Mining Packages, Persistent State & Logs ---
+  getMiningState: async (): Promise<{ mining: PersistentMiningStatus }> => {
+    if (isServerSession()) {
+      return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state');
+    }
+    if (isLocalSession()) {
+      return await localFallback.getMiningState(authStorage.getToken());
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    const [{ packages }, serverNowMs] = await Promise.all([
+      api.getMiningPackages(),
+      fetchServerNowMs(),
+    ]);
+    const userRef = doc(db, 'users', fbUser.uid);
+
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef);
+        const d = snap.data() || {};
+        const currentBalance = round4(typeof d.aethelBalance === 'number' ? d.aethelBalance : 0);
+        const referralsCount = Math.max(0, Math.floor(Number(d.referralsCount ?? 0)));
+        const pkgId = typeof d.miningPackageId === 'string' && d.miningPackageId ? d.miningPackageId : 'mp-standard';
+        const pkg =
+          packages.find((p) => p.id === pkgId && p.status === 'ACTIVE') ||
+          packages[0] ||
+          DEFAULT_MINING_PACKAGES[0];
+        const tier = getReferralTierForCount(referralsCount);
+        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const ratePerSecond = AETHEL_PER_SECOND * mult;
+        const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
+
+        const miningActive = Boolean(d.miningActive);
+        const startedAtMs = toMillisOrNull(d.miningStartedAt);
+        const checkpointMs = toMillisOrNull(d.miningLastCheckpointAt) ?? startedAtMs;
+
+        if (!miningActive || !startedAtMs) {
+          return {
+            mining: {
+              aethelBalance: currentBalance,
+              miningActive: false,
+              miningStartedAt: null,
+              miningLastCheckpointAt: null,
+              miningPackageId: pkg.id,
+              hashRateTH,
+              ratePerSecond,
+              referralsCount,
+              serverNowMs,
+            },
+          };
+        }
+
+        const cycleEndMs = startedAtMs + CYCLE_DURATION_SECONDS * 1000;
+        const effectiveNowMs = Math.min(serverNowMs, cycleEndMs);
+        const baseMs = checkpointMs ?? startedAtMs;
+        const deltaSeconds = effectiveNowMs > baseMs ? (effectiveNowMs - baseMs) / 1000 : 0;
+        const earnedDelta = round4(deltaSeconds * ratePerSecond);
+        const nextBalance = round4(currentBalance + earnedDelta);
+        const expired = serverNowMs >= cycleEndMs;
+
+        if (expired) {
+          tx.update(userRef, {
+            aethelBalance: nextBalance,
+            miningActive: false,
+            miningStartedAt: null,
+            miningLastCheckpointAt: null,
+            updatedAt: serverTimestamp(),
+          });
+          const totalSec = Math.max(0, Math.floor((effectiveNowMs - startedAtMs) / 1000));
+          const totalEarned = round4(totalSec * ratePerSecond);
+          if (totalEarned > 0) {
+            tx.set(doc(db, 'miningLogs', generateId('mlog')), stripUndefined({
+              userId: fbUser.uid,
+              customerId: user.customerId,
+              packageId: pkg.id,
+              packageName: pkg.name,
+              durationSeconds: totalSec,
+              aethelEarned: totalEarned,
+              usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
+              hashRateTH,
+              startedAt: new Date(startedAtMs).toISOString(),
+              completedAt: serverTimestamp(),
+            }));
+          }
+          return {
+            mining: {
+              aethelBalance: nextBalance,
+              miningActive: false,
+              miningStartedAt: null,
+              miningLastCheckpointAt: null,
+              miningPackageId: pkg.id,
+              hashRateTH,
+              ratePerSecond,
+              referralsCount,
+              serverNowMs,
+            },
+          };
+        }
+
+        if (earnedDelta > 0) {
+          tx.update(userRef, {
+            aethelBalance: nextBalance,
+            miningActive: true,
+            miningStartedAt: d.miningStartedAt,
+            miningLastCheckpointAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return {
+            mining: {
+              aethelBalance: nextBalance,
+              miningActive: true,
+              miningStartedAt: startedAtMs,
+              miningLastCheckpointAt: serverNowMs,
+              miningPackageId: pkg.id,
+              hashRateTH,
+              ratePerSecond,
+              referralsCount,
+              serverNowMs,
+            },
+          };
+        }
+
+        return {
+          mining: {
+            aethelBalance: currentBalance,
+            miningActive: true,
+            miningStartedAt: startedAtMs,
+            miningLastCheckpointAt: baseMs,
+            miningPackageId: pkg.id,
+            hashRateTH,
+            ratePerSecond,
+            referralsCount,
+            serverNowMs,
+          },
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  },
+
+  startMining: async (packageId?: string): Promise<{ mining: PersistentMiningStatus }> => {
+    if (isServerSession()) {
+      return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/start', {
+        method: 'POST',
+        body: JSON.stringify({ packageId }),
+      });
+    }
+    if (isLocalSession()) {
+      return await localFallback.startMining(authStorage.getToken(), packageId);
+    }
+    const { fbUser, raw } = await getCurrentUserProfile();
+    if (raw.miningActive) {
+      const settled = await api.getMiningState();
+      if (settled.mining.miningActive) {
+        return settled;
+      }
+    }
+    const [{ packages }, serverNowMs] = await Promise.all([
+      api.getMiningPackages(),
+      fetchServerNowMs(),
+    ]);
+    const userRef = doc(db, 'users', fbUser.uid);
+
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef);
+        const d = snap.data() || {};
+        const currentBalance = round4(typeof d.aethelBalance === 'number' ? d.aethelBalance : 0);
+        const referralsCount = Math.max(0, Math.floor(Number(d.referralsCount ?? 0)));
+        const resolvedPkgId =
+          packageId ||
+          (typeof d.miningPackageId === 'string' && d.miningPackageId ? d.miningPackageId : 'mp-standard');
+        const pkg =
+          packages.find((p) => p.id === resolvedPkgId && p.status === 'ACTIVE') ||
+          packages[0] ||
+          DEFAULT_MINING_PACKAGES[0];
+        const tier = getReferralTierForCount(referralsCount);
+        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const ratePerSecond = AETHEL_PER_SECOND * mult;
+        const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
+
+        const existingStartedMs = toMillisOrNull(d.miningStartedAt);
+        const existingCheckpointMs = toMillisOrNull(d.miningLastCheckpointAt) ?? existingStartedMs;
+
+        if (d.miningActive === true && existingStartedMs) {
+          const cycleEndMs = existingStartedMs + CYCLE_DURATION_SECONDS * 1000;
+          if (serverNowMs < cycleEndMs) {
+            return {
+              mining: {
+                aethelBalance: currentBalance,
+                miningActive: true,
+                miningStartedAt: existingStartedMs,
+                miningLastCheckpointAt: existingCheckpointMs,
+                miningPackageId: pkg.id,
+                hashRateTH,
+                ratePerSecond,
+                referralsCount,
+                serverNowMs,
+              },
+            };
+          }
+        }
+
+        tx.update(userRef, {
+          miningActive: true,
+          miningStartedAt: serverTimestamp(),
+          miningLastCheckpointAt: serverTimestamp(),
+          miningPackageId: pkg.id,
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          mining: {
+            aethelBalance: currentBalance,
+            miningActive: true,
+            miningStartedAt: serverNowMs,
+            miningLastCheckpointAt: serverNowMs,
+            miningPackageId: pkg.id,
+            hashRateTH,
+            ratePerSecond,
+            referralsCount,
+            serverNowMs,
+          },
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  },
+
+  syncMining: async (): Promise<{ mining: PersistentMiningStatus }> => {
+    if (isServerSession()) {
+      return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/sync', {
+        method: 'POST',
+      });
+    }
+    if (isLocalSession()) {
+      return await localFallback.syncMining(authStorage.getToken());
+    }
+    return await api.getMiningState();
+  },
+
+  stopMining: async (): Promise<{ mining: PersistentMiningStatus }> => {
+    if (isServerSession()) {
+      return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/stop', {
+        method: 'POST',
+      });
+    }
+    if (isLocalSession()) {
+      return await localFallback.stopMining(authStorage.getToken());
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    const [{ packages }, serverNowMs] = await Promise.all([
+      api.getMiningPackages(),
+      fetchServerNowMs(),
+    ]);
+    const userRef = doc(db, 'users', fbUser.uid);
+
+    try {
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(userRef);
+        const d = snap.data() || {};
+        const currentBalance = round4(typeof d.aethelBalance === 'number' ? d.aethelBalance : 0);
+        const referralsCount = Math.max(0, Math.floor(Number(d.referralsCount ?? 0)));
+        const pkgId = typeof d.miningPackageId === 'string' && d.miningPackageId ? d.miningPackageId : 'mp-standard';
+        const pkg =
+          packages.find((p) => p.id === pkgId && p.status === 'ACTIVE') ||
+          packages[0] ||
+          DEFAULT_MINING_PACKAGES[0];
+        const tier = getReferralTierForCount(referralsCount);
+        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const ratePerSecond = AETHEL_PER_SECOND * mult;
+        const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
+
+        if (!d.miningActive) {
+          return {
+            mining: {
+              aethelBalance: currentBalance,
+              miningActive: false,
+              miningStartedAt: null,
+              miningLastCheckpointAt: null,
+              miningPackageId: pkg.id,
+              hashRateTH,
+              ratePerSecond,
+              referralsCount,
+              serverNowMs,
+            },
+          };
+        }
+
+        const startedAtMs = toMillisOrNull(d.miningStartedAt) ?? serverNowMs;
+        const checkpointMs = toMillisOrNull(d.miningLastCheckpointAt) ?? startedAtMs;
+        const cycleEndMs = startedAtMs + CYCLE_DURATION_SECONDS * 1000;
+        const effectiveNowMs = Math.min(serverNowMs, cycleEndMs);
+        const deltaSeconds = effectiveNowMs > checkpointMs ? (effectiveNowMs - checkpointMs) / 1000 : 0;
+        const earnedDelta = round4(deltaSeconds * ratePerSecond);
+        const nextBalance = round4(currentBalance + earnedDelta);
+
+        tx.update(userRef, {
+          aethelBalance: nextBalance,
+          miningActive: false,
+          miningStartedAt: null,
+          miningLastCheckpointAt: null,
+          updatedAt: serverTimestamp(),
+        });
+
+        const totalSec = Math.max(0, Math.floor((effectiveNowMs - startedAtMs) / 1000));
+        const totalEarned = round4(totalSec * ratePerSecond);
+        if (totalEarned > 0) {
+          tx.set(doc(db, 'miningLogs', generateId('mlog')), stripUndefined({
+            userId: fbUser.uid,
+            customerId: user.customerId,
+            packageId: pkg.id,
+            packageName: pkg.name,
+            durationSeconds: totalSec,
+            aethelEarned: totalEarned,
+            usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
+            hashRateTH,
+            startedAt: new Date(startedAtMs).toISOString(),
+            completedAt: serverTimestamp(),
+          }));
+        }
+
+        return {
+          mining: {
+            aethelBalance: nextBalance,
+            miningActive: false,
+            miningStartedAt: null,
+            miningLastCheckpointAt: null,
+            miningPackageId: pkg.id,
+            hashRateTH,
+            ratePerSecond,
+            referralsCount,
+            serverNowMs,
+          },
+        };
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `users/${fbUser.uid}`);
+    }
+  },
+
   getMiningPackages: async (): Promise<{ packages: MiningPackage[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/mining/packages');
     if (isLocalSession()) return await localFallback.getMiningPackages();

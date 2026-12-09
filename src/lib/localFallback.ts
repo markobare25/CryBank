@@ -14,6 +14,7 @@ import type {
   TransferRecipientPreview,
   MiningPackage,
   MiningActivityRecord,
+  PersistentMiningStatus,
   LedgerEntry,
   PlatformSettings,
   NotificationItem,
@@ -32,6 +33,10 @@ import {
   DEFAULT_MAX_LOAN_USD,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
+  AETHEL_PER_SECOND,
+  BASE_HASH_RATE_TH,
+  CYCLE_DURATION_SECONDS,
+  getReferralTierForCount,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
@@ -75,6 +80,10 @@ function generateRef(prefix: string): string {
 
 function round2(n: number): number {
   return Math.round((Number(n) || 0) * 100) / 100;
+}
+
+function round4(n: number): number {
+  return Math.round((Number(n) || 0) * 10000) / 10000;
 }
 
 async function hashPassword(password: string, salt: string): Promise<string> {
@@ -400,8 +409,13 @@ export const localFallback = {
   },
 
   getFintechState: async (token: string | null): Promise<Partial<UserFintechState>> => {
+    const { mining } = await localFallback.getMiningState(token);
     const db = await loadDb();
-    return (await requireUser(db, token)).fintechState;
+    const record = await requireUser(db, token);
+    return {
+      ...record.fintechState,
+      aethelBalance: mining.aethelBalance,
+    };
   },
 
   saveFintechState: async (token: string | null, state: UserFintechState): Promise<void> => {
@@ -410,9 +424,12 @@ export const localFallback = {
     record.fintechState = {
       ...getDefaultFintechState(),
       ...record.fintechState,
-      aethelBalance: Math.max(0, Number(state.aethelBalance) || 0),
-      referralsCount: Math.max(0, Math.floor(state.referralsCount) || 0),
-      mining: state.mining || record.fintechState?.mining || getDefaultFintechState().mining,
+      // Never allow arbitrary overwrite/reset of persisted aethelBalance
+      aethelBalance: record.fintechState?.aethelBalance ?? 0,
+      referralsCount: Math.max(
+        record.fintechState?.referralsCount ?? 0,
+        Math.floor(state.referralsCount) || 0
+      ),
     };
     saveDb(db);
   },
@@ -1130,6 +1147,135 @@ export const localFallback = {
 
   getMiningPackages: async (): Promise<{ packages: MiningPackage[] }> => ({ packages: DEFAULT_MINING_PACKAGES }),
 
+  getMiningState: async (token: string | null): Promise<{ mining: PersistentMiningStatus }> => {
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const nowMs = Date.now();
+    if (!record.fintechState) record.fintechState = getDefaultFintechState();
+    const m = record.fintechState.mining || getDefaultFintechState().mining;
+    const tier = getReferralTierForCount(record.fintechState.referralsCount || 0);
+    const pkg =
+      DEFAULT_MINING_PACKAGES.find((p) => p.id === (m.activePackageId || 'mp-standard')) ||
+      DEFAULT_MINING_PACKAGES[0];
+    const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+    const ratePerSecond = AETHEL_PER_SECOND * mult;
+    const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
+
+    let changed = false;
+    if (m.isMining && typeof m.sessionStartedAt === 'number') {
+      const cycleEndMs = m.sessionStartedAt + CYCLE_DURATION_SECONDS * 1000;
+      const effectiveNowMs = Math.min(nowMs, cycleEndMs);
+      const checkpointMs =
+        typeof (m as any).lastCheckpointAt === 'number'
+          ? (m as any).lastCheckpointAt
+          : m.sessionStartedAt;
+      if (effectiveNowMs > checkpointMs) {
+        const earned = round4(((effectiveNowMs - checkpointMs) / 1000) * ratePerSecond);
+        if (earned > 0) {
+          record.fintechState.aethelBalance = round4((record.fintechState.aethelBalance || 0) + earned);
+          (m as any).lastCheckpointAt = effectiveNowMs;
+          changed = true;
+        }
+      }
+      if (nowMs >= cycleEndMs) {
+        m.isMining = false;
+        m.sessionStartedAt = null;
+        (m as any).lastCheckpointAt = null;
+        changed = true;
+      }
+    }
+    if (changed) saveDb(db);
+    return {
+      mining: {
+        aethelBalance: round4(record.fintechState.aethelBalance || 0),
+        miningActive: Boolean(m.isMining),
+        miningStartedAt: m.sessionStartedAt ?? null,
+        miningLastCheckpointAt: (m as any).lastCheckpointAt ?? m.sessionStartedAt ?? null,
+        miningPackageId: pkg.id,
+        hashRateTH,
+        ratePerSecond,
+        referralsCount: record.fintechState.referralsCount || 0,
+        serverNowMs: nowMs,
+      },
+    };
+  },
+
+  startMining: async (token: string | null, packageId?: string): Promise<{ mining: PersistentMiningStatus }> => {
+    await localFallback.getMiningState(token);
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const nowMs = Date.now();
+    if (!record.fintechState) record.fintechState = getDefaultFintechState();
+    const m = record.fintechState.mining || getDefaultFintechState().mining;
+    if (!m.isMining) {
+      m.isMining = true;
+      m.sessionStartedAt = nowMs;
+      (m as any).lastCheckpointAt = nowMs;
+      if (packageId) m.activePackageId = packageId;
+      record.fintechState.mining = m;
+      saveDb(db);
+    }
+    return await localFallback.getMiningState(token);
+  },
+
+  syncMining: async (token: string | null): Promise<{ mining: PersistentMiningStatus }> => {
+    return await localFallback.getMiningState(token);
+  },
+
+  stopMining: async (token: string | null): Promise<{ mining: PersistentMiningStatus }> => {
+    await localFallback.getMiningState(token);
+    const db = await loadDb();
+    const record = await requireUser(db, token);
+    const nowMs = Date.now();
+    const m = record.fintechState.mining || getDefaultFintechState().mining;
+    const tier = getReferralTierForCount(record.fintechState.referralsCount || 0);
+    const pkg =
+      DEFAULT_MINING_PACKAGES.find((p) => p.id === (m.activePackageId || 'mp-standard')) ||
+      DEFAULT_MINING_PACKAGES[0];
+    const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+    const ratePerSecond = AETHEL_PER_SECOND * mult;
+    const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
+
+    if (m.isMining && typeof m.sessionStartedAt === 'number') {
+      const totalSeconds = Math.max(0, Math.floor((nowMs - m.sessionStartedAt) / 1000));
+      const totalEarned = round4(totalSeconds * ratePerSecond);
+      if (totalEarned > 0) {
+        db.miningLogs.unshift({
+          id: generateId('mlog'),
+          userId: record.id,
+          customerId: record.customerId,
+          packageId: pkg.id,
+          packageName: pkg.name,
+          durationSeconds: totalSeconds,
+          aethelEarned: totalEarned,
+          usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
+          hashRateTH,
+          startedAt: new Date(m.sessionStartedAt).toISOString(),
+          completedAt: new Date(nowMs).toISOString(),
+        });
+      }
+      m.isMining = false;
+      m.sessionStartedAt = null;
+      (m as any).lastCheckpointAt = null;
+      record.fintechState.mining = m;
+      saveDb(db);
+    }
+
+    return {
+      mining: {
+        aethelBalance: round4(record.fintechState.aethelBalance || 0),
+        miningActive: false,
+        miningStartedAt: null,
+        miningLastCheckpointAt: null,
+        miningPackageId: pkg.id,
+        hashRateTH,
+        ratePerSecond,
+        referralsCount: record.fintechState.referralsCount || 0,
+        serverNowMs: nowMs,
+      },
+    };
+  },
+
   getMiningLogs: async (token: string | null): Promise<{ logs: MiningActivityRecord[] }> => {
     const db = await loadDb();
     const record = await requireUser(db, token);
@@ -1148,7 +1294,7 @@ export const localFallback = {
       packageId: payload.packageId,
       packageName: payload.packageName,
       durationSeconds: payload.durationSeconds,
-      aethelEarned: round2(payload.aethelEarned),
+      aethelEarned: round4(payload.aethelEarned),
       usdtEquivalent: round2(payload.aethelEarned * TOKEN_PRICE_USDT),
       hashRateTH: payload.hashRateTH,
       startedAt: payload.startedAt,

@@ -18,6 +18,7 @@ import type {
   TransferRecipientPreview,
   MiningPackage,
   MiningActivityRecord,
+  PersistentMiningStatus,
   LedgerEntry,
   PlatformSettings,
   NotificationItem,
@@ -47,6 +48,10 @@ import {
   DEFAULT_LOAN_APPROVAL_CRITERIA,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
+  AETHEL_PER_SECOND,
+  BASE_HASH_RATE_TH,
+  CYCLE_DURATION_SECONDS,
+  getReferralTierForCount,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
@@ -64,6 +69,10 @@ interface FintechSnapshot {
   investedBalanceUSDT: number;
   aethelBalance: number;
   referralsCount: number;
+  miningActive?: boolean;
+  miningStartedAt?: number | null;
+  miningLastCheckpointAt?: number | null;
+  miningPackageId?: string;
 }
 
 interface DatabaseSchema {
@@ -109,6 +118,10 @@ function generateRef(prefix: string): string {
 
 function round2(val: number): number {
   return Math.round((Number(val) || 0) * 100) / 100;
+}
+
+function round4(val: number): number {
+  return Math.round((Number(val) || 0) * 10000) / 10000;
 }
 
 const DEFAULT_SETTINGS: PlatformSettings = {
@@ -190,6 +203,28 @@ const INITIAL_WALLETS: CryptoWallet[] = [
     requiredConfirmations: 19,
     updatedAt: new Date().toISOString(),
   },
+  {
+    id: 'w-sol-1',
+    currency: 'SOL',
+    network: 'Solana Network',
+    address: '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
+    qrCodeNote: 'Only send native Solana (SOL) to this address.',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 32,
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'w-bnb-1',
+    currency: 'BNB',
+    network: 'BNB Smart Chain (BEP-20)',
+    address: '0x71C8A60e42562476bDa912079f53e346513A1f34',
+    qrCodeNote: 'Only send BNB via BNB Smart Chain (BEP-20).',
+    isActive: true,
+    minDepositUSD: 100,
+    requiredConfirmations: 15,
+    updatedAt: new Date().toISOString(),
+  },
 ];
 
 class StorageEngine {
@@ -228,6 +263,14 @@ class StorageEngine {
               investedBalanceUSDT: fintechState.investedBalanceUSDT ?? 0,
               aethelBalance: fintechState.aethelBalance ?? 0,
               referralsCount: fintechState.referralsCount ?? 0,
+              miningActive: Boolean(fintechState.miningActive),
+              miningStartedAt:
+                typeof fintechState.miningStartedAt === 'number' ? fintechState.miningStartedAt : null,
+              miningLastCheckpointAt:
+                typeof fintechState.miningLastCheckpointAt === 'number'
+                  ? fintechState.miningLastCheckpointAt
+                  : null,
+              miningPackageId: fintechState.miningPackageId || 'mp-standard',
             }
           : undefined;
         return {
@@ -317,9 +360,20 @@ class StorageEngine {
         migrated = true;
       }
 
+      const baseWallets =
+        Array.isArray(parsed.wallets) && parsed.wallets.length > 0
+          ? [...parsed.wallets]
+          : [...INITIAL_WALLETS];
+      for (const defWallet of INITIAL_WALLETS) {
+        if (!baseWallets.some((w) => w.currency === defWallet.currency && w.network === defWallet.network)) {
+          baseWallets.push(defWallet);
+          migrated = true;
+        }
+      }
+
       const db: DatabaseSchema = {
         users: cleanUsers,
-        wallets: Array.isArray(parsed.wallets) && parsed.wallets.length > 0 ? parsed.wallets : INITIAL_WALLETS,
+        wallets: baseWallets,
         deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
         investmentPlans:
           Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
@@ -779,14 +833,21 @@ class StorageEngine {
   }
 
   public getUserFintechState(customerId: string): FintechSnapshot {
+    const synced = this.syncMiningSessionInternal(customerId, false);
     const userRecord = this.findUserByCustomerId(customerId);
-    const overview = this.getClientFinancialOverview(customerId);
+    const overview = this.getClientFinancialOverview(customerId, false);
     const existing = userRecord?.fintechState;
     return {
       sampleBalanceUSDT: overview.availableBalanceUSD,
       investedBalanceUSDT: overview.activeInvestmentsUSD,
-      aethelBalance: existing?.aethelBalance ?? 0,
+      aethelBalance: synced ? synced.aethelBalance : existing?.aethelBalance ?? 0,
       referralsCount: existing?.referralsCount ?? 0,
+      miningActive: synced ? synced.miningActive : Boolean(existing?.miningActive),
+      miningStartedAt: synced ? synced.miningStartedAt : existing?.miningStartedAt ?? null,
+      miningLastCheckpointAt: synced
+        ? synced.miningLastCheckpointAt
+        : existing?.miningLastCheckpointAt ?? null,
+      miningPackageId: synced ? synced.miningPackageId : existing?.miningPackageId || 'mp-standard',
     };
   }
 
@@ -794,11 +855,16 @@ class StorageEngine {
     const userRecord = this.findUserByCustomerId(customerId);
     if (!userRecord) throw new Error('Client not found');
     const prev = this.getUserFintechState(customerId);
+    // Preserve server-owned aethelBalance and mining session state; do not allow client resets.
     const next: FintechSnapshot = {
       sampleBalanceUSDT: prev.sampleBalanceUSDT,
       investedBalanceUSDT: prev.investedBalanceUSDT,
-      aethelBalance: Math.max(0, Number(state.aethelBalance ?? prev.aethelBalance) || 0),
-      referralsCount: Math.max(0, Math.floor(state.referralsCount ?? prev.referralsCount) || 0),
+      aethelBalance: prev.aethelBalance,
+      referralsCount: Math.max(prev.referralsCount, Math.floor(state.referralsCount ?? prev.referralsCount) || 0),
+      miningActive: prev.miningActive,
+      miningStartedAt: prev.miningStartedAt,
+      miningLastCheckpointAt: prev.miningLastCheckpointAt,
+      miningPackageId: prev.miningPackageId || 'mp-standard',
     };
     userRecord.fintechState = next;
     this.saveData();
@@ -932,7 +998,10 @@ class StorageEngine {
 
   // --- Financial Overview & Analytics ---
 
-  public getClientFinancialOverview(customerId: string): ClientFinancialOverview {
+  public getClientFinancialOverview(customerId: string, syncMiningFirst = true): ClientFinancialOverview {
+    if (syncMiningFirst) {
+      this.syncMiningSessionInternal(customerId, false);
+    }
     const user = this.findUserByCustomerId(customerId);
     const userLedger = this.data.ledger
       .filter((l) => l.customerId === customerId)
@@ -960,7 +1029,7 @@ class StorageEngine {
       userLedger.filter((l) => l.type === 'INVESTMENT_EARNINGS').reduce((acc, curr) => acc + curr.amountUSD, 0)
     );
 
-    const miningBalanceAethel = round2(user?.fintechState?.aethelBalance ?? 0);
+    const miningBalanceAethel = round4(user?.fintechState?.aethelBalance ?? 0);
     const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
     const miningBalanceUSD = round2(miningBalanceAethel * tokenPrice);
 
@@ -3236,6 +3305,181 @@ class StorageEngine {
     return created;
   }
 
+  private getUserMiningRate(userRecord: DatabaseSchema['users'][0], packageId?: string) {
+    const referralsCount = Math.max(0, Math.floor(userRecord.fintechState?.referralsCount ?? 0));
+    const tier = getReferralTierForCount(referralsCount);
+    const resolvedPkgId = packageId || userRecord.fintechState?.miningPackageId || 'mp-standard';
+    const pkg =
+      this.data.miningPackages.find((p) => p.id === resolvedPkgId && p.status === 'ACTIVE') ||
+      this.data.miningPackages.find((p) => p.status === 'ACTIVE') ||
+      DEFAULT_MINING_PACKAGES[0];
+    const combinedMultiplier = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+    const ratePerSecond = AETHEL_PER_SECOND * combinedMultiplier;
+    const hashRateTH = round2(BASE_HASH_RATE_TH * combinedMultiplier);
+    return {
+      referralsCount,
+      pkgId: pkg?.id || 'mp-standard',
+      pkgName: pkg?.name || 'Standard Validator Node',
+      ratePerSecond,
+      hashRateTH,
+    };
+  }
+
+  private buildPersistentMiningStatus(
+    userRecord: DatabaseSchema['users'][0],
+    nowMs: number
+  ): PersistentMiningStatus {
+    const fs = userRecord.fintechState || {
+      sampleBalanceUSDT: 0,
+      investedBalanceUSDT: 0,
+      aethelBalance: 0,
+      referralsCount: 0,
+      miningActive: false,
+      miningStartedAt: null,
+      miningLastCheckpointAt: null,
+      miningPackageId: 'mp-standard',
+    };
+    const rateInfo = this.getUserMiningRate(userRecord, fs.miningPackageId);
+    return {
+      aethelBalance: round4(fs.aethelBalance || 0),
+      miningActive: Boolean(fs.miningActive),
+      miningStartedAt: typeof fs.miningStartedAt === 'number' ? fs.miningStartedAt : null,
+      miningLastCheckpointAt:
+        typeof fs.miningLastCheckpointAt === 'number' ? fs.miningLastCheckpointAt : null,
+      miningPackageId: rateInfo.pkgId,
+      hashRateTH: rateInfo.hashRateTH,
+      ratePerSecond: rateInfo.ratePerSecond,
+      referralsCount: rateInfo.referralsCount,
+      serverNowMs: nowMs,
+    };
+  }
+
+  private syncMiningSessionInternal(
+    customerId: string,
+    stopSession = false
+  ): PersistentMiningStatus | null {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord) return null;
+
+    const nowMs = Date.now();
+    if (!userRecord.fintechState) {
+      userRecord.fintechState = {
+        sampleBalanceUSDT: 0,
+        investedBalanceUSDT: 0,
+        aethelBalance: 0,
+        referralsCount: 0,
+        miningActive: false,
+        miningStartedAt: null,
+        miningLastCheckpointAt: null,
+        miningPackageId: 'mp-standard',
+      };
+    }
+
+    const fsState = userRecord.fintechState;
+    const rateInfo = this.getUserMiningRate(userRecord, fsState.miningPackageId);
+
+    if (!fsState.miningActive || typeof fsState.miningStartedAt !== 'number') {
+      if (stopSession && fsState.miningActive) {
+        fsState.miningActive = false;
+        fsState.miningStartedAt = null;
+        fsState.miningLastCheckpointAt = null;
+        this.saveData();
+      }
+      return this.buildPersistentMiningStatus(userRecord, nowMs);
+    }
+
+    const cycleEndMs = fsState.miningStartedAt + CYCLE_DURATION_SECONDS * 1000;
+    const effectiveNowMs = Math.min(nowMs, cycleEndMs);
+    const checkpointMs =
+      typeof fsState.miningLastCheckpointAt === 'number'
+        ? fsState.miningLastCheckpointAt
+        : fsState.miningStartedAt;
+
+    let changed = false;
+    if (effectiveNowMs > checkpointMs) {
+      const deltaSeconds = (effectiveNowMs - checkpointMs) / 1000;
+      const earnedDelta = round4(deltaSeconds * rateInfo.ratePerSecond);
+      if (earnedDelta > 0) {
+        fsState.aethelBalance = round4((fsState.aethelBalance || 0) + earnedDelta);
+        fsState.miningLastCheckpointAt = effectiveNowMs;
+        changed = true;
+      }
+    }
+
+    const cycleExpired = nowMs >= cycleEndMs;
+    if (stopSession || cycleExpired) {
+      const totalSeconds = Math.max(0, Math.floor((effectiveNowMs - fsState.miningStartedAt) / 1000));
+      const totalSessionEarned = round4(totalSeconds * rateInfo.ratePerSecond);
+      const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
+      const usdtEq = round2(totalSessionEarned * tokenPrice);
+
+      if (totalSessionEarned > 0) {
+        this.data.miningLogs.push({
+          id: generateId('mlog'),
+          customerId: userRecord.customerId,
+          packageId: rateInfo.pkgId,
+          packageName: rateInfo.pkgName,
+          durationSeconds: totalSeconds,
+          aethelEarned: totalSessionEarned,
+          usdtEquivalent: usdtEq,
+          hashRateTH: rateInfo.hashRateTH,
+          startedAt: new Date(fsState.miningStartedAt).toISOString(),
+          completedAt: new Date(effectiveNowMs).toISOString(),
+        });
+      }
+
+      fsState.miningActive = false;
+      fsState.miningStartedAt = null;
+      fsState.miningLastCheckpointAt = null;
+      changed = true;
+    }
+
+    if (changed) {
+      this.saveData();
+    }
+
+    return this.buildPersistentMiningStatus(userRecord, nowMs);
+  }
+
+  public getMiningState(customerId: string): PersistentMiningStatus {
+    const status = this.syncMiningSessionInternal(customerId, false);
+    if (!status) throw new Error('Client not found');
+    return status;
+  }
+
+  public startMining(customerId: string, packageId?: string): PersistentMiningStatus {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord) throw new Error('Client not found');
+
+    // Settle any previous running cycle first without ever resetting balance
+    this.syncMiningSessionInternal(customerId, false);
+
+    const nowMs = Date.now();
+    const fsState = userRecord.fintechState!;
+    if (fsState.miningActive && typeof fsState.miningStartedAt === 'number') {
+      return this.buildPersistentMiningStatus(userRecord, nowMs);
+    }
+
+    const rateInfo = this.getUserMiningRate(userRecord, packageId || fsState.miningPackageId);
+    fsState.miningActive = true;
+    fsState.miningStartedAt = nowMs;
+    fsState.miningLastCheckpointAt = nowMs;
+    fsState.miningPackageId = rateInfo.pkgId;
+    this.saveData();
+
+    return this.buildPersistentMiningStatus(userRecord, nowMs);
+  }
+
+  public syncMining(customerId: string): PersistentMiningStatus {
+    return this.getMiningState(customerId);
+  }
+
+  public stopMining(customerId: string): PersistentMiningStatus {
+    const status = this.syncMiningSessionInternal(customerId, true);
+    if (!status) throw new Error('Client not found');
+    return status;
+  }
+
   public recordMiningActivity(params: {
     customerId: string;
     packageId?: string;
@@ -3245,7 +3489,7 @@ class StorageEngine {
     hashRateTH: number;
     startedAt: string;
   }): MiningActivityRecord {
-    const aethel = round2(params.aethelEarned);
+    const aethel = round4(params.aethelEarned);
     const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
     const usdtEq = round2(aethel * tokenPrice);
     const completedAt = new Date().toISOString();
@@ -3263,28 +3507,8 @@ class StorageEngine {
       completedAt,
     };
 
+    // Only append audit log; do not mutate aethelBalance here to prevent duplicate earnings.
     this.data.miningLogs.push(record);
-
-    const userRecord = this.findUserByCustomerId(params.customerId);
-    if (userRecord) {
-      const prevAethel = userRecord.fintechState?.aethelBalance ?? 0;
-      userRecord.fintechState = {
-        sampleBalanceUSDT: userRecord.fintechState?.sampleBalanceUSDT ?? 0,
-        investedBalanceUSDT: userRecord.fintechState?.investedBalanceUSDT ?? 0,
-        aethelBalance: round2(prevAethel + aethel),
-        referralsCount: userRecord.fintechState?.referralsCount ?? 0,
-      };
-    }
-
-    if (aethel > 0) {
-      this.addNotification({
-        customerId: params.customerId,
-        title: 'Mining Cycle Completed',
-        message: `24-hour mining session closed with +${aethel.toFixed(2)} AETHEL ($${usdtEq.toFixed(2)} USD eq.) accrued.`,
-        type: 'MINING',
-      });
-    }
-
     this.saveData();
     return record;
   }

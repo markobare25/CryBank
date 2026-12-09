@@ -164,6 +164,10 @@ app.get('/api/public/settings', (_req: Request, res: Response) => {
   res.json({ settings: storage.getSettings() });
 });
 
+app.get('/api/public/time', (_req: Request, res: Response) => {
+  res.json({ nowMs: Date.now() });
+});
+
 app.get('/api/client/fintech-state', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const state = storage.getUserFintechState(req.user!.customerId);
@@ -456,7 +460,40 @@ app.post('/api/client/transfers', requireAuth, (req: AuthenticatedRequest, res: 
   }
 });
 
-// Mining Packages & Activity
+// Mining Packages, Persistent State & Activity
+app.get('/api/client/mining/state', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json({ mining: storage.getMiningState(req.user!.customerId) });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/mining/start', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const packageId = typeof req.body?.packageId === 'string' ? req.body.packageId : undefined;
+    res.json({ mining: storage.startMining(req.user!.customerId, packageId) });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/mining/sync', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json({ mining: storage.syncMining(req.user!.customerId) });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+app.post('/api/client/mining/stop', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json({ mining: storage.stopMining(req.user!.customerId) });
+  } catch (err: any) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 app.get('/api/client/mining/packages', requireAuth, (_req: AuthenticatedRequest, res: Response) => {
   res.json({ packages: storage.getMiningPackages(false) });
 });

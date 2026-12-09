@@ -7,6 +7,7 @@
 - Internal transfer recipient lookups resolve via `/accountDirectory/{lookupKey}` (`allow get` only, zero `allow list`, minimal non-sensitive fields: `userId`, `customerId`, `displayName`, `emailLower`, `status`). Transfers disallow self-transfer (`senderUserId != recipientUserId`), enforce positive amounts, and lock transfer docs from client mutation after creation.
 - Terminal states (`CONFIRMED`, `REJECTED` on deposits; `COMPLETED`, `REJECTED` on withdrawals; `MATURED`, `EARLY_WITHDRAWN`, `CANCELLED` on investments; `REJECTED`, `REPAID` on loans) are locked from client updates; only `isAdmin()` can override.
 - Catalog collections (`/investmentPlans`, `/loanOffers`, `/miningPackages`, `/wallets`, `/settings`) are readable by authenticated clients and writable exclusively by `isAdmin()`.
+- Mining earnings (`aethelBalance`, `miningActive`, `miningStartedAt`, `miningLastCheckpointAt`, `miningPackageId`) persist on `/users/{userId}` with atomic server-time transitions (`request.time`), monotonically non-decreasing `aethelBalance`, and strict per-second ceiling checks so balances cannot be reset or artificially inflated.
 - Every string field has strict `.size()` bounds and IDs match `^[a-zA-Z0-9_-]+$`.
 
 ## 2. Adversarial Protection Coverage
@@ -22,3 +23,4 @@
 10. **Client-Forged Timestamps**: Creating ledger, loan, transfer, or investment docs without `request.time` -> DENIED.
 11. **Oversized ID Poisoning**: Document IDs exceeding 128 chars or containing invalid characters -> DENIED (`isValidId`).
 12. **Unauthorized Plan/Rate Tampering**: Non-admin creating or modifying `/investmentPlans`, `/loanOffers`, `/miningPackages`, `/wallets`, or `/settings` -> DENIED.
+13. **Mining Balance Reset or Arbitrary Coin Minting**: Client attempting to decrease `aethelBalance`, modify `aethelBalance` while `miningActive == false`, or forge timestamps/earnings beyond elapsed rate bounds -> DENIED.

@@ -1,605 +1,288 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Play, Square, AlertCircle } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext.tsx';
 import {
-  Play,
-  RotateCcw,
-  Users,
-  CheckCircle2,
-  ArrowRight,
-  ArrowUpRight,
-  Clock,
-  Lock,
-  Cpu,
-  History,
-} from 'lucide-react';
-import {
-  REFERRAL_TIERS,
-  TOKEN_PRICE_USDT,
-  MAX_MINING_SECONDS,
-  CYCLE_DURATION_SECONDS,
   AETHEL_PER_SECOND,
   BASE_HASH_RATE_TH,
-  DEFAULT_MINING_PACKAGES,
-  formatMiningTimer,
+  CYCLE_DURATION_SECONDS,
   getReferralTierForCount,
   type UserFintechState,
 } from '../../lib/fintechData.ts';
 import { api } from '../../lib/api.ts';
-import type { MiningPackage, MiningActivityRecord } from '../../types/index.ts';
+import type { PersistentMiningStatus } from '../../types/index.ts';
 
 interface MiningPageProps {
   fintechState: UserFintechState;
-  onUpdateFintechState: (updater: (prev: UserFintechState) => UserFintechState) => void;
+  onUpdateFintechState?: (updater: (prev: UserFintechState) => UserFintechState) => void;
   onNavigate: (view: string) => void;
+  persistentMining?: PersistentMiningStatus | null;
+  miningReceivedAtMs?: number;
+  onMiningStatusChange?: (mining: PersistentMiningStatus, receivedAtMs: number) => void;
+  onMiningSynced?: () => void;
   embedded?: boolean;
 }
 
+const round4 = (n: number) => Math.round((Number(n) || 0) * 10000) / 10000;
+
 export const MiningPage: React.FC<MiningPageProps> = ({
   fintechState,
-  onUpdateFintechState,
   onNavigate,
+  persistentMining: externalMining,
+  miningReceivedAtMs: externalReceivedAtMs,
+  onMiningStatusChange,
+  onMiningSynced,
   embedded = false,
 }) => {
-  const [claimToast, setClaimToast] = useState<string | null>(null);
-  const [withdrawNotice, setWithdrawNotice] = useState<boolean>(false);
-  const [nowMs, setNowMs] = useState<number>(() => Date.now());
-  const [packages, setPackages] = useState<MiningPackage[]>(DEFAULT_MINING_PACKAGES);
-  const [logs, setLogs] = useState<MiningActivityRecord[]>([]);
+  const { user } = useAuth();
+  const [localMining, setLocalMining] = useState<PersistentMiningStatus | null>(
+    externalMining ?? null
+  );
+  const [localReceivedAtMs, setLocalReceivedAtMs] = useState<number>(
+    externalReceivedAtMs ?? Date.now()
+  );
+  const [loading, setLoading] = useState<boolean>(Boolean(user && !externalMining));
+  const [toggling, setToggling] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
+  const [nowClientMs, setNowClientMs] = useState<number>(() => Date.now());
+  const expirySyncTriggeredRef = useRef<boolean>(false);
 
-  const loadMiningMetadata = useCallback(async () => {
-    try {
-      const [pkgRes, logRes] = await Promise.allSettled([
-        api.getMiningPackages(),
-        api.getMiningLogs(),
-      ]);
-      if (pkgRes.status === 'fulfilled' && pkgRes.value.packages.length > 0) {
-        setPackages(pkgRes.value.packages);
-      }
-      if (logRes.status === 'fulfilled') {
-        setLogs(logRes.value.logs);
-      }
-    } catch {
-      // Non-blocking fallback
-    }
-  }, []);
+  const miningStatus = externalMining ?? localMining;
+  const receivedAtMs = externalMining
+    ? externalReceivedAtMs ?? localReceivedAtMs
+    : localReceivedAtMs;
 
-  useEffect(() => {
-    loadMiningMetadata();
-  }, [loadMiningMetadata]);
-
-  const { isMining, sessionStartedAt, sessionClosed, activePackageId } = fintechState.mining;
-  const selectedPackage =
-    packages.find((p) => p.id === activePackageId) || packages[0] || DEFAULT_MINING_PACKAGES[0];
-
-  const currentReferrals = fintechState.referralsCount;
-  const activeTier = getReferralTierForCount(currentReferrals);
-  const pkgMultiplier = selectedPackage?.multiplier || 1.0;
-  const combinedMultiplier = activeTier.miningRateMultiplier * pkgMultiplier;
-  const effectiveAethelPerSecond = AETHEL_PER_SECOND * combinedMultiplier;
-  const effectiveHashRate = Number((BASE_HASH_RATE_TH * combinedMultiplier).toFixed(2));
-  const effectiveDailyCap = Math.max(
-    activeTier.dailyMiningCapUSDT,
-    selectedPackage?.dailyCapUSDT || 5.0
+  const commitStatus = useCallback(
+    (status: PersistentMiningStatus) => {
+      const received = Date.now();
+      setLocalMining(status);
+      setLocalReceivedAtMs(received);
+      onMiningStatusChange?.(status, received);
+    },
+    [onMiningStatusChange]
   );
 
+  // Always hydrate persistent database mining state on mount/user change
   useEffect(() => {
-    if (!isMining || !sessionStartedAt) return;
-
-    const syncTick = () => {
-      const current = Date.now();
-      setNowMs(current);
-      const rawElapsed = Math.max(1, Math.floor((current - sessionStartedAt) / 1000));
-
-      if (rawElapsed >= CYCLE_DURATION_SECONDS) {
-        const finalSessionMined = MAX_MINING_SECONDS * effectiveAethelPerSecond;
-        onUpdateFintechState((prev) => {
-          if (prev.mining.sessionClosed) return prev;
-          const base = prev.mining.sessionBaseAethel ?? prev.aethelBalance;
-          const finalTotal = base + finalSessionMined;
-          return {
-            ...prev,
-            aethelBalance: finalTotal,
-            mining: {
-              ...prev.mining,
-              isMining: false,
-              sessionClosed: true,
-              sessionElapsedSeconds: MAX_MINING_SECONDS,
-              sessionMinedAethel: finalSessionMined,
-              totalMinedAethel: finalTotal,
-              hashRate: effectiveHashRate,
-              dailyCapUSDT: effectiveDailyCap,
-            },
-          };
-        });
-        api
-          .recordMiningLog({
-            packageId: selectedPackage?.id,
-            packageName: selectedPackage?.name || 'Standard Validator Node',
-            durationSeconds: MAX_MINING_SECONDS,
-            aethelEarned: finalSessionMined,
-            hashRateTH: effectiveHashRate,
-            startedAt: new Date(sessionStartedAt).toISOString(),
-          })
-          .then(() => loadMiningMetadata())
-          .catch(() => {});
-      } else {
-        onUpdateFintechState((prev) => {
-          if (!prev.mining.isMining) return prev;
-          const base = prev.mining.sessionBaseAethel ?? prev.aethelBalance;
-          const sessionMined = rawElapsed * effectiveAethelPerSecond;
-          const total = base + sessionMined;
-          return {
-            ...prev,
-            aethelBalance: total,
-            mining: {
-              ...prev.mining,
-              sessionElapsedSeconds: rawElapsed,
-              sessionMinedAethel: sessionMined,
-              totalMinedAethel: total,
-              hashRate: effectiveHashRate,
-              dailyCapUSDT: effectiveDailyCap,
-            },
-          };
-        });
-      }
-    };
-
-    syncTick();
-    const interval = setInterval(syncTick, 1000);
-    return () => clearInterval(interval);
-  }, [
-    isMining,
-    sessionStartedAt,
-    effectiveAethelPerSecond,
-    effectiveHashRate,
-    effectiveDailyCap,
-    selectedPackage?.id,
-    selectedPackage?.name,
-    onUpdateFintechState,
-    loadMiningMetadata,
-  ]);
-
-  const rawElapsed =
-    isMining && sessionStartedAt
-      ? Math.max(1, Math.floor((nowMs - sessionStartedAt) / 1000))
-      : fintechState.mining.sessionElapsedSeconds;
-
-  const isCycleClosed = Boolean(sessionClosed) || rawElapsed >= CYCLE_DURATION_SECONDS;
-  const displayElapsed = isCycleClosed
-    ? MAX_MINING_SECONDS
-    : isMining
-    ? Math.min(MAX_MINING_SECONDS, Math.max(1, rawElapsed))
-    : 0;
-
-  const timerDisplay = formatMiningTimer(displayElapsed);
-  const minedAethel = fintechState.aethelBalance;
-  const sessionMined = fintechState.mining.sessionMinedAethel;
-
-  const selectPackage = (pkg: MiningPackage) => {
-    if (isMining) {
-      setClaimToast('Wait for the current 24-hour cycle to finish before switching packages.');
-      setTimeout(() => setClaimToast(null), 3500);
+    if (!user) {
+      setLoading(false);
+      setLocalMining(null);
       return;
     }
-    onUpdateFintechState((prev) => ({
-      ...prev,
-      mining: {
-        ...prev.mining,
-        activePackageId: pkg.id,
-        hashRate: Number((BASE_HASH_RATE_TH * activeTier.miningRateMultiplier * pkg.multiplier).toFixed(2)),
-        dailyCapUSDT: Math.max(activeTier.dailyMiningCapUSDT, pkg.dailyCapUSDT),
-      },
-    }));
-    setClaimToast(`Selected ${pkg.name}.`);
-    setTimeout(() => setClaimToast(null), 3000);
-  };
-
-  const startOrRestartMining = () => {
-    const startedAt = Date.now() - 1000;
-    setNowMs(Date.now());
-    onUpdateFintechState((prev) => ({
-      ...prev,
-      mining: {
-        ...prev.mining,
-        isMining: true,
-        sessionClosed: false,
-        sessionStartedAt: startedAt,
-        sessionElapsedSeconds: 1,
-        sessionBaseAethel: prev.aethelBalance,
-        sessionMinedAethel: effectiveAethelPerSecond,
-        hashRate: effectiveHashRate,
-        dailyCapUSDT: effectiveDailyCap,
-        activePackageId: selectedPackage?.id || 'mp-standard',
-      },
-    }));
-
+    let active = true;
+    if (!miningStatus) setLoading(true);
     api
-      .recordMiningLog({
-        packageId: selectedPackage?.id,
-        packageName: selectedPackage?.name || 'Standard Validator Node',
-        durationSeconds: 1,
-        aethelEarned: Number(effectiveAethelPerSecond.toFixed(4)),
-        hashRateTH: effectiveHashRate,
-        startedAt: new Date(startedAt).toISOString(),
+      .getMiningState()
+      .then((res) => {
+        if (!active || !res?.mining) return;
+        commitStatus(res.mining);
+        setError(null);
       })
-      .then(() => loadMiningMetadata())
-      .catch(() => {});
+      .catch((err: any) => {
+        if (active) {
+          setError(err?.message || 'Unable to load mining balance.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
 
-    setClaimToast(
-      isCycleClosed
-        ? '24H Mining Cycle restarted.'
-        : '24H Mining Cycle started.'
-    );
-    setTimeout(() => setClaimToast(null), 3500);
+    return () => {
+      active = false;
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (externalMining) {
+      setLocalMining(externalMining);
+      expirySyncTriggeredRef.current = false;
+    }
+  }, [externalMining]);
+
+  const isActive = Boolean(user && miningStatus?.miningActive);
+
+  // Smooth visual ticker only while mining is active
+  useEffect(() => {
+    if (!isActive) return;
+    setNowClientMs(Date.now());
+    const ticker = setInterval(() => {
+      setNowClientMs(Date.now());
+    }, 250);
+    return () => clearInterval(ticker);
+  }, [isActive]);
+
+  const fallbackTier = getReferralTierForCount(fintechState.referralsCount);
+  const ratePerSecond =
+    miningStatus?.ratePerSecond ?? AETHEL_PER_SECOND * fallbackTier.miningRateMultiplier;
+  const hashRateTH =
+    miningStatus?.hashRateTH ??
+    Number((BASE_HASH_RATE_TH * fallbackTier.miningRateMultiplier).toFixed(2));
+
+  const dbBalance = user
+    ? miningStatus?.aethelBalance ?? fintechState.aethelBalance ?? 0
+    : 0;
+
+  let displayCoins = dbBalance;
+  if (
+    isActive &&
+    miningStatus?.miningStartedAt &&
+    typeof miningStatus.serverNowMs === 'number'
+  ) {
+    const clockOffsetMs = miningStatus.serverNowMs - receivedAtMs;
+    const approxServerNowMs = nowClientMs + clockOffsetMs;
+    const checkpointMs =
+      miningStatus.miningLastCheckpointAt ?? miningStatus.miningStartedAt;
+    const cycleEndMs =
+      miningStatus.miningStartedAt + CYCLE_DURATION_SECONDS * 1000;
+    const effectiveNowMs = Math.min(approxServerNowMs, cycleEndMs);
+    const deltaSeconds = Math.max(0, (effectiveNowMs - checkpointMs) / 1000);
+    displayCoins = round4(dbBalance + deltaSeconds * ratePerSecond);
+
+    if (approxServerNowMs >= cycleEndMs && !expirySyncTriggeredRef.current) {
+      expirySyncTriggeredRef.current = true;
+      api
+        .syncMining()
+        .then((res) => {
+          if (res?.mining) {
+            commitStatus(res.mining);
+            onMiningSynced?.();
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  const handleCircleToggle = async () => {
+    if (!user) {
+      onNavigate('sign-in');
+      return;
+    }
+    if (toggling || loading) return;
+    setToggling(true);
+    setError(null);
+
+    try {
+      if (isActive) {
+        const res = await api.stopMining();
+        if (res?.mining) {
+          commitStatus(res.mining);
+          onMiningSynced?.();
+        }
+      } else {
+        expirySyncTriggeredRef.current = false;
+        const res = await api.startMining(miningStatus?.miningPackageId);
+        if (res?.mining) {
+          commitStatus(res.mining);
+          onMiningSynced?.();
+        }
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update mining state.');
+    } finally {
+      setToggling(false);
+    }
   };
-
-  const cycleProgressPercent = Math.min(100, (displayElapsed / MAX_MINING_SECONDS) * 100);
-  const usdtEquivalent = (minedAethel * TOKEN_PRICE_USDT).toFixed(2);
-  const sessionUsdtEquivalent = (sessionMined * TOKEN_PRICE_USDT).toFixed(2);
 
   return (
     <div
       className={`w-full ${
-        embedded ? 'space-y-5' : 'max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-6'
-      } text-[#1A1D26]`}
+        embedded ? 'py-2' : 'max-w-md mx-auto px-4 py-10'
+      } text-[#1A1D26] flex flex-col items-center`}
     >
-      {/* Header Strip */}
-      {!embedded && (
-        <div className="aeth-gradient text-white rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
-          <div>
-            <div className="text-xs font-semibold text-white/85">24-Hour Session</div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">AETHEL Mining</h1>
-          </div>
-          <div className="text-xs font-mono bg-white/20 px-4 py-2 rounded-2xl backdrop-blur-xs">
-            1 AETHEL = <strong>${TOKEN_PRICE_USDT.toFixed(3)} USDT</strong>
-          </div>
+      <div className="w-full max-w-md aeth-card p-6 sm:p-8 flex flex-col items-center text-center space-y-6">
+        {/* Mining Status */}
+        <div
+          data-testid="mining-status-badge"
+          className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-xs font-bold ${
+            isActive
+              ? 'bg-emerald-50 text-emerald-700'
+              : 'bg-[#F3F2F8] text-[#6B7280]'
+          }`}
+        >
+          <span
+            className={`w-2.5 h-2.5 rounded-full ${
+              isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+            }`}
+          />
+          <span>{isActive ? 'Mining Active' : 'Mining Stopped'}</span>
         </div>
-      )}
 
-      {claimToast && (
-        <div className="p-3.5 rounded-2xl bg-[#FFF0E5] text-[#D95800] text-xs font-semibold flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 shrink-0 text-[#FA6800]" />
-          <span>{claimToast}</span>
-        </div>
-      )}
-
-      {/* Main Mining Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        <div className="lg:col-span-7 min-w-0 aeth-card p-5 sm:p-7 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-5 pb-3 border-b border-slate-100">
-            <div className="flex items-center gap-2">
-              <span
-                className={`inline-block w-2.5 h-2.5 rounded-full ${
-                  isMining ? 'bg-emerald-500' : isCycleClosed ? 'bg-[#FA6800]' : 'bg-slate-400'
-                }`}
-              />
-              <span className="font-bold text-[#1A1D26]">
-                {isMining ? 'Mining Active' : isCycleClosed ? 'Cycle Complete' : 'Ready'}
-              </span>
-            </div>
-            <div className="font-mono text-[#6B7280]">
-              Rate:{' '}
-              <span className="font-bold text-[#FA6800] tabular-nums">
-                {effectiveHashRate.toFixed(2)} TH/s ({Math.round(combinedMultiplier * 100)}%)
-              </span>
-            </div>
+        {error && (
+          <div className="w-full p-3 rounded-xl bg-rose-50 text-rose-700 text-xs flex items-center justify-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
           </div>
+        )}
 
-          <div className="relative py-4 flex flex-col items-center justify-center text-center">
-            <div className="relative w-48 h-48 sm:w-56 sm:h-56 flex items-center justify-center">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 120 120">
-                <defs>
-                  <linearGradient id="miningRingGrad" x1="0" y1="0" x2="1" y2="1">
-                    <stop offset="0%" stopColor="#D81B60" />
-                    <stop offset="100%" stopColor="#FA6800" />
-                  </linearGradient>
-                </defs>
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="52"
-                  stroke="#F3F2F8"
-                  strokeWidth="7"
-                  fill="transparent"
-                />
-                <circle
-                  cx="60"
-                  cy="60"
-                  r="52"
-                  stroke="url(#miningRingGrad)"
-                  strokeWidth="7"
-                  strokeDasharray={2 * Math.PI * 52}
-                  strokeDashoffset={2 * Math.PI * 52 * (1 - cycleProgressPercent / 100)}
-                  strokeLinecap="round"
-                  fill="transparent"
-                  className="transition-all duration-700 ease-out"
-                />
-              </svg>
+        {/* Main Interactive Mining Circle */}
+        <button
+          type="button"
+          onClick={handleCircleToggle}
+          disabled={toggling || loading}
+          aria-pressed={isActive}
+          aria-label={isActive ? 'Stop Mining' : 'Start Mining'}
+          data-testid="mining-circle-button"
+          className={`group relative w-56 h-56 sm:w-64 sm:h-64 rounded-full p-[7px] transition-transform duration-200 active:scale-[0.98] focus:outline-none cursor-pointer disabled:opacity-75 ${
+            isActive
+              ? 'aeth-gradient shadow-[0_12px_36px_rgba(216,27,96,0.28)]'
+              : 'bg-gradient-to-br from-[#D81B60]/70 via-[#E53935]/70 to-[#FA6800]/70 hover:from-[#D81B60] hover:to-[#FA6800] shadow-md'
+          }`}
+        >
+          <div className="w-full h-full rounded-full bg-white flex flex-col items-center justify-center px-5 space-y-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
+              Mined Coins
+            </span>
 
-              <div className="absolute inset-7 rounded-full bg-[#FFF0E5] flex flex-col items-center justify-center px-3 text-center">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#FA6800] mb-1">
-                  Mined
-                </span>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-[#1A1D26] leading-none max-w-full truncate">
-                  {minedAethel.toLocaleString(undefined, {
-                    minimumFractionDigits: 2,
-                    maximumFractionDigits: 2,
+            <div
+              data-testid="mined-coins-value"
+              className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26] leading-tight max-w-full truncate"
+            >
+              {loading
+                ? '...'
+                : displayCoins.toLocaleString(undefined, {
+                    minimumFractionDigits: 4,
+                    maximumFractionDigits: 4,
                   })}
-                </div>
-                <span className="text-[11px] font-bold text-[#6B7280] mt-1">AETHEL</span>
-                <span className="text-[11px] font-mono tabular-nums text-emerald-600 mt-1 font-semibold">
-                  ≈ ${usdtEquivalent}
-                </span>
-              </div>
             </div>
 
-            <div className="mt-5 space-y-1">
-              <div className="text-xs text-[#6B7280] flex items-center justify-center gap-1.5 font-medium">
-                <Clock className="w-3.5 h-3.5 text-[#FA6800]" />
-                <span>24H Timer (00:00:01 – 23:59:59)</span>
-              </div>
-              <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26]">
-                {timerDisplay}
-              </div>
-            </div>
-          </div>
+            <span className="text-xs font-extrabold tracking-wider text-[#FA6800]">
+              AETHEL
+            </span>
 
-          <div className="pt-5 border-t border-slate-100">
-            {isCycleClosed ? (
-              <button
-                type="button"
-                onClick={startOrRestartMining}
-                className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                <span>Restart 24H Mining</span>
-              </button>
-            ) : isMining ? (
-              <div className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-emerald-50 text-emerald-700 font-bold text-sm flex items-center justify-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <span>Mining Active</span>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={startOrRestartMining}
-                className="w-full min-h-[46px] py-3 px-6 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                <span>Start Mining (24H)</span>
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="lg:col-span-5 min-w-0 space-y-5 flex flex-col justify-between">
-          <div className="aeth-card p-5 sm:p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
-              <span className="text-xs font-semibold text-[#6B7280]">Mining Balance</span>
-              <span className="text-[11px] font-mono text-[#6B7280]">{selectedPackage?.name}</span>
-            </div>
-
-            <div className="space-y-1">
-              <div className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26] break-words">
-                {minedAethel.toLocaleString(undefined, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })}
-                <span className="text-sm font-semibold text-[#FA6800] ml-2">AETHEL</span>
-              </div>
-              <div className="text-sm font-mono tabular-nums text-emerald-600 font-semibold">
-                ≈ ${usdtEquivalent} USDT
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              <button
-                type="button"
-                onClick={() => setWithdrawNotice(true)}
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-2xl bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <ArrowUpRight className="w-4 h-4" />
-                <span>Withdraw to Balance</span>
-              </button>
-              {withdrawNotice && (
-                <div className="p-3 rounded-2xl bg-[#FFF0E5] text-[#D95800] text-xs font-bold flex items-center gap-2">
-                  <Lock className="w-4 h-4 shrink-0" />
-                  <span>Awaiting KYC settlement release</span>
-                </div>
+            <span
+              className={`mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
+                isActive
+                  ? 'bg-rose-50 text-[#D81B60] group-hover:bg-rose-100'
+                  : 'bg-[#FFF0E5] text-[#FA6800] group-hover:bg-[#FFE3CF]'
+              }`}
+            >
+              {isActive ? (
+                <>
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  <span>{toggling ? 'Stopping...' : 'Tap to Stop'}</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  <span>
+                    {toggling ? 'Starting...' : user ? 'Tap to Start' : 'Sign In to Mine'}
+                  </span>
+                </>
               )}
-            </div>
-
-            <div className="p-4 rounded-2xl bg-[#F3F2F8] font-mono text-xs space-y-2 tabular-nums">
-              <div className="flex justify-between text-[#6B7280]">
-                <span>Current Cycle:</span>
-                <span className="font-bold text-[#FA6800]">+{sessionMined.toFixed(2)} AETHEL</span>
-              </div>
-              <div className="flex justify-between text-[#6B7280]">
-                <span>Session Value:</span>
-                <span className="font-bold text-[#1A1D26]">+${sessionUsdtEquivalent} USDT</span>
-              </div>
-            </div>
+            </span>
           </div>
+        </button>
 
-          <div className="rounded-2xl bg-[#FFF0E5] p-5 space-y-3 shadow-xs">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-9 h-9 rounded-full bg-[#FA6800] text-white flex items-center justify-center shrink-0">
-                  <Users className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-bold text-[#1A1D26]">
-                    {activeTier.name} ({fintechState.referralsCount})
-                  </div>
-                  <div className="text-[11px] text-[#FA6800] font-mono font-semibold">
-                    {activeTier.miningRatePercent}% · Cap ${effectiveDailyCap}/day
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('referrals')}
-                className="min-h-[38px] text-xs font-bold px-4 py-2 rounded-full bg-[#FA6800] hover:bg-[#E05A00] text-white cursor-pointer"
-              >
-                Upgrade
-              </button>
-            </div>
-            <p className="text-xs text-[#6B7280]">
-              Referrals boost mining speed up to 500% and earn 1.5% commission on investments.
-            </p>
-          </div>
-        </div>
-      </div>
-
-      {/* Validator Packages */}
-      {packages.length > 0 && (
-        <div className="aeth-card p-5 sm:p-6 space-y-4">
-          <h3 className="text-base font-bold text-[#1A1D26] flex items-center gap-2">
-            <Cpu className="w-4 h-4 text-[#FA6800]" />
-            <span>Mining Nodes</span>
-          </h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {packages.map((pkg) => {
-              const isSelected = selectedPackage?.id === pkg.id;
-              return (
-                <button
-                  key={pkg.id}
-                  type="button"
-                  onClick={() => selectPackage(pkg)}
-                  className={`p-4 rounded-2xl text-left transition-all space-y-2 cursor-pointer ${
-                    isSelected
-                      ? 'bg-[#FFF0E5] ring-2 ring-[#FA6800]'
-                      : 'bg-[#F3F2F8] hover:bg-slate-200/70'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-bold text-[#1A1D26]">{pkg.name}</span>
-                    <span className="text-xs font-mono font-bold text-[#FA6800]">
-                      {pkg.multiplier}x
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#6B7280]">{pkg.description}</p>
-                  <div className="flex items-center justify-between pt-2 border-t border-black/5 text-[11px] font-mono text-[#6B7280]">
-                    <span>{pkg.hashRateTH} TH/s</span>
-                    <span>Cap ${pkg.dailyCapUSDT}/day</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Tier Matrix */}
-      <div className="aeth-card overflow-hidden">
-        <div className="p-5 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-[#1A1D26]">Referral Mining Tiers</h3>
-            <p className="text-xs text-[#6B7280]">Daily mining caps scale with referrals</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('referrals')}
-            className="text-xs font-bold text-[#FA6800] hover:underline flex items-center gap-1 cursor-pointer"
+        {/* Mining Rate */}
+        <div className="w-full pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
+          <span className="font-semibold text-[#6B7280]">Mining Rate</span>
+          <span
+            data-testid="mining-rate-value"
+            className="font-mono font-bold tabular-nums text-[#FA6800]"
           >
-            <span>Referrals</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="w-full overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#F3F2F8] text-[#6B7280] font-semibold">
-              <tr>
-                <th className="py-3 px-5">Tier</th>
-                <th className="py-3 px-5">Referrals</th>
-                <th className="py-3 px-5">Rate</th>
-                <th className="py-3 px-5">Daily Cap</th>
-                <th className="py-3 px-5">Comm.</th>
-                <th className="py-3 px-5 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {REFERRAL_TIERS.map((tier) => {
-                const isCurrent = activeTier.level === tier.level;
-                return (
-                  <tr key={tier.level} className={isCurrent ? 'bg-[#FFF0E5]/60 font-semibold' : ''}>
-                    <td className="py-3.5 px-5 font-semibold text-[#1A1D26]">{tier.name}</td>
-                    <td className="py-3.5 px-5 text-[#6B7280] font-mono">
-                      {tier.maxReferrals === null
-                        ? `${tier.minReferrals}+`
-                        : `${tier.minReferrals}–${tier.maxReferrals}`}
-                    </td>
-                    <td className="py-3.5 px-5 font-mono tabular-nums text-emerald-600 font-bold">
-                      {tier.miningRatePercent}%
-                    </td>
-                    <td className="py-3.5 px-5 font-mono tabular-nums text-[#FA6800] font-bold">
-                      ${tier.dailyMiningCapUSDT.toFixed(2)}
-                    </td>
-                    <td className="py-3.5 px-5 font-mono text-[#6B7280]">
-                      {(tier.commissionRate * 100).toFixed(1)}%
-                    </td>
-                    <td className="py-3.5 px-5 text-right">
-                      {isCurrent ? (
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#FA6800]">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>Active</span>
-                        </span>
-                      ) : activeTier.level > tier.level ? (
-                        <span className="text-[11px] text-[#6B7280]">Unlocked</span>
-                      ) : (
-                        <span className="text-[11px] text-[#6B7280]/60">Locked</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+            {ratePerSecond.toFixed(4)} AETHEL/s · {hashRateTH.toFixed(2)} TH/s
+          </span>
         </div>
       </div>
-
-      {/* Logs */}
-      {logs.length > 0 && (
-        <div className="aeth-card overflow-hidden">
-          <div className="p-5 sm:p-6 border-b border-slate-100 flex items-center gap-2">
-            <History className="w-4 h-4 text-[#FA6800]" />
-            <h3 className="text-base font-bold text-[#1A1D26]">Mining Logs</h3>
-          </div>
-          <div className="w-full overflow-x-auto">
-            <table className="w-full text-left text-xs font-mono tabular-nums">
-              <thead className="bg-[#F3F2F8] text-[#6B7280]">
-                <tr>
-                  <th className="py-3 px-5">Time</th>
-                  <th className="py-3 px-5">Node</th>
-                  <th className="py-3 px-5">Rate</th>
-                  <th className="py-3 px-5">AETHEL</th>
-                  <th className="py-3 px-5 text-right">USD</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {logs.slice(0, 10).map((log) => (
-                  <tr key={log.id}>
-                    <td className="py-3 px-5 text-[#6B7280]">
-                      {new Date(log.completedAt).toLocaleString()}
-                    </td>
-                    <td className="py-3 px-5 font-sans font-semibold text-[#1A1D26]">
-                      {log.packageName}
-                    </td>
-                    <td className="py-3 px-5 text-[#6B7280]">{log.hashRateTH} TH/s</td>
-                    <td className="py-3 px-5 text-[#FA6800] font-bold">
-                      +{log.aethelEarned.toFixed(4)}
-                    </td>
-                    <td className="py-3 px-5 text-right text-emerald-600 font-bold">
-                      +${log.usdtEquivalent.toFixed(2)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
