@@ -238,63 +238,88 @@ export const MiningPage: React.FC<MiningPageProps> = ({
         )}
 
         {/* Main Interactive Mining Circle */}
-        <button
-          type="button"
-          onClick={handleCircleToggle}
-          disabled={toggling || loading}
-          aria-pressed={isActive}
-          aria-label={isActive ? 'Stop Mining' : 'Start Mining'}
-          data-testid="mining-circle-button"
-          className={`group relative w-56 h-56 sm:w-64 sm:h-64 rounded-full p-[7px] transition-transform duration-200 active:scale-[0.98] focus:outline-none cursor-pointer disabled:opacity-75 ${
-            isActive
-              ? 'aeth-gradient shadow-[0_12px_36px_rgba(216,27,96,0.28)]'
-              : 'bg-gradient-to-br from-[#D81B60]/70 via-[#E53935]/70 to-[#FA6800]/70 hover:from-[#D81B60] hover:to-[#FA6800] shadow-md'
-          }`}
-        >
-          <div className="w-full h-full rounded-full bg-white flex flex-col items-center justify-center px-5 space-y-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-[#6B7280]">
-              Mined Coins
-            </span>
+        {(() => {
+          const formattedCoins = loading
+            ? '...'
+            : displayCoins.toLocaleString(undefined, {
+                minimumFractionDigits: 4,
+                maximumFractionDigits: 4,
+              });
+          const len = formattedCoins.length;
+          const coinSizeClass =
+            len <= 9
+              ? 'text-3xl sm:text-4xl'
+              : len <= 12
+              ? 'text-2xl sm:text-3xl'
+              : len <= 15
+              ? 'text-[17px] sm:text-[21px]'
+              : len <= 18
+              ? 'text-[14px] sm:text-[17px]'
+              : 'text-[12px] sm:text-[14px]';
 
-            <div
-              data-testid="mined-coins-value"
-              className="text-2xl sm:text-3xl font-extrabold font-mono tabular-nums text-[#1A1D26] leading-tight max-w-full truncate"
-            >
-              {loading
-                ? '...'
-                : displayCoins.toLocaleString(undefined, {
-                    minimumFractionDigits: 4,
-                    maximumFractionDigits: 4,
-                  })}
-            </div>
-
-            <span className="text-xs font-extrabold tracking-wider text-[#FA6800]">
-              HSBC
-            </span>
-
-            <span
-              className={`mt-1 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-bold transition-colors ${
-                isActive
-                  ? 'bg-rose-50 text-[#D81B60] group-hover:bg-rose-100'
-                  : 'bg-[#FFF0E5] text-[#FA6800] group-hover:bg-[#FFE3CF]'
-              }`}
-            >
-              {isActive ? (
-                <>
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  <span>{toggling ? 'Stopping...' : 'Tap to Stop'}</span>
-                </>
-              ) : (
-                <>
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span>
-                    {toggling ? 'Starting...' : user ? 'Tap to Start' : 'Sign In to Mine'}
-                  </span>
-                </>
+          return (
+            <div className="relative flex items-center justify-center">
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="mining-blue-halo pointer-events-none absolute -inset-2.5 rounded-full bg-blue-500/25 ring-4 ring-blue-500/45"
+                />
               )}
-            </span>
-          </div>
-        </button>
+              <button
+                type="button"
+                onClick={handleCircleToggle}
+                disabled={toggling || loading}
+                aria-pressed={isActive}
+                aria-label={isActive ? 'STOP' : 'START'}
+                data-testid="mining-circle-button"
+                className={`group relative w-64 h-64 sm:w-72 sm:h-72 rounded-full p-[8px] transition-transform duration-200 active:scale-[0.98] focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/40 cursor-pointer disabled:opacity-75 ${
+                  isActive
+                    ? 'bg-[#1D4ED8] shadow-[0_0_32px_rgba(37,99,235,0.45)]'
+                    : 'bg-gradient-to-br from-[#D81B60]/80 via-[#E53935]/80 to-[#FA6800]/80 hover:from-[#D81B60] hover:to-[#FA6800] shadow-md'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="mining-blue-ring pointer-events-none absolute inset-0 rounded-full bg-gradient-to-br from-sky-400 via-blue-500 to-blue-700"
+                  />
+                )}
+                <div className="relative z-10 w-full h-full rounded-full bg-white flex flex-col items-center justify-center px-4 gap-2.5">
+                  <div
+                    data-testid="mined-coins-value"
+                    className={`${coinSizeClass} font-extrabold font-mono tabular-nums tracking-tight text-[#1A1D26] leading-tight whitespace-nowrap max-w-full`}
+                  >
+                    {formattedCoins}
+                  </div>
+
+                  <span className="text-xs font-extrabold tracking-wider text-[#FA6800]">
+                    HSBC
+                  </span>
+
+                  <span
+                    className={`mt-0.5 inline-flex items-center gap-1.5 px-5 py-2 rounded-full text-xs font-extrabold tracking-wider uppercase transition-colors ${
+                      isActive
+                        ? 'bg-blue-50 text-blue-700 group-hover:bg-blue-100'
+                        : 'bg-[#FFF0E5] text-[#FA6800] group-hover:bg-[#FFE3CF]'
+                    }`}
+                  >
+                    {isActive ? (
+                      <>
+                        <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>STOP</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-3.5 h-3.5 fill-current shrink-0" />
+                        <span>START</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Mining Rate */}
         <div className="w-full pt-4 border-t border-slate-100 flex items-center justify-between text-xs">
