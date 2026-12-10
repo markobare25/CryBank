@@ -10,6 +10,7 @@
 - Mining earnings (`aethelBalance`, `miningActive`, `miningStartedAt`, `miningLastCheckpointAt`, `miningPackageId`) persist on `/users/{userId}` with atomic server-time transitions (`request.time`), monotonically non-decreasing `aethelBalance`, and strict per-second ceiling checks so balances cannot be reset or artificially inflated.
 - Administrative balance adjustments (`ADMIN_BALANCE_ADJUSTMENT` ledger entries), administrative mining coin adjustments (`ADMIN_ADJUSTMENT` mining logs), and `/users/{userId}` account deletion or suspension (`status == 'SUSPENDED'`) are restricted exclusively to `isAdmin()`. Suspended accounts are blocked from client-side operational mutations and terminated on active backend requests.
 - Customer support threads at `/supportThreads/{userId}` and `/supportThreads/{userId}/messages/{messageId}` enforce strict owner-or-admin read/create access, forbid arbitrary thread listing by non-admins, and disallow message tampering after creation.
+- Referral attribution uses non-PII `/referralCodes/{code}` lookup (`allow get` only, zero `allow list`), deterministic referee-keyed `/referrals/ref_{refereeUid}` (disallowing self-referrals, duplicate referrals, and pre-KYC verification status), and admin-only immutable `/referralCommissions/{commissionId}` payouts at 1.5% on actual accrued referee investment profits only.
 - Every string field has strict `.size()` bounds and IDs match `^[a-zA-Z0-9_-]+$`.
 
 ## 2. Adversarial Protection Coverage
@@ -27,3 +28,5 @@
 12. **Unauthorized Plan/Rate Tampering**: Non-admin creating or modifying `/investmentPlans`, `/loanOffers`, `/miningPackages`, `/wallets`, or `/settings` -> DENIED.
 13. **Mining Balance Reset or Arbitrary Coin Minting**: Client attempting to decrease `aethelBalance`, modify `aethelBalance` while `miningActive == false`, or forge timestamps/earnings beyond elapsed rate bounds -> DENIED.
 14. **Suspended Account Access**: Suspended client attempting financial mutations or API operations -> DENIED (`status == 'ACTIVE'` / `ACCOUNT_BLOCKED`).
+15. **Self-Referral or Unverified Referral Fraud**: Creating `/referrals/ref_{uid}` with `referrerUserId == refereeUserId` or pre-setting `verificationStatus == 'VERIFIED'` / fake `commissionEarnedUSD` -> DENIED.
+16. **Unauthorized Commission Minting**: Non-admin creating or modifying `/referralCommissions/{id}`, `REFERRAL_COMMISSION` ledger entries, or `referralEarningsUSD` -> DENIED.

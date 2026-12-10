@@ -30,7 +30,12 @@ export interface User {
   status: AccountStatus;
   twoFactorEnabled: boolean;
   referralCode?: string;
+  ownReferralCode?: string;
   referredBy?: string;
+  referredByUserId?: string;
+  referredByCustomerId?: string;
+  referredByCode?: string;
+  referralEarningsUSD?: number;
   createdAt: string;
 }
 
@@ -401,6 +406,7 @@ export type LedgerTransactionType =
   | 'TRANSFER_OUT'
   | 'TRANSFER_IN'
   | 'MINING_CLAIM'
+  | 'REFERRAL_COMMISSION'
   | 'FEE_CHARGED'
   | 'ADMIN_BALANCE_ADJUSTMENT';
 
@@ -494,7 +500,7 @@ export interface NotificationItem {
   customerId: string;
   title: string;
   message: string;
-  type: 'DEPOSIT' | 'INVESTMENT' | 'EARNINGS' | 'WITHDRAWAL' | 'TRANSFER' | 'LOAN' | 'MINING' | 'SECURITY' | 'SYSTEM';
+  type: 'DEPOSIT' | 'INVESTMENT' | 'EARNINGS' | 'WITHDRAWAL' | 'TRANSFER' | 'LOAN' | 'MINING' | 'REFERRAL' | 'SECURITY' | 'SYSTEM';
   read: boolean;
   timestamp: string;
 }
@@ -598,6 +604,53 @@ export interface AdminAuthStatus {
   email: string;
   passwordConfigured: boolean;
   envConfigured: boolean;
+}
+
+export type ReferralVerificationStatus = 'PENDING' | 'VERIFIED';
+export type ReferralInvestmentStatus = 'NONE' | 'ACTIVE' | 'MATURED';
+
+export interface ReferralRecord {
+  id: string;
+  referrerUserId: string;
+  referrerCustomerId: string;
+  referrerCode: string;
+  refereeUserId: string;
+  refereeCustomerId: string;
+  refereeName: string;
+  refereeIdentifier: string;
+  registeredAt: string;
+  verificationStatus: ReferralVerificationStatus;
+  verifiedAt?: string;
+  investmentStatus: ReferralInvestmentStatus;
+  totalInvestedUSD: number;
+  totalProfitGeneratedUSD: number;
+  commissionEarnedUSD: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReferralCommissionRecord {
+  id: string;
+  idempotencyKey: string;
+  referralId: string;
+  referrerUserId: string;
+  referrerCustomerId: string;
+  refereeUserId: string;
+  refereeCustomerId: string;
+  investmentId: string;
+  profitLedgerId: string;
+  profitAmountUSD: number;
+  commissionRate: number;
+  commissionUSD: number;
+  createdAt: string;
+}
+
+export interface ReferralSummary {
+  referralCode: string;
+  verifiedReferralsCount: number;
+  totalReferralEarningsUSD: number;
+  commissionRate: number;
+  referrals: ReferralRecord[];
 }
 
 export interface InvitedFriend {

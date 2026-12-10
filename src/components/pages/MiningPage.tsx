@@ -5,7 +5,6 @@ import {
   AETHEL_PER_SECOND,
   BASE_HASH_RATE_TH,
   CYCLE_DURATION_SECONDS,
-  getReferralTierForCount,
   type UserFintechState,
 } from '../../lib/fintechData.ts';
 import { api } from '../../lib/api.ts';
@@ -135,12 +134,9 @@ export const MiningPage: React.FC<MiningPageProps> = ({
     return () => clearInterval(ticker);
   }, [isActive]);
 
-  const fallbackTier = getReferralTierForCount(fintechState.referralsCount);
-  const ratePerSecond =
-    miningStatus?.ratePerSecond ?? AETHEL_PER_SECOND * fallbackTier.miningRateMultiplier;
+  const ratePerSecond = miningStatus?.ratePerSecond ?? AETHEL_PER_SECOND;
   const hashRateTH =
-    miningStatus?.hashRateTH ??
-    Number((BASE_HASH_RATE_TH * fallbackTier.miningRateMultiplier).toFixed(2));
+    miningStatus?.hashRateTH ?? Number(BASE_HASH_RATE_TH.toFixed(2));
 
   const dbBalance = user
     ? miningStatus?.aethelBalance ?? fintechState.aethelBalance ?? 0

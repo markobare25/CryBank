@@ -80,6 +80,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'uid', 'customerId', 'fullName', 'email', 'phone', 'country', 'role',
         'kycStatus', 'isVerified', 'kycDetails', 'status', 'twoFactorEnabled', 'referralCode',
+        'ownReferralCode', 'referredByUserId', 'referredByCustomerId', 'referredByCode', 'referralEarningsUSD',
         'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance',
         'referralsCount', 'miningActive', 'miningStartedAt', 'miningLastCheckpointAt', 'miningPackageId',
         'tasksCompletedCount', 'completedTaskIds', 'dailyStreak',
@@ -98,6 +99,11 @@ service cloud.firestore {
       && data.status in ['ACTIVE', 'SUSPENDED']
       && data.twoFactorEnabled is bool
       && (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() <= 40))
+      && (!('ownReferralCode' in data) || (data.ownReferralCode is string && data.ownReferralCode.size() >= 4 && data.ownReferralCode.size() <= 40))
+      && (!('referredByUserId' in data) || isValidId(data.referredByUserId))
+      && (!('referredByCustomerId' in data) || isValidId(data.referredByCustomerId))
+      && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40))
+      && (!('referralEarningsUSD' in data) || (data.referralEarningsUSD is number && data.referralEarningsUSD >= 0))
       && data.sampleBalanceUSDT is number && data.sampleBalanceUSDT >= 0
       && data.investedBalanceUSDT is number && data.investedBalanceUSDT >= 0
       && data.aethelBalance is number && data.aethelBalance >= 0
@@ -504,7 +510,7 @@ service cloud.firestore {
         'INVESTMENT_PRINCIPAL_RELEASE', 'INVESTMENT_EARLY_EXIT',
         'WITHDRAWAL_LOCK', 'WITHDRAWAL_PROCESSED', 'WITHDRAWAL_REFUND',
         'LOAN_DISBURSED', 'LOAN_REPAYMENT', 'LOAN_COLLATERAL_LOCK', 'LOAN_COLLATERAL_RELEASE',
-        'TRANSFER_OUT', 'TRANSFER_IN',
+        'TRANSFER_OUT', 'TRANSFER_IN', 'REFERRAL_COMMISSION',
         'MINING_CLAIM', 'FEE_CHARGED', 'ADMIN_BALANCE_ADJUSTMENT'
       ]
       && data.amountUSD is number
@@ -525,7 +531,7 @@ service cloud.firestore {
       && isValidId(data.customerId)
       && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
       && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
-      && data.type in ['DEPOSIT', 'INVESTMENT', 'EARNINGS', 'WITHDRAWAL', 'TRANSFER', 'LOAN', 'MINING', 'SECURITY', 'SYSTEM']
+      && data.type in ['DEPOSIT', 'INVESTMENT', 'EARNINGS', 'REFERRAL', 'WITHDRAWAL', 'TRANSFER', 'LOAN', 'MINING', 'SECURITY', 'SYSTEM']
       && data.read is bool
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
@@ -646,6 +652,76 @@ service cloud.firestore {
       && data.createdAt is timestamp;
     }
 
+    function isValidReferralCodeLookup(data) {
+      return data.keys().hasAll(['userId', 'customerId', 'ownReferralCode', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'customerId', 'ownReferralCode', 'status', 'updatedAt'])
+        && isValidId(data.userId)
+        && isValidId(data.customerId)
+        && data.ownReferralCode is string && data.ownReferralCode.size() >= 4 && data.ownReferralCode.size() <= 40
+        && data.status in ['ACTIVE', 'SUSPENDED']
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralRecord(data) {
+      return data.keys().hasAll([
+        'referrerUserId', 'referrerCustomerId', 'referrerCode',
+        'refereeUserId', 'refereeCustomerId', 'refereeName', 'refereeIdentifier',
+        'registeredAt', 'verificationStatus', 'investmentStatus',
+        'totalInvestedUSD', 'totalProfitGeneratedUSD', 'commissionEarnedUSD',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'referrerUserId', 'referrerCustomerId', 'referrerCode',
+        'refereeUserId', 'refereeCustomerId', 'refereeName', 'refereeIdentifier',
+        'registeredAt', 'verificationStatus', 'verifiedAt', 'investmentStatus',
+        'totalInvestedUSD', 'totalProfitGeneratedUSD', 'commissionEarnedUSD',
+        'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.referrerUserId)
+      && isValidId(data.referrerCustomerId)
+      && data.referrerCode is string && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 40
+      && isValidId(data.refereeUserId)
+      && isValidId(data.refereeCustomerId)
+      && data.referrerUserId != data.refereeUserId
+      && data.refereeName is string && data.refereeName.size() >= 1 && data.refereeName.size() <= 120
+      && data.refereeIdentifier is string && data.refereeIdentifier.size() >= 1 && data.refereeIdentifier.size() <= 160
+      && data.registeredAt is string && data.registeredAt.size() <= 64
+      && data.verificationStatus in ['PENDING', 'VERIFIED']
+      && (!('verifiedAt' in data) || data.verifiedAt == null || (data.verifiedAt is string && data.verifiedAt.size() <= 64))
+      && data.investmentStatus in ['NONE', 'ACTIVE', 'MATURED']
+      && data.totalInvestedUSD is number && data.totalInvestedUSD >= 0
+      && data.totalProfitGeneratedUSD is number && data.totalProfitGeneratedUSD >= 0
+      && data.commissionEarnedUSD is number && data.commissionEarnedUSD >= 0
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidReferralCommission(data) {
+      return data.keys().hasAll([
+        'idempotencyKey', 'referralId', 'referrerUserId', 'referrerCustomerId',
+        'refereeUserId', 'refereeCustomerId', 'investmentId', 'profitLedgerId',
+        'profitAmountUSD', 'commissionRate', 'commissionUSD', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'idempotencyKey', 'referralId', 'referrerUserId', 'referrerCustomerId',
+        'refereeUserId', 'refereeCustomerId', 'investmentId', 'profitLedgerId',
+        'profitAmountUSD', 'commissionRate', 'commissionUSD', 'createdAt'
+      ])
+      && data.idempotencyKey is string && data.idempotencyKey.size() >= 3 && data.idempotencyKey.size() <= 160
+      && isValidId(data.referralId)
+      && isValidId(data.referrerUserId)
+      && isValidId(data.referrerCustomerId)
+      && isValidId(data.refereeUserId)
+      && isValidId(data.refereeCustomerId)
+      && data.referrerUserId != data.refereeUserId
+      && isValidId(data.investmentId)
+      && isValidId(data.profitLedgerId)
+      && data.profitAmountUSD is number && data.profitAmountUSD > 0
+      && data.commissionRate is number && data.commissionRate > 0 && data.commissionRate <= 0.1
+      && data.commissionUSD is number && data.commissionUSD > 0
+      && data.createdAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Users (PII restricted strictly to owner or admin)
@@ -660,6 +736,8 @@ service cloud.firestore {
         && incoming().kycStatus == 'UNVERIFIED'
         && (!('isVerified' in incoming()) || incoming().isVerified == false)
         && incoming().aethelBalance == 0
+        && incoming().referralsCount == 0
+        && (!('referralEarningsUSD' in incoming()) || incoming().referralEarningsUSD == 0)
         && (!('miningActive' in incoming()) || incoming().miningActive == false)
         && (!('miningStartedAt' in incoming()) || incoming().miningStartedAt == null)
         && (!('miningLastCheckpointAt' in incoming()) || incoming().miningLastCheckpointAt == null)
@@ -734,6 +812,14 @@ service cloud.firestore {
                 && incoming().isVerified == true
                 && ('kycDetails' in incoming())
                 && isValidKycDetails(incoming().kycDetails)
+              )
+              // Action: Backfill own referral code on existing profile if absent
+              || (
+                !('ownReferralCode' in existing())
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'ownReferralCode', 'updatedAt'
+                ])
+                && ('ownReferralCode' in incoming())
               )
             )
           )
@@ -1102,6 +1188,79 @@ service cloud.firestore {
           );
         allow delete: if isValidId(userId) && isValidId(messageId) && isAdmin();
       }
+    }
+
+    // 15a. Non-PII Referral Code Lookup (get-only, zero list)
+    match /referralCodes/{code} {
+      allow get: if isValidId(code) && isSignedIn();
+      allow create, update: if isValidId(code)
+        && isSignedIn()
+        && isValidReferralCodeLookup(incoming())
+        && incoming().ownReferralCode == code
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (incoming().userId == request.auth.uid && isActiveUser()));
+      allow delete: if isValidId(code) && isAdmin();
+    }
+
+    // 15b. Verified Referral Attribution Records
+    match /referrals/{referralId} {
+      allow get: if isValidId(referralId)
+        && isSignedIn()
+        && (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(referralId)
+        && isActiveUser()
+        && isValidReferralRecord(incoming())
+        && referralId == ('ref_' + request.auth.uid)
+        && incoming().refereeUserId == request.auth.uid
+        && incoming().referrerUserId != request.auth.uid
+        && exists(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode))
+        && incoming().verificationStatus == 'PENDING'
+        && incoming().investmentStatus == 'NONE'
+        && incoming().totalInvestedUSD == 0
+        && incoming().totalProfitGeneratedUSD == 0
+        && incoming().commissionEarnedUSD == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(referralId)
+        && isValidReferralRecord(incoming())
+        && incoming().referrerUserId == existing().referrerUserId
+        && incoming().refereeUserId == existing().refereeUserId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(existing().refereeUserId)
+            && isActiveUser()
+            && (
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['verificationStatus', 'verifiedAt', 'updatedAt'])
+                && incoming().verificationStatus == 'VERIFIED'
+                && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.kycStatus == 'VERIFIED'
+              )
+              || (
+                incoming().diff(existing()).affectedKeys().hasOnly(['investmentStatus', 'totalInvestedUSD', 'updatedAt'])
+                && incoming().totalInvestedUSD >= existing().totalInvestedUSD
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(referralId) && isAdmin();
+    }
+
+    // 15c. Immutable Profit-Only Referral Commissions (1.5% admin-credited)
+    match /referralCommissions/{commissionId} {
+      allow get: if isValidId(commissionId)
+        && isSignedIn()
+        && (existing().referrerUserId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn()
+        && (existing().referrerUserId == request.auth.uid || isBootstrappedAdmin());
+      allow create: if isValidId(commissionId)
+        && isAdmin()
+        && isValidReferralCommission(incoming())
+        && incoming().createdAt == request.time;
     }
   }
 }

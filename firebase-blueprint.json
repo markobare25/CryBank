@@ -32,6 +32,11 @@
         "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
         "twoFactorEnabled": { "type": "boolean" },
         "referralCode": { "type": "string", "maxLength": 40 },
+        "ownReferralCode": { "type": "string", "maxLength": 40 },
+        "referredByUserId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredByCustomerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "referredByCode": { "type": "string", "maxLength": 40 },
+        "referralEarningsUSD": { "type": "number" },
         "sampleBalanceUSDT": { "type": "number" },
         "investedBalanceUSDT": { "type": "number" },
         "aethelBalance": { "type": "number" },
@@ -394,6 +399,7 @@
             "LOAN_COLLATERAL_RELEASE",
             "TRANSFER_OUT",
             "TRANSFER_IN",
+            "REFERRAL_COMMISSION",
             "MINING_CLAIM",
             "FEE_CHARGED",
             "ADMIN_BALANCE_ADJUSTMENT"
@@ -416,7 +422,7 @@
         "customerId": { "type": "string", "maxLength": 32 },
         "title": { "type": "string", "maxLength": 120 },
         "message": { "type": "string", "maxLength": 500 },
-        "type": { "type": "string", "enum": ["DEPOSIT", "INVESTMENT", "EARNINGS", "WITHDRAWAL", "TRANSFER", "LOAN", "MINING", "SECURITY", "SYSTEM"] },
+        "type": { "type": "string", "enum": ["DEPOSIT", "INVESTMENT", "EARNINGS", "REFERRAL", "WITHDRAWAL", "TRANSFER", "LOAN", "MINING", "SECURITY", "SYSTEM"] },
         "read": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -514,6 +520,63 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["threadId", "userId", "customerId", "senderId", "senderName", "senderRole", "body", "readByAdmin", "readByClient", "createdAt"]
+    },
+    "ReferralCodeLookup": {
+      "title": "ReferralCodeLookup",
+      "description": "Non-sensitive referral code lookup mapping a unique code to a referring client.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownReferralCode": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["ACTIVE", "SUSPENDED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "customerId", "ownReferralCode", "status", "updatedAt"]
+    },
+    "ReferralRecord": {
+      "title": "ReferralRecord",
+      "description": "Permanent referral attribution record gated by KYC verification and tracking earned 1.5% profit commissions.",
+      "type": "object",
+      "properties": {
+        "referrerUserId": { "type": "string", "maxLength": 128 },
+        "referrerCustomerId": { "type": "string", "maxLength": 32 },
+        "referrerCode": { "type": "string", "maxLength": 40 },
+        "refereeUserId": { "type": "string", "maxLength": 128 },
+        "refereeCustomerId": { "type": "string", "maxLength": 32 },
+        "refereeName": { "type": "string", "maxLength": 120 },
+        "refereeIdentifier": { "type": "string", "maxLength": 160 },
+        "registeredAt": { "type": "string", "maxLength": 64 },
+        "verificationStatus": { "type": "string", "enum": ["PENDING", "VERIFIED"] },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "investmentStatus": { "type": "string", "enum": ["NONE", "ACTIVE", "MATURED"] },
+        "totalInvestedUSD": { "type": "number" },
+        "totalProfitGeneratedUSD": { "type": "number" },
+        "commissionEarnedUSD": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referrerUserId", "referrerCustomerId", "referrerCode", "refereeUserId", "refereeCustomerId", "refereeName", "refereeIdentifier", "registeredAt", "verificationStatus", "investmentStatus", "totalInvestedUSD", "totalProfitGeneratedUSD", "commissionEarnedUSD", "createdAt", "updatedAt"]
+    },
+    "ReferralCommissionRecord": {
+      "title": "ReferralCommissionRecord",
+      "description": "Idempotent 1.5% referral commission payout generated strictly from earned referee investment profit.",
+      "type": "object",
+      "properties": {
+        "idempotencyKey": { "type": "string", "maxLength": 160 },
+        "referralId": { "type": "string", "maxLength": 128 },
+        "referrerUserId": { "type": "string", "maxLength": 128 },
+        "referrerCustomerId": { "type": "string", "maxLength": 32 },
+        "refereeUserId": { "type": "string", "maxLength": 128 },
+        "refereeCustomerId": { "type": "string", "maxLength": 32 },
+        "investmentId": { "type": "string", "maxLength": 128 },
+        "profitLedgerId": { "type": "string", "maxLength": 128 },
+        "profitAmountUSD": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionUSD": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["idempotencyKey", "referralId", "referrerUserId", "referrerCustomerId", "refereeUserId", "refereeCustomerId", "investmentId", "profitLedgerId", "profitAmountUSD", "commissionRate", "commissionUSD", "createdAt"]
     }
   },
   "firestore": {
@@ -600,6 +663,18 @@
     "/supportThreads/{userId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/SupportMessage" },
       "description": "Messages belonging to a specific client support thread."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCodeLookup" },
+      "description": "Non-sensitive referral code lookup index."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/ReferralRecord" },
+      "description": "Referral attribution records keyed deterministically per referee."
+    },
+    "/referralCommissions/{commissionId}": {
+      "schema": { "$ref": "#/entities/ReferralCommissionRecord" },
+      "description": "Idempotent 1.5% profit-only referral commission ledger records."
     }
   }
 }

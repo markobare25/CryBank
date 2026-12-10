@@ -1,6 +1,4 @@
 import type {
-  InvitedFriend,
-  ReferralTier,
   MiningState,
   InvestmentPlan,
   LoanOffer,
@@ -213,154 +211,49 @@ export function validateCryptoAddress(
   return { valid: false, reason: 'Unsupported cryptocurrency or network.' };
 }
 
-export const REFERRAL_INVESTMENT_COMMISSION_RATE = 0.015; // 1.5% of referred client's investment
+export const REFERRAL_INVESTMENT_COMMISSION_RATE = 0.015; // 1.5% of referred client's actual investment profits
 export const BORROW_MONTHLY_INTEREST_RATE = 0.015; // Default 1.5% monthly rate reference
 
-export const REFERRAL_TIERS: ReferralTier[] = [
-  {
-    level: 0,
-    name: 'Starter Tier',
-    minReferrals: 0,
-    maxReferrals: 0,
-    miningRateMultiplier: 1.0,
-    miningRatePercent: 100,
-    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
-    dailyMiningCapUSDT: 5.0,
-    perks: [
-      'Standard 100% computational mining rate (0.045 HSBC/sec)',
-      'Bronze unlocks at 10 referrals',
-      '1.5% commission on referred client investments',
-    ],
-  },
-  {
-    level: 1,
-    name: 'Bronze Tier',
-    minReferrals: 10,
-    maxReferrals: 99,
-    miningRateMultiplier: 1.5,
-    miningRatePercent: 150,
-    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
-    dailyMiningCapUSDT: 25.0,
-    perks: [
-      '150% mining rate (+50% boost) at 10 referrals',
-      '25 USDT/day mining cap',
-      '1.5% commission on referred client investments',
-    ],
-  },
-  {
-    level: 2,
-    name: 'Silver Tier',
-    minReferrals: 100,
-    maxReferrals: 249,
-    miningRateMultiplier: 2.25,
-    miningRatePercent: 225,
-    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
-    dailyMiningCapUSDT: 100.0,
-    perks: [
-      '225% mining rate (+125% boost) at 100 referrals',
-      '100 USDT/day mining cap',
-      '1.5% commission on referred client investments',
-    ],
-  },
-  {
-    level: 3,
-    name: 'Gold Tier',
-    minReferrals: 250,
-    maxReferrals: 499,
-    miningRateMultiplier: 3.5,
-    miningRatePercent: 350,
-    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
-    dailyMiningCapUSDT: 250.0,
-    perks: [
-      '350% mining rate (+250% boost) at 250 referrals',
-      '250 USDT/day mining cap',
-      '1.5% commission on referred client investments',
-    ],
-  },
-  {
-    level: 4,
-    name: 'Platinum Tier',
-    minReferrals: 500,
-    maxReferrals: null,
-    miningRateMultiplier: 5.0,
-    miningRatePercent: 500,
-    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
-    dailyMiningCapUSDT: 500.0,
-    perks: [
-      '500% mining rate (+400% boost) at 500 referrals',
-      '500 USDT/day mining cap',
-      '1.5% commission on referred client investments',
-    ],
-  },
-];
-
-export function getReferralTierForCount(referralsCount: number): ReferralTier {
-  const count = Math.max(0, Math.floor(referralsCount) || 0);
-  if (count >= 500) return REFERRAL_TIERS[4];
-  if (count >= 250) return REFERRAL_TIERS[3];
-  if (count >= 100) return REFERRAL_TIERS[2];
-  if (count >= 10) return REFERRAL_TIERS[1];
-  return REFERRAL_TIERS[0];
+export function normalizeReferralCodeInput(rawCode?: string | null): string {
+  const trimmed = (rawCode || '').trim();
+  if (!trimmed) return '';
+  let candidate = trimmed;
+  if (trimmed.includes('ref=')) {
+    try {
+      const parsedUrl = new URL(trimmed.startsWith('http') ? trimmed : `https://placeholder.local/?${trimmed}`);
+      const refParam = parsedUrl.searchParams.get('ref');
+      if (refParam) candidate = refParam;
+    } catch {
+      const match = trimmed.match(/[?&]ref=([^&#]+)/i);
+      if (match?.[1]) candidate = decodeURIComponent(match[1]);
+    }
+  }
+  return candidate.trim().toUpperCase().slice(0, 40);
 }
 
-export function getNextReferralTier(referralsCount: number): ReferralTier | null {
-  const current = getReferralTierForCount(referralsCount);
-  const nextIndex = REFERRAL_TIERS.findIndex((t) => t.level === current.level) + 1;
-  return nextIndex < REFERRAL_TIERS.length ? REFERRAL_TIERS[nextIndex] : null;
+export function generateOwnReferralCode(customerId: string, uniqueSeed?: string): string {
+  const cleanCustomer = (customerId || 'USER').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+  if (!uniqueSeed) {
+    return `HSBC-${cleanCustomer}`.slice(0, 40);
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < uniqueSeed.length; i++) {
+    hash ^= uniqueSeed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const suffix = (hash >>> 0).toString(36).toUpperCase().padStart(4, '0').slice(-4);
+  return `HSBC-${cleanCustomer}-${suffix}`.slice(0, 40);
 }
 
-export const INITIAL_INVITED_FRIENDS: InvitedFriend[] = [
-  {
-    id: 'ref-01',
-    name: 'Elena Rostova',
-    maskedEmail: 'e.ro***@zurich.ch',
-    joinedDate: '2026-10-14',
-    investedAmountUSDT: 5000.0,
-    miningActive: true,
-    commissionEarnedUSDT: 75.0,
-    tier: 'Gold',
-  },
-  {
-    id: 'ref-02',
-    name: 'Liam Chen',
-    maskedEmail: 'l.ch***@singapore.sg',
-    joinedDate: '2026-10-18',
-    investedAmountUSDT: 3200.0,
-    miningActive: true,
-    commissionEarnedUSDT: 48.0,
-    tier: 'Silver',
-  },
-  {
-    id: 'ref-03',
-    name: 'Tariq Al-Mansoor',
-    maskedEmail: 't.al***@dubai.ae',
-    joinedDate: '2026-10-22',
-    investedAmountUSDT: 8000.0,
-    miningActive: true,
-    commissionEarnedUSDT: 120.0,
-    tier: 'Gold',
-  },
-  {
-    id: 'ref-04',
-    name: 'Chloe Dubois',
-    maskedEmail: 'c.du***@paris.fr',
-    joinedDate: '2026-10-27',
-    investedAmountUSDT: 2000.0,
-    miningActive: false,
-    commissionEarnedUSDT: 30.0,
-    tier: 'Bronze',
-  },
-  {
-    id: 'ref-05',
-    name: 'Kevin Patel',
-    maskedEmail: 'k.pa***@london.uk',
-    joinedDate: '2026-11-01',
-    investedAmountUSDT: 1500.0,
-    miningActive: true,
-    commissionEarnedUSDT: 22.5,
-    tier: 'Bronze',
-  },
-];
+export function maskReferralEmail(email: string): string {
+  const clean = (email || '').trim().toLowerCase();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 0) return '';
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx + 1);
+  const visible = local.slice(0, Math.min(2, local.length));
+  return `${visible}***@${domain}`;
+}
 
 export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
   {
@@ -753,7 +646,7 @@ export const DEFAULT_MINING_PACKAGES: MiningPackage[] = [
   {
     id: 'mp-standard',
     name: 'Standard Validator Node',
-    description: 'Baseline cloud computational allocation synced with your referral tier multiplier.',
+    description: 'Baseline 24-hour cloud computational validation node allocation.',
     hashRateTH: 1.45,
     multiplier: 1.0,
     dailyCapUSDT: 5.0,

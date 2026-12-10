@@ -587,6 +587,14 @@ app.get('/api/client/ledger', requireAuth, (req: AuthenticatedRequest, res: Resp
   res.json({ ledger: storage.getClientLedger(req.user!.customerId) });
 });
 
+app.get('/api/client/referrals', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    res.json(storage.getClientReferrals(req.user!.customerId));
+  } catch (err: any) {
+    res.status(400).json({ error: err.message || 'Unable to load referrals.' });
+  }
+});
+
 app.get('/api/client/notifications', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   res.json({ notifications: storage.getNotifications(req.user!.customerId) });
 });

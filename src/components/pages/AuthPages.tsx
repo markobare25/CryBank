@@ -37,7 +37,19 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [referralCode, setReferralCode] = useState('');
+  const [referralCode, setReferralCode] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const fromUrl = params.get('ref');
+      if (fromUrl && fromUrl.trim()) {
+        return fromUrl.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+      }
+      return sessionStorage.getItem('hsbc_pending_ref_code') || '';
+    } catch {
+      return '';
+    }
+  });
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
@@ -115,6 +127,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         termsAccepted: true,
         privacyAccepted: true,
       });
+      try {
+        sessionStorage.removeItem('hsbc_pending_ref_code');
+      } catch {
+        // ignore storage errors
+      }
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
       setError(err?.message || 'Unable to create account.');

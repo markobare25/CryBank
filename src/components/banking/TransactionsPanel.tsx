@@ -28,6 +28,7 @@ const TYPE_LABELS: Record<string, string> = {
   TRANSFER_OUT: 'Transfer Sent',
   TRANSFER_IN: 'Transfer Received',
   MINING_CLAIM: 'Mining Claim',
+  REFERRAL_COMMISSION: 'Referral Commission',
   ADMIN_BALANCE_ADJUSTMENT: 'Balance Credit',
   FEE_CHARGED: 'Fees',
 };

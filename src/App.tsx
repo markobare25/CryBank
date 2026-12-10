@@ -53,10 +53,32 @@ const isAdminPath = () =>
   typeof window !== 'undefined' &&
   (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'));
 
+const isReferralJoinLocation = () => {
+  if (typeof window === 'undefined') return false;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('ref');
+    if (ref && ref.trim()) {
+      const normalized = ref.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+      if (normalized) {
+        sessionStorage.setItem('hsbc_pending_ref_code', normalized);
+      }
+      return true;
+    }
+    return window.location.pathname === '/join' || window.location.pathname.startsWith('/join/');
+  } catch {
+    return false;
+  }
+};
+
 function MainApp() {
   const { user, isLoading, blockedNotice } = useAuth();
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminPath());
-  const [currentView, setCurrentView] = useState<string>(() => (isAdminPath() ? 'admin-dashboard' : 'home'));
+  const [currentView, setCurrentView] = useState<string>(() => {
+    if (isAdminPath()) return 'admin-dashboard';
+    if (isReferralJoinLocation()) return 'sign-up';
+    return 'home';
+  });
   const [fintechState, setFintechState] = useState<UserFintechState>(() => getDefaultFintechState());
   const [persistentMining, setPersistentMining] = useState<PersistentMiningStatus | null>(null);
   const [miningReceivedAtMs, setMiningReceivedAtMs] = useState<number>(() => Date.now());
@@ -69,6 +91,8 @@ function MainApp() {
       setIsAdminRoute(admin);
       if (admin) {
         setCurrentView('admin-dashboard');
+      } else if (isReferralJoinLocation()) {
+        setCurrentView('sign-up');
       } else {
         setCurrentView('home');
       }

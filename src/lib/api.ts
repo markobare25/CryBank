@@ -60,6 +60,9 @@ import type {
   SupportThread,
   SupportMessage,
   AdminAuthStatus,
+  ReferralRecord,
+  ReferralCommissionRecord,
+  ReferralSummary,
 } from '../types/index.ts';
 import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
@@ -81,7 +84,10 @@ import {
   AETHEL_PER_SECOND,
   BASE_HASH_RATE_TH,
   CYCLE_DURATION_SECONDS,
-  getReferralTierForCount,
+  REFERRAL_INVESTMENT_COMMISSION_RATE,
+  normalizeReferralCodeInput,
+  generateOwnReferralCode,
+  maskReferralEmail,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
@@ -508,9 +514,11 @@ function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolea
   const isVerified = Boolean(data.isVerified || kycStatus === 'VERIFIED' || backup?.isVerified);
   const emailLower = (data.email || '').trim().toLowerCase();
   const isSuperAdmin = (isAdminFlag || data.role === 'ADMIN') && emailLower === AUTHORIZED_SUPER_ADMIN_EMAIL;
+  const customerId = data.customerId || generateCustomerId(id);
+  const ownReferralCode = data.ownReferralCode || generateOwnReferralCode(customerId, id);
   return {
     id,
-    customerId: data.customerId || generateCustomerId(id),
+    customerId,
     fullName: backup?.fullName || data.fullName || 'Client Account',
     email: data.email || '',
     phone: data.phone || '',
@@ -522,7 +530,53 @@ function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolea
     status: data.status || 'ACTIVE',
     twoFactorEnabled: Boolean(data.twoFactorEnabled),
     referralCode: data.referralCode,
+    ownReferralCode,
+    referredByUserId: data.referredByUserId,
+    referredByCustomerId: data.referredByCustomerId,
+    referredByCode: data.referredByCode,
+    referralEarningsUSD: typeof data.referralEarningsUSD === 'number' ? round2(data.referralEarningsUSD) : 0,
     createdAt: toIso(data.createdAt),
+  };
+}
+
+function mapReferral(id: string, d: Record<string, any>): ReferralRecord {
+  return {
+    id,
+    referrerUserId: d.referrerUserId || '',
+    referrerCustomerId: d.referrerCustomerId || '',
+    referrerCode: d.referrerCode || '',
+    refereeUserId: d.refereeUserId || '',
+    refereeCustomerId: d.refereeCustomerId || '',
+    refereeName: d.refereeName || 'Client Account',
+    refereeIdentifier: d.refereeIdentifier || d.refereeCustomerId || '',
+    registeredAt: typeof d.registeredAt === 'string' ? d.registeredAt : toIso(d.createdAt),
+    verificationStatus: d.verificationStatus === 'VERIFIED' ? 'VERIFIED' : 'PENDING',
+    verifiedAt: typeof d.verifiedAt === 'string' ? d.verifiedAt : undefined,
+    investmentStatus:
+      d.investmentStatus === 'ACTIVE' || d.investmentStatus === 'MATURED' ? d.investmentStatus : 'NONE',
+    totalInvestedUSD: round2(Number(d.totalInvestedUSD || 0)),
+    totalProfitGeneratedUSD: round2(Number(d.totalProfitGeneratedUSD || 0)),
+    commissionEarnedUSD: round2(Number(d.commissionEarnedUSD || 0)),
+    createdAt: toIso(d.createdAt),
+    updatedAt: toIso(d.updatedAt),
+  };
+}
+
+function mapReferralCommission(id: string, d: Record<string, any>): ReferralCommissionRecord {
+  return {
+    id,
+    idempotencyKey: d.idempotencyKey || id,
+    referralId: d.referralId || '',
+    referrerUserId: d.referrerUserId || '',
+    referrerCustomerId: d.referrerCustomerId || '',
+    refereeUserId: d.refereeUserId || '',
+    refereeCustomerId: d.refereeCustomerId || '',
+    investmentId: d.investmentId || '',
+    profitLedgerId: d.profitLedgerId || '',
+    profitAmountUSD: round2(Number(d.profitAmountUSD || 0)),
+    commissionRate: Number(d.commissionRate ?? REFERRAL_INVESTMENT_COMMISSION_RATE),
+    commissionUSD: round2(Number(d.commissionUSD || 0)),
+    createdAt: toIso(d.createdAt),
   };
 }
 
@@ -558,6 +612,45 @@ async function syncAccountDirectory(
   ]);
 }
 
+async function syncReferralCodeLookup(
+  userId: string,
+  customerId: string,
+  ownReferralCode: string,
+  status: User['status']
+) {
+  const code = normalizeReferralCodeInput(ownReferralCode);
+  if (!code) return;
+  try {
+    await setDoc(doc(db, 'referralCodes', code), {
+      userId,
+      customerId,
+      ownReferralCode: code,
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking fallback if rules have not yet updated
+  }
+}
+
+async function syncFirebaseReferralVerification(refereeUid: string, isVerifiedNow: boolean, verifiedAtIso?: string) {
+  const refDocRef = doc(db, 'referrals', `ref_${refereeUid}`);
+  try {
+    const refSnap = await getDoc(refDocRef);
+    if (!refSnap.exists()) return;
+    const d = refSnap.data();
+    const targetStatus = isVerifiedNow ? 'VERIFIED' : 'PENDING';
+    if (d.verificationStatus === targetStatus) return;
+    await updateDoc(refDocRef, {
+      verificationStatus: targetStatus,
+      verifiedAt: isVerifiedNow ? verifiedAtIso || d.verifiedAt || new Date().toISOString() : null,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking
+  }
+}
+
 async function ensureUserProfile(
   fbUser: FirebaseUser,
   extra?: RegistrationExtra
@@ -582,22 +675,40 @@ async function ensureUserProfile(
     if (snap.exists()) {
       const data = snap.data();
       let resolvedFullName = data.fullName;
+      let resolvedOwnCode = data.ownReferralCode;
+      const existingCustomerId = data.customerId || generateCustomerId(fbUser.uid);
 
+      const pendingUpdates: Record<string, any> = {};
       if (mergedExtra?.fullName && mergedExtra.fullName.trim() && data.fullName !== mergedExtra.fullName.trim()) {
         const cleanName = mergedExtra.fullName.trim().slice(0, 120);
+        pendingUpdates.fullName = cleanName;
+        resolvedFullName = cleanName;
+      }
+      if (!resolvedOwnCode) {
+        resolvedOwnCode = generateOwnReferralCode(existingCustomerId, fbUser.uid);
+        pendingUpdates.ownReferralCode = resolvedOwnCode;
+      }
+      if (Object.keys(pendingUpdates).length > 0) {
+        pendingUpdates.updatedAt = serverTimestamp();
         try {
-          await updateDoc(doc(db, 'users', fbUser.uid), {
-            fullName: cleanName,
-            updatedAt: serverTimestamp(),
-          });
-          resolvedFullName = cleanName;
+          await updateDoc(doc(db, 'users', fbUser.uid), pendingUpdates);
         } catch {
-          // Keep existing name
+          // Non-blocking
         }
       }
 
-      const user = mapDocToUser(fbUser.uid, { ...data, fullName: resolvedFullName }, adminFlag);
+      const user = mapDocToUser(
+        fbUser.uid,
+        { ...data, fullName: resolvedFullName, ownReferralCode: resolvedOwnCode },
+        adminFlag
+      );
       syncAccountDirectory(fbUser.uid, user.customerId, user.fullName, user.email, user.status).catch(() => {});
+      syncReferralCodeLookup(fbUser.uid, user.customerId, user.ownReferralCode || resolvedOwnCode, user.status).catch(
+        () => {}
+      );
+      if (user.kycStatus === 'VERIFIED' || user.isVerified) {
+        syncFirebaseReferralVerification(fbUser.uid, true).catch(() => {});
+      }
       if (adminFlag) {
         await ensureAdminDefaults(fbUser);
       }
@@ -613,10 +724,36 @@ async function ensureUserProfile(
     }
 
     const customerId = generateCustomerId(fbUser.uid);
+    const ownReferralCode = generateOwnReferralCode(customerId, fbUser.uid);
     const fullName =
       mergedExtra?.fullName?.trim() ||
       fbUser.displayName?.trim() ||
       (fbUser.email ? fbUser.email.split('@')[0] : 'Client User');
+
+    const requestedReferralCode = normalizeReferralCodeInput(mergedExtra?.referralCode);
+    let referredByUserId: string | undefined;
+    let referredByCustomerId: string | undefined;
+    let referredByCode: string | undefined;
+
+    if (requestedReferralCode && requestedReferralCode !== ownReferralCode) {
+      try {
+        const codeSnap = await getDoc(doc(db, 'referralCodes', requestedReferralCode));
+        if (codeSnap.exists()) {
+          const codeData = codeSnap.data();
+          if (
+            codeData.userId &&
+            codeData.userId !== fbUser.uid &&
+            codeData.status !== 'SUSPENDED'
+          ) {
+            referredByUserId = String(codeData.userId);
+            referredByCustomerId = String(codeData.customerId || '');
+            referredByCode = String(codeData.ownReferralCode || requestedReferralCode);
+          }
+        }
+      } catch {
+        // Non-blocking if referral code doesn't exist
+      }
+    }
 
     const profilePayload = stripUndefined({
       uid: fbUser.uid,
@@ -630,7 +767,12 @@ async function ensureUserProfile(
       isVerified: false,
       status: 'ACTIVE' as const,
       twoFactorEnabled: false,
-      referralCode: mergedExtra?.referralCode ? mergedExtra.referralCode.trim().slice(0, 40) : undefined,
+      referralCode: requestedReferralCode ? requestedReferralCode.slice(0, 40) : undefined,
+      ownReferralCode,
+      referredByUserId,
+      referredByCustomerId,
+      referredByCode,
+      referralEarningsUSD: 0,
       sampleBalanceUSDT: 0,
       investedBalanceUSDT: 0,
       aethelBalance: 0,
@@ -652,6 +794,33 @@ async function ensureUserProfile(
     syncAccountDirectory(fbUser.uid, customerId, profilePayload.fullName, profilePayload.email, 'ACTIVE').catch(
       () => {}
     );
+    syncReferralCodeLookup(fbUser.uid, customerId, ownReferralCode, 'ACTIVE').catch(() => {});
+
+    if (referredByUserId && referredByCustomerId && referredByCode) {
+      const nowIso = new Date().toISOString();
+      try {
+        await setDoc(doc(db, 'referrals', `ref_${fbUser.uid}`), {
+          referrerUserId: referredByUserId,
+          referrerCustomerId: referredByCustomerId,
+          referrerCode: referredByCode,
+          refereeUserId: fbUser.uid,
+          refereeCustomerId: customerId,
+          refereeName: profilePayload.fullName,
+          refereeIdentifier: `${customerId} · ${maskReferralEmail(profilePayload.email)}`,
+          registeredAt: nowIso,
+          verificationStatus: 'PENDING',
+          verifiedAt: null,
+          investmentStatus: 'NONE',
+          totalInvestedUSD: 0,
+          totalProfitGeneratedUSD: 0,
+          commissionEarnedUSD: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Non-blocking
+      }
+    }
 
     const notifId = generateId('notif');
     try {
@@ -686,6 +855,11 @@ async function ensureUserProfile(
       status: 'ACTIVE',
       twoFactorEnabled: false,
       referralCode: profilePayload.referralCode,
+      ownReferralCode,
+      referredByUserId,
+      referredByCustomerId,
+      referredByCode,
+      referralEarningsUSD: 0,
       createdAt: new Date().toISOString(),
     };
 
@@ -1635,6 +1809,8 @@ export const api = {
       country: cleanDetails.countryOfResidence,
     });
 
+    await syncFirebaseReferralVerification(fbUser.uid, true, verifiedAt);
+
     try {
       await setDoc(doc(db, 'notifications', generateId('notif')), {
         userId: fbUser.uid,
@@ -2036,6 +2212,21 @@ export const api = {
     });
     await batch.commit();
 
+    try {
+      const refDocRef = doc(db, 'referrals', `ref_${fbUser.uid}`);
+      const refSnap = await getDoc(refDocRef);
+      if (refSnap.exists()) {
+        const rd = refSnap.data();
+        await updateDoc(refDocRef, {
+          investmentStatus: 'ACTIVE',
+          totalInvestedUSD: round2(Number(rd.totalInvestedUSD || 0) + principal),
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      // Non-blocking
+    }
+
     return {
       investment: {
         id: invId,
@@ -2110,6 +2301,26 @@ export const api = {
       updatedAt: serverTimestamp(),
     });
     await batch.commit();
+
+    try {
+      const refDocRef = doc(db, 'referrals', `ref_${fbUser.uid}`);
+      const refSnap = await getDoc(refDocRef);
+      if (refSnap.exists()) {
+        const userInvsSnap = await getDocs(
+          query(collection(db, 'investments'), where('userId', '==', fbUser.uid), limit(50))
+        );
+        const hasOtherActive = userInvsSnap.docs.some((d) => d.id !== investmentId && d.data().status === 'ACTIVE');
+        if (!hasOtherActive) {
+          await updateDoc(refDocRef, {
+            investmentStatus: 'MATURED',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+    } catch {
+      // Non-blocking
+    }
+
     return {
       investment: { ...inv, status: nextStatus },
       releasedUSD,
@@ -2916,8 +3127,7 @@ export const api = {
           packages.find((p) => p.id === pkgId && p.status === 'ACTIVE') ||
           packages[0] ||
           DEFAULT_MINING_PACKAGES[0];
-        const tier = getReferralTierForCount(referralsCount);
-        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const mult = pkg?.multiplier || 1.0;
         const ratePerSecond = AETHEL_PER_SECOND * mult;
         const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
 
@@ -3066,8 +3276,7 @@ export const api = {
           packages.find((p) => p.id === resolvedPkgId && p.status === 'ACTIVE') ||
           packages[0] ||
           DEFAULT_MINING_PACKAGES[0];
-        const tier = getReferralTierForCount(referralsCount);
-        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const mult = pkg?.multiplier || 1.0;
         const ratePerSecond = AETHEL_PER_SECOND * mult;
         const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
 
@@ -3159,8 +3368,7 @@ export const api = {
           packages.find((p) => p.id === pkgId && p.status === 'ACTIVE') ||
           packages[0] ||
           DEFAULT_MINING_PACKAGES[0];
-        const tier = getReferralTierForCount(referralsCount);
-        const mult = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
+        const mult = pkg?.multiplier || 1.0;
         const ratePerSecond = AETHEL_PER_SECOND * mult;
         const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
 
@@ -3408,6 +3616,53 @@ export const api = {
       settings
     );
     return { overview, settings };
+  },
+
+  getReferrals: async (): Promise<ReferralSummary> => {
+    if (isServerSession()) {
+      return await serverFetch<ReferralSummary>('/api/client/referrals');
+    }
+    if (isLocalSession()) {
+      return await localFallback.getReferrals(authStorage.getToken());
+    }
+    const { fbUser, user } = await getCurrentUserProfile();
+    const ownReferralCode = user.ownReferralCode || generateOwnReferralCode(user.customerId, fbUser.uid);
+    syncReferralCodeLookup(fbUser.uid, user.customerId, ownReferralCode, user.status).catch(() => {});
+
+    const [refsSnap, commsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'referrals'), where('referrerUserId', '==', fbUser.uid), limit(200))),
+      getDocs(query(collection(db, 'referralCommissions'), where('referrerUserId', '==', fbUser.uid), limit(500))),
+    ]);
+
+    const commissions = commsSnap.docs
+      .map((d) => mapReferralCommission(d.id, d.data()))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+    const commByReferralId = new Map<string, number>();
+    for (const c of commissions) {
+      commByReferralId.set(c.referralId, round2((commByReferralId.get(c.referralId) || 0) + c.commissionUSD));
+    }
+
+    const referrals = refsSnap.docs
+      .map((d) => {
+        const mapped = mapReferral(d.id, d.data());
+        const exactComm = commByReferralId.get(d.id);
+        return exactComm !== undefined
+          ? { ...mapped, commissionEarnedUSD: Math.max(mapped.commissionEarnedUSD, exactComm) }
+          : mapped;
+      })
+      .filter((r) => r.verificationStatus === 'VERIFIED')
+      .sort((a, b) => new Date(b.registeredAt).getTime() - new Date(a.registeredAt).getTime());
+
+    const totalReferralEarningsUSD = round2(commissions.reduce((sum, c) => sum + c.commissionUSD, 0));
+
+    return {
+      referralCode: ownReferralCode,
+      verifiedReferralsCount: referrals.length,
+      totalReferralEarningsUSD,
+      commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+      referrals,
+    };
   },
 
   // --- Live Customer Support Chat (Client) ---
@@ -3796,6 +4051,7 @@ export const api = {
     if (!target) throw new Error('Client not found');
     const nextVerified = kycStatus === 'VERIFIED';
     await updateDoc(target.ref, { kycStatus, isVerified: nextVerified, updatedAt: serverTimestamp() });
+    await syncFirebaseReferralVerification(target.id, nextVerified);
     return { client: mapDocToUser(target.id, { ...target.data(), kycStatus, isVerified: nextVerified }, false) };
   },
 
@@ -4058,7 +4314,8 @@ export const api = {
       if (userSnap.exists()) {
         await updateDoc(userRef, { sampleBalanceUSDT: updatedBal, updatedAt: serverTimestamp() });
       }
-      await setDoc(doc(db, 'ledger', generateId('led')), {
+      const earningsLedgerId = generateId('led');
+      await setDoc(doc(db, 'ledger', earningsLedgerId), {
         userId: inv.userId,
         customerId: inv.customerId,
         type: 'INVESTMENT_EARNINGS',
@@ -4068,6 +4325,84 @@ export const api = {
         balanceAfterUSD: updatedBal,
         createdAt: serverTimestamp(),
       });
+
+      // Credit 1.5% referral commission on actual earned investment profit for verified referrals
+      if (weeklyReturn > 0) {
+        try {
+          const refDocRef = doc(db, 'referrals', `ref_${inv.userId}`);
+          const refSnap = await getDoc(refDocRef);
+          if (refSnap.exists()) {
+            const refData = refSnap.data();
+            const commissionUSD = round2(weeklyReturn * REFERRAL_INVESTMENT_COMMISSION_RATE);
+            const commId = `${invDoc.id}_${earningsLedgerId}`;
+            if (
+              refData.verificationStatus === 'VERIFIED' &&
+              refData.referrerUserId &&
+              refData.referrerUserId !== inv.userId &&
+              commissionUSD > 0
+            ) {
+              const commRef = doc(db, 'referralCommissions', commId);
+              const existingComm = await getDoc(commRef);
+              if (!existingComm.exists()) {
+                const referrerRef = doc(db, 'users', refData.referrerUserId);
+                const referrerSnap = await getDoc(referrerRef);
+                if (referrerSnap.exists() && referrerSnap.data().status !== 'SUSPENDED') {
+                  const rData = referrerSnap.data();
+                  const nextRefBal = round2(Number(rData.sampleBalanceUSDT || 0) + commissionUSD);
+                  const nextRefEarnings = round2(Number(rData.referralEarningsUSD || 0) + commissionUSD);
+                  await setDoc(commRef, {
+                    idempotencyKey: `${invDoc.id}:${earningsLedgerId}`,
+                    referralId: `ref_${inv.userId}`,
+                    referrerUserId: refData.referrerUserId,
+                    referrerCustomerId: refData.referrerCustomerId || rData.customerId || '',
+                    refereeUserId: inv.userId,
+                    refereeCustomerId: inv.customerId,
+                    investmentId: invDoc.id,
+                    profitLedgerId: earningsLedgerId,
+                    profitAmountUSD: weeklyReturn,
+                    commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+                    commissionUSD,
+                    createdAt: serverTimestamp(),
+                  });
+                  await updateDoc(refDocRef, {
+                    totalProfitGeneratedUSD: round2(Number(refData.totalProfitGeneratedUSD || 0) + weeklyReturn),
+                    commissionEarnedUSD: round2(Number(refData.commissionEarnedUSD || 0) + commissionUSD),
+                    updatedAt: serverTimestamp(),
+                  });
+                  await updateDoc(referrerRef, {
+                    sampleBalanceUSDT: nextRefBal,
+                    referralEarningsUSD: nextRefEarnings,
+                    updatedAt: serverTimestamp(),
+                  });
+                  await setDoc(doc(db, 'ledger', generateId('led')), {
+                    userId: refData.referrerUserId,
+                    customerId: refData.referrerCustomerId || rData.customerId || '',
+                    type: 'REFERRAL_COMMISSION',
+                    amountUSD: commissionUSD,
+                    referenceId: commId,
+                    description: `1.5% Referral Commission on ${inv.customerId} investment profit ($${weeklyReturn.toFixed(2)})`,
+                    balanceAfterUSD: nextRefBal,
+                    createdAt: serverTimestamp(),
+                  });
+                  await setDoc(doc(db, 'notifications', generateId('notif')), {
+                    userId: refData.referrerUserId,
+                    customerId: refData.referrerCustomerId || rData.customerId || '',
+                    title: 'Referral Profit Commission Credited',
+                    message: `Earned $${commissionUSD.toFixed(2)} USD (1.5%) from ${refData.refereeName || inv.customerId}'s investment profit.`,
+                    type: 'REFERRAL',
+                    read: false,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                }
+              }
+            }
+          }
+        } catch {
+          // Do not abort investment accrual batch on non-critical referral log error
+        }
+      }
+
       count++;
       distributed += weeklyReturn;
     }

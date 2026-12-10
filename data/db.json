@@ -16,7 +16,8 @@
       "passwordHash": "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b",
       "passwordUnclaimed": false,
       "passwordRotated": false,
-      "isVerified": true
+      "isVerified": true,
+      "ownReferralCode": "HSBC-ADM001"
     }
   ],
   "wallets": [
@@ -388,5 +389,7 @@
     }
   ],
   "supportThreads": [],
-  "supportMessages": []
+  "supportMessages": [],
+  "referrals": [],
+  "referralCommissions": []
 }

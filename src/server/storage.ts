@@ -33,6 +33,9 @@ import type {
   SupportThread,
   SupportMessage,
   AdminAuthStatus,
+  ReferralRecord,
+  ReferralCommissionRecord,
+  ReferralSummary,
 } from '../types/index.ts';
 import { validateStrongPassword } from '../lib/countries.ts';
 import {
@@ -54,7 +57,10 @@ import {
   AETHEL_PER_SECOND,
   BASE_HASH_RATE_TH,
   CYCLE_DURATION_SECONDS,
-  getReferralTierForCount,
+  REFERRAL_INVESTMENT_COMMISSION_RATE,
+  generateOwnReferralCode,
+  normalizeReferralCodeInput,
+  maskReferralEmail,
   calculateLoanQuote,
   calculateRequiredCollateral,
   evaluateLoanEligibility,
@@ -106,6 +112,8 @@ interface DatabaseSchema {
   auditLogs: AuditLogItem[];
   supportThreads: SupportThread[];
   supportMessages: SupportMessage[];
+  referrals: ReferralRecord[];
+  referralCommissions: ReferralCommissionRecord[];
 }
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -477,6 +485,113 @@ class StorageEngine {
         }
       }
 
+      const referralsList: ReferralRecord[] = Array.isArray(parsed.referrals) ? [...parsed.referrals] : [];
+      const commissionsList: ReferralCommissionRecord[] = Array.isArray(parsed.referralCommissions)
+        ? [...parsed.referralCommissions]
+        : [];
+
+      const seenCodes = new Set<string>();
+      for (const u of cleanUsers) {
+        let code = normalizeReferralCodeInput(u.ownReferralCode) || generateOwnReferralCode(u.customerId);
+        if (seenCodes.has(code)) {
+          code = generateOwnReferralCode(u.customerId, u.id);
+        }
+        seenCodes.add(code);
+        if (u.ownReferralCode !== code) {
+          u.ownReferralCode = code;
+          migrated = true;
+        }
+      }
+
+      // Preserve any existing valid referral relationship if user had referredByCode/referralCode but no ReferralRecord yet
+      for (const u of cleanUsers) {
+        if (u.role !== 'CLIENT') continue;
+        const alreadyRecorded = referralsList.some((r) => r.refereeCustomerId === u.customerId);
+        if (!alreadyRecorded && (u.referredByCode || u.referralCode)) {
+          const lookupCode = normalizeReferralCodeInput(u.referredByCode || u.referralCode);
+          const referrer = cleanUsers.find(
+            (cand) =>
+              cand.id !== u.id &&
+              cand.customerId !== u.customerId &&
+              cand.email.toLowerCase() !== u.email.toLowerCase() &&
+              (cand.ownReferralCode?.toUpperCase() === lookupCode ||
+                cand.customerId.toUpperCase() === lookupCode ||
+                `HSBC-${cand.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}` === lookupCode)
+          );
+          if (referrer && referrer.ownReferralCode) {
+            const isVerified = Boolean(u.isVerified || u.kycStatus === 'VERIFIED');
+            u.referredBy = referrer.customerId;
+            u.referredByUserId = referrer.id;
+            u.referredByCustomerId = referrer.customerId;
+            u.referredByCode = referrer.ownReferralCode;
+            const masked = maskReferralEmail(u.email);
+            referralsList.push({
+              id: generateId('ref'),
+              referrerUserId: referrer.id,
+              referrerCustomerId: referrer.customerId,
+              referrerCode: referrer.ownReferralCode,
+              refereeUserId: u.id,
+              refereeCustomerId: u.customerId,
+              refereeName: u.fullName,
+              refereeIdentifier: masked ? `${u.customerId} · ${masked}` : u.customerId,
+              registeredAt: u.createdAt,
+              verificationStatus: isVerified ? 'VERIFIED' : 'PENDING',
+              verifiedAt: isVerified ? u.kycDetails?.verifiedAt || u.createdAt : undefined,
+              investmentStatus: 'NONE',
+              totalInvestedUSD: 0,
+              totalProfitGeneratedUSD: 0,
+              commissionEarnedUSD: 0,
+              createdAt: u.createdAt,
+              updatedAt: new Date().toISOString(),
+            });
+            migrated = true;
+          }
+        }
+      }
+
+      const rawInvestments: Investment[] = Array.isArray(parsed.investments) ? parsed.investments : [];
+      for (const ref of referralsList) {
+        const referee = cleanUsers.find((u) => u.customerId === ref.refereeCustomerId);
+        if (referee) {
+          const verified = Boolean(referee.isVerified || referee.kycStatus === 'VERIFIED');
+          const expectedStatus = verified ? 'VERIFIED' : 'PENDING';
+          if (ref.verificationStatus !== expectedStatus) {
+            ref.verificationStatus = expectedStatus;
+            ref.verifiedAt = verified ? ref.verifiedAt || referee.kycDetails?.verifiedAt || new Date().toISOString() : undefined;
+            migrated = true;
+          }
+        }
+        const refInvs = rawInvestments.filter((i) => i.customerId === ref.refereeCustomerId);
+        const invStatus: ReferralRecord['investmentStatus'] = refInvs.some((i) => i.status === 'ACTIVE')
+          ? 'ACTIVE'
+          : refInvs.length > 0
+          ? 'MATURED'
+          : 'NONE';
+        if (ref.investmentStatus !== invStatus) {
+          ref.investmentStatus = invStatus;
+          migrated = true;
+        }
+      }
+
+      for (const u of cleanUsers) {
+        const verifiedCount = referralsList.filter(
+          (r) => r.referrerCustomerId === u.customerId && r.verificationStatus === 'VERIFIED'
+        ).length;
+        if (u.fintechState && u.fintechState.referralsCount !== verifiedCount) {
+          u.fintechState.referralsCount = verifiedCount;
+          migrated = true;
+        }
+        const earnedSum = round2(
+          commissionsList
+            .filter((c) => c.referrerCustomerId === u.customerId)
+            .reduce((sum, c) => sum + c.commissionUSD, 0)
+        );
+        if ((u.referralEarningsUSD ?? 0) !== earnedSum) {
+          u.referralEarningsUSD = earnedSum;
+          migrated = true;
+        }
+      }
+
       const db: DatabaseSchema = {
         users: cleanUsers,
         wallets: baseWallets,
@@ -485,7 +600,7 @@ class StorageEngine {
           Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
             ? parsed.investmentPlans
             : DEFAULT_INVESTMENT_PLANS,
-        investments: Array.isArray(parsed.investments) ? parsed.investments : [],
+        investments: rawInvestments,
         withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
         withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
         loanOffers: normalizedOffers,
@@ -503,6 +618,8 @@ class StorageEngine {
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
         supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
         supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
+        referrals: referralsList,
+        referralCommissions: commissionsList,
       };
 
       if (
@@ -511,7 +628,9 @@ class StorageEngine {
         !parsed.loanOffers ||
         !parsed.miningPackages ||
         !parsed.transfers ||
-        !parsed.loans
+        !parsed.loans ||
+        !parsed.referrals ||
+        !parsed.referralCommissions
       ) {
         this.saveData(db);
       }
@@ -532,6 +651,8 @@ class StorageEngine {
       isVerified: true,
       status: 'ACTIVE',
       twoFactorEnabled: true,
+      ownReferralCode: generateOwnReferralCode('ADM-001'),
+      referralEarningsUSD: 0,
       createdAt: '2026-01-10T08:00:00.000Z',
       salt: PERMANENT_ADMIN_SALT,
       passwordHash: PERMANENT_ADMIN_HASH,
@@ -573,6 +694,8 @@ class StorageEngine {
       auditLogs: seedAuditLogs,
       supportThreads: [],
       supportMessages: [],
+      referrals: [],
+      referralCommissions: [],
     };
 
     this.saveData(initialDb);
@@ -654,6 +777,279 @@ class StorageEngine {
     return this.data.users.find((u) => u.customerId.toUpperCase() === customerId.trim().toUpperCase());
   }
 
+  private resolveReferrerByCode(
+    rawCode?: string,
+    excludeUser?: { id?: string; customerId?: string; email?: string }
+  ): StoredUserRecord | undefined {
+    const code = normalizeReferralCodeInput(rawCode);
+    if (!code) return undefined;
+    const cleanEmail = excludeUser?.email?.trim().toLowerCase();
+    return this.data.users.find((u) => {
+      if (excludeUser?.id && u.id === excludeUser.id) return false;
+      if (excludeUser?.customerId && u.customerId.toUpperCase() === excludeUser.customerId.toUpperCase()) {
+        return false;
+      }
+      if (cleanEmail && u.email.trim().toLowerCase() === cleanEmail) return false;
+      const ownCode = u.ownReferralCode?.toUpperCase();
+      const custCode = u.customerId.toUpperCase();
+      const prefixedCust = `HSBC-${u.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}`;
+      const prefixedRawCust = `HSBC-${custCode}`;
+      return (
+        ownCode === code ||
+        custCode === code ||
+        prefixedCust === code ||
+        prefixedRawCust === code
+      );
+    });
+  }
+
+  private getVerifiedReferralCountForCustomer(customerId: string): number {
+    return this.data.referrals.filter(
+      (r) => r.referrerCustomerId === customerId && r.verificationStatus === 'VERIFIED'
+    ).length;
+  }
+
+  private syncReferrerVerifiedCount(referrerCustomerId: string): void {
+    const referrer = this.findUserByCustomerId(referrerCustomerId);
+    if (!referrer) return;
+    const verifiedCount = this.getVerifiedReferralCountForCustomer(referrerCustomerId);
+    if (!referrer.fintechState) {
+      referrer.fintechState = {
+        sampleBalanceUSDT: 0,
+        investedBalanceUSDT: 0,
+        aethelBalance: 0,
+        referralsCount: verifiedCount,
+      };
+    } else {
+      referrer.fintechState.referralsCount = verifiedCount;
+    }
+  }
+
+  private syncReferralInvestmentStatus(refereeCustomerId: string): void {
+    const referral = this.data.referrals.find((r) => r.refereeCustomerId === refereeCustomerId);
+    if (!referral) return;
+    const clientInvestments = this.data.investments.filter((i) => i.customerId === refereeCustomerId);
+    const totalInvestedUSD = round2(
+      clientInvestments.reduce((sum, inv) => sum + (Number(inv.principalAmountUSD) || 0), 0)
+    );
+    const totalProfitGeneratedUSD = round2(
+      clientInvestments.reduce((sum, inv) => sum + (Number(inv.accumulatedEarningsUSD) || 0), 0)
+    );
+    const investmentStatus: ReferralRecord['investmentStatus'] = clientInvestments.some(
+      (i) => i.status === 'ACTIVE'
+    )
+      ? 'ACTIVE'
+      : clientInvestments.length > 0
+      ? 'MATURED'
+      : 'NONE';
+
+    referral.investmentStatus = investmentStatus;
+    referral.totalInvestedUSD = totalInvestedUSD;
+    referral.totalProfitGeneratedUSD = totalProfitGeneratedUSD;
+    referral.updatedAt = new Date().toISOString();
+  }
+
+  private promoteReferralOnVerification(user: StoredUserRecord): void {
+    const referral = this.data.referrals.find((r) => r.refereeCustomerId === user.customerId);
+    if (!referral) return;
+
+    const now = new Date().toISOString();
+    const masked = maskReferralEmail(user.email);
+    referral.refereeName = user.fullName;
+    referral.refereeIdentifier = masked ? `${user.customerId} · ${masked}` : user.customerId;
+    referral.updatedAt = now;
+
+    const isVerified = Boolean(user.isVerified || user.kycStatus === 'VERIFIED');
+    if (isVerified) {
+      const wasPending = referral.verificationStatus !== 'VERIFIED';
+      referral.verificationStatus = 'VERIFIED';
+      referral.verifiedAt = referral.verifiedAt || now;
+      this.syncReferralInvestmentStatus(user.customerId);
+      this.syncReferrerVerifiedCount(referral.referrerCustomerId);
+
+      if (wasPending) {
+        this.addNotification({
+          customerId: referral.referrerCustomerId,
+          title: 'New Verified Referral',
+          message: `${user.fullName} (${user.customerId}) completed identity verification via your referral link. You will earn 1.5% commission on their investment profits.`,
+          type: 'REFERRAL',
+        });
+        this.logAudit({
+          actorId: user.id,
+          actorEmail: user.email,
+          actorRole: user.role,
+          action: 'REFERRAL_VERIFIED',
+          targetType: 'REFERRAL',
+          targetId: referral.id,
+          details: `Verified referral ${user.customerId} attributed to ${referral.referrerCustomerId}.`,
+        });
+      }
+    } else {
+      referral.verificationStatus = 'PENDING';
+      referral.verifiedAt = undefined;
+      this.syncReferrerVerifiedCount(referral.referrerCustomerId);
+    }
+  }
+
+  private creditReferralProfitCommission(params: {
+    refereeCustomerId: string;
+    investment: Investment;
+    profitAmountUSD: number;
+    profitLedgerId: string;
+  }): void {
+    const profitUSD = round2(params.profitAmountUSD);
+    if (!Number.isFinite(profitUSD) || profitUSD <= 0) return;
+
+    const referral = this.data.referrals.find(
+      (r) => r.refereeCustomerId === params.refereeCustomerId && r.verificationStatus === 'VERIFIED'
+    );
+    if (!referral) return;
+
+    const referee = this.findUserByCustomerId(params.refereeCustomerId);
+    if (!referee || (!referee.isVerified && referee.kycStatus !== 'VERIFIED')) return;
+
+    const referrer = this.findUserByCustomerId(referral.referrerCustomerId);
+    if (!referrer || referrer.id === referee.id || referrer.status !== 'ACTIVE') return;
+
+    const idempotencyKey = `${params.investment.id}:${params.profitLedgerId}`;
+    if (this.data.referralCommissions.some((c) => c.idempotencyKey === idempotencyKey)) {
+      return;
+    }
+
+    this.syncReferralInvestmentStatus(params.refereeCustomerId);
+
+    const commissionUSD = round2(profitUSD * REFERRAL_INVESTMENT_COMMISSION_RATE);
+    if (commissionUSD <= 0) return;
+
+    const now = new Date().toISOString();
+    const commissionRecord: ReferralCommissionRecord = {
+      id: generateId('rcom'),
+      idempotencyKey,
+      referralId: referral.id,
+      referrerUserId: referrer.id,
+      referrerCustomerId: referrer.customerId,
+      refereeUserId: referee.id,
+      refereeCustomerId: referee.customerId,
+      investmentId: params.investment.id,
+      profitLedgerId: params.profitLedgerId,
+      profitAmountUSD: profitUSD,
+      commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+      commissionUSD,
+      createdAt: now,
+    };
+
+    this.data.referralCommissions.push(commissionRecord);
+    referral.commissionEarnedUSD = round2((referral.commissionEarnedUSD || 0) + commissionUSD);
+    referral.updatedAt = now;
+    referrer.referralEarningsUSD = round2((referrer.referralEarningsUSD || 0) + commissionUSD);
+
+    const referrerOverview = this.getClientFinancialOverview(referrer.customerId, false);
+    const updatedBalance = round2(referrerOverview.availableBalanceUSD + commissionUSD);
+
+    this.data.ledger.push({
+      id: generateId('led'),
+      customerId: referrer.customerId,
+      type: 'REFERRAL_COMMISSION',
+      amountUSD: commissionUSD,
+      referenceId: commissionRecord.id,
+      description: `1.5% Referral Profit Commission (${referral.refereeCustomerId} earned $${profitUSD.toFixed(2)} profit)`,
+      balanceAfterUSD: updatedBalance,
+      timestamp: now,
+    });
+
+    if (!referrer.fintechState) {
+      referrer.fintechState = {
+        sampleBalanceUSDT: updatedBalance,
+        investedBalanceUSDT: referrerOverview.activeInvestmentsUSD,
+        aethelBalance: referrerOverview.miningBalanceAethel,
+        referralsCount: this.getVerifiedReferralCountForCustomer(referrer.customerId),
+      };
+    } else {
+      referrer.fintechState.sampleBalanceUSDT = updatedBalance;
+    }
+
+    this.addNotification({
+      customerId: referrer.customerId,
+      title: 'Referral Commission Credited',
+      message: `Earned $${commissionUSD.toFixed(2)} USD (1.5% commission) from ${referral.refereeName}'s investment profit.`,
+      type: 'REFERRAL',
+    });
+
+    this.logAudit({
+      actorId: 'system',
+      actorEmail: 'system@hsbc.internal',
+      actorRole: 'ADMIN',
+      action: 'REFERRAL_COMMISSION_CREDITED',
+      targetType: 'REFERRAL_COMMISSION',
+      targetId: commissionRecord.id,
+      details: `Credited $${commissionUSD.toFixed(2)} USD to ${referrer.customerId} (1.5% of $${profitUSD.toFixed(2)} profit by ${referee.customerId}).`,
+    });
+  }
+
+  public getClientReferrals(customerId: string): ReferralSummary {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) throw new Error('Account not found.');
+
+    if (!user.ownReferralCode) {
+      let code = generateOwnReferralCode(user.customerId);
+      if (this.data.users.some((u) => u.id !== user.id && u.ownReferralCode === code)) {
+        code = generateOwnReferralCode(user.customerId, user.id);
+      }
+      user.ownReferralCode = code;
+      this.saveData();
+    }
+
+    const verifiedReferrals = this.data.referrals
+      .filter((r) => r.referrerCustomerId === user.customerId && r.verificationStatus === 'VERIFIED')
+      .map((r) => {
+        const referee = this.findUserByCustomerId(r.refereeCustomerId);
+        const refereeInvs = this.data.investments.filter((i) => i.customerId === r.refereeCustomerId);
+        const investmentStatus: ReferralRecord['investmentStatus'] = refereeInvs.some(
+          (i) => i.status === 'ACTIVE'
+        )
+          ? 'ACTIVE'
+          : refereeInvs.length > 0
+          ? 'MATURED'
+          : 'NONE';
+        const commissionSum = round2(
+          this.data.referralCommissions
+            .filter((c) => c.referrerCustomerId === user.customerId && c.refereeCustomerId === r.refereeCustomerId)
+            .reduce((sum, c) => sum + c.commissionUSD, 0)
+        );
+        const masked = referee ? maskReferralEmail(referee.email) : '';
+        return {
+          ...r,
+          refereeName: referee?.fullName || r.refereeName,
+          refereeIdentifier: referee
+            ? masked
+              ? `${referee.customerId} · ${masked}`
+              : referee.customerId
+            : r.refereeIdentifier,
+          investmentStatus,
+          commissionEarnedUSD: commissionSum,
+        };
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.verifiedAt || b.registeredAt).getTime() -
+          new Date(a.verifiedAt || a.registeredAt).getTime()
+      );
+
+    const totalReferralEarningsUSD = round2(
+      this.data.referralCommissions
+        .filter((c) => c.referrerCustomerId === user.customerId)
+        .reduce((sum, c) => sum + c.commissionUSD, 0)
+    );
+
+    return {
+      referralCode: user.ownReferralCode,
+      verifiedReferralsCount: verifiedReferrals.length,
+      totalReferralEarningsUSD,
+      commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+      referrals: verifiedReferrals,
+    };
+  }
+
   public registerUser(params: {
     fullName: string;
     email: string;
@@ -674,14 +1070,32 @@ class StorageEngine {
 
     const salt = generateSalt();
     const passwordHash = hashPassword(params.password, salt);
-    const count = this.data.users.filter((u) => u.role === 'CLIENT').length + 1;
-    const customerId = `CLT-${(8920 + count).toString()}`;
+    const numericIndices = this.data.users
+      .map((u) => {
+        const match = u.customerId.match(/^CLT-(\d+)$/);
+        return match ? parseInt(match[1], 10) : 8920;
+      })
+      .filter((n) => Number.isFinite(n));
+    const nextNum = Math.max(8920, ...numericIndices) + 1;
+    const customerId = `CLT-${nextNum}`;
+    const userId = generateId('usr');
+    let ownReferralCode = generateOwnReferralCode(customerId);
+    if (this.data.users.some((u) => u.ownReferralCode === ownReferralCode)) {
+      ownReferralCode = generateOwnReferralCode(customerId, userId);
+    }
+
+    const cleanEmail = params.email.trim().toLowerCase().slice(0, 200);
+    const referrer = this.resolveReferrerByCode(params.referralCode, {
+      email: cleanEmail,
+      customerId,
+    });
+    const now = new Date().toISOString();
 
     const newUser: DatabaseSchema['users'][0] = {
-      id: generateId('usr'),
+      id: userId,
       customerId,
       fullName: params.fullName.trim().slice(0, 120),
-      email: params.email.trim().toLowerCase().slice(0, 200),
+      email: cleanEmail,
       phone: (params.phone || '').trim().slice(0, 40),
       country: (params.country || 'United Kingdom').trim().slice(0, 80),
       role: 'CLIENT',
@@ -689,8 +1103,14 @@ class StorageEngine {
       isVerified: false,
       status: 'ACTIVE',
       twoFactorEnabled: false,
-      referralCode: params.referralCode?.trim().slice(0, 40) || undefined,
-      createdAt: new Date().toISOString(),
+      referralCode: normalizeReferralCodeInput(params.referralCode) || undefined,
+      ownReferralCode,
+      referredBy: referrer?.customerId,
+      referredByUserId: referrer?.id,
+      referredByCustomerId: referrer?.customerId,
+      referredByCode: referrer?.ownReferralCode,
+      referralEarningsUSD: 0,
+      createdAt: now,
       salt,
       passwordHash,
       fintechState: {
@@ -702,6 +1122,30 @@ class StorageEngine {
     };
 
     this.data.users.push(newUser);
+
+    if (referrer && referrer.ownReferralCode) {
+      const masked = maskReferralEmail(cleanEmail);
+      const referralRecord: ReferralRecord = {
+        id: generateId('ref'),
+        referrerUserId: referrer.id,
+        referrerCustomerId: referrer.customerId,
+        referrerCode: referrer.ownReferralCode,
+        refereeUserId: newUser.id,
+        refereeCustomerId: newUser.customerId,
+        refereeName: newUser.fullName,
+        refereeIdentifier: masked ? `${newUser.customerId} · ${masked}` : newUser.customerId,
+        registeredAt: now,
+        verificationStatus: 'PENDING',
+        investmentStatus: 'NONE',
+        totalInvestedUSD: 0,
+        totalProfitGeneratedUSD: 0,
+        commissionEarnedUSD: 0,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.referrals.push(referralRecord);
+    }
+
     this.addNotification({
       customerId: newUser.customerId,
       title: 'Identity Verification Required',
@@ -716,7 +1160,7 @@ class StorageEngine {
       action: 'USER_REGISTRATION',
       targetType: 'USER',
       targetId: newUser.customerId,
-      details: `New client registered from ${newUser.country}.`,
+      details: `New client registered from ${newUser.country}${referrer ? ` (pending referral via ${referrer.customerId})` : ''}.`,
     });
 
     this.saveData();
@@ -996,11 +1440,12 @@ class StorageEngine {
     const userRecord = this.findUserByCustomerId(customerId);
     const overview = this.getClientFinancialOverview(customerId, false);
     const existing = userRecord?.fintechState;
+    const verifiedReferralsCount = this.getVerifiedReferralCountForCustomer(customerId);
     return {
       sampleBalanceUSDT: overview.availableBalanceUSD,
       investedBalanceUSDT: overview.activeInvestmentsUSD,
       aethelBalance: synced ? synced.aethelBalance : existing?.aethelBalance ?? 0,
-      referralsCount: existing?.referralsCount ?? 0,
+      referralsCount: verifiedReferralsCount,
       miningActive: synced ? synced.miningActive : Boolean(existing?.miningActive),
       miningStartedAt: synced ? synced.miningStartedAt : existing?.miningStartedAt ?? null,
       miningLastCheckpointAt: synced
@@ -1010,16 +1455,17 @@ class StorageEngine {
     };
   }
 
-  public saveUserFintechState(customerId: string, state: Partial<FintechSnapshot>): FintechSnapshot {
+  public saveUserFintechState(customerId: string, _state: Partial<FintechSnapshot>): FintechSnapshot {
     const userRecord = this.findUserByCustomerId(customerId);
     if (!userRecord) throw new Error('Client not found');
     const prev = this.getUserFintechState(customerId);
-    // Preserve server-owned aethelBalance and mining session state; do not allow client resets.
+    const verifiedReferralsCount = this.getVerifiedReferralCountForCustomer(customerId);
+    // Preserve server-owned aethelBalance, mining session state, and verified referralsCount.
     const next: FintechSnapshot = {
       sampleBalanceUSDT: prev.sampleBalanceUSDT,
       investedBalanceUSDT: prev.investedBalanceUSDT,
       aethelBalance: prev.aethelBalance,
-      referralsCount: Math.max(prev.referralsCount, Math.floor(state.referralsCount ?? prev.referralsCount) || 0),
+      referralsCount: verifiedReferralsCount,
       miningActive: prev.miningActive,
       miningStartedAt: prev.miningStartedAt,
       miningLastCheckpointAt: prev.miningLastCheckpointAt,
@@ -1035,6 +1481,8 @@ class StorageEngine {
     if (!user) throw new Error('Client not found');
     user.kycStatus = status;
     user.isVerified = status === 'VERIFIED';
+
+    this.promoteReferralOnVerification(user);
 
     this.addNotification({
       customerId: user.customerId,
@@ -1104,6 +1552,8 @@ class StorageEngine {
       backDocumentName,
       verifiedAt: now,
     };
+
+    this.promoteReferralOnVerification(user);
 
     this.addNotification({
       customerId: user.customerId,
@@ -2391,6 +2841,7 @@ class StorageEngine {
 
     this.data.investments.push(investment);
     this.data.ledger.push(ledgerEntry);
+    this.syncReferralInvestmentStatus(customerId);
 
     this.addNotification({
       customerId,
@@ -2439,6 +2890,7 @@ class StorageEngine {
 
     inv.status = isMature || mode === 'MATURED' ? 'MATURED' : 'EARLY_WITHDRAWN';
     inv.closedAt = now.toISOString();
+    this.syncReferralInvestmentStatus(customerId);
 
     this.data.ledger.push({
       id: generateId('led'),
@@ -2531,9 +2983,10 @@ class StorageEngine {
 
         const overviewAfter = this.getClientFinancialOverview(inv.customerId);
         const updatedBalance = round2(overviewAfter.availableBalanceUSD + weeklyReturn);
+        const earningsLedgerId = generateId('led');
 
         this.data.ledger.push({
-          id: generateId('led'),
+          id: earningsLedgerId,
           customerId: inv.customerId,
           type: 'INVESTMENT_EARNINGS',
           amountUSD: weeklyReturn,
@@ -2541,6 +2994,13 @@ class StorageEngine {
           description: `Earnings Distribution: ${(inv.weeklyRate * 100).toFixed(2)}% on $${inv.principalAmountUSD.toLocaleString()} USD Principal`,
           balanceAfterUSD: updatedBalance,
           timestamp: now.toISOString(),
+        });
+
+        this.creditReferralProfitCommission({
+          refereeCustomerId: inv.customerId,
+          investment: inv,
+          profitAmountUSD: weeklyReturn,
+          profitLedgerId: earningsLedgerId,
         });
 
         this.addNotification({
@@ -2574,9 +3034,10 @@ class StorageEngine {
 
       const overview = this.getClientFinancialOverview(inv.customerId);
       const updatedBalance = round2(overview.availableBalanceUSD + weeklyReturn);
+      const earningsLedgerId = generateId('led');
 
       this.data.ledger.push({
-        id: generateId('led'),
+        id: earningsLedgerId,
         customerId: inv.customerId,
         type: 'INVESTMENT_EARNINGS',
         amountUSD: weeklyReturn,
@@ -2584,6 +3045,13 @@ class StorageEngine {
         description: `Audited Return Distribution (${(inv.weeklyRate * 100).toFixed(2)}% on $${inv.principalAmountUSD.toLocaleString()} USD)`,
         balanceAfterUSD: updatedBalance,
         timestamp: now.toISOString(),
+      });
+
+      this.creditReferralProfitCommission({
+        refereeCustomerId: inv.customerId,
+        investment: inv,
+        profitAmountUSD: weeklyReturn,
+        profitLedgerId: earningsLedgerId,
       });
 
       this.addNotification({
@@ -3932,16 +4400,16 @@ class StorageEngine {
   }
 
   private getUserMiningRate(userRecord: DatabaseSchema['users'][0], packageId?: string) {
-    const referralsCount = Math.max(0, Math.floor(userRecord.fintechState?.referralsCount ?? 0));
-    const tier = getReferralTierForCount(referralsCount);
+    const referralsCount = this.getVerifiedReferralCountForCustomer(userRecord.customerId);
     const resolvedPkgId = packageId || userRecord.fintechState?.miningPackageId || 'mp-standard';
     const pkg =
       this.data.miningPackages.find((p) => p.id === resolvedPkgId && p.status === 'ACTIVE') ||
       this.data.miningPackages.find((p) => p.status === 'ACTIVE') ||
       DEFAULT_MINING_PACKAGES[0];
-    const combinedMultiplier = tier.miningRateMultiplier * (pkg?.multiplier || 1.0);
-    const ratePerSecond = AETHEL_PER_SECOND * combinedMultiplier;
-    const hashRateTH = round2(BASE_HASH_RATE_TH * combinedMultiplier);
+    // Mining rate depends solely on the mining package; referrals never affect mining speed or rewards.
+    const packageMultiplier = pkg?.multiplier || 1.0;
+    const ratePerSecond = AETHEL_PER_SECOND * packageMultiplier;
+    const hashRateTH = round2(BASE_HASH_RATE_TH * packageMultiplier);
     return {
       referralsCount,
       pkgId: pkg?.id || 'mp-standard',
