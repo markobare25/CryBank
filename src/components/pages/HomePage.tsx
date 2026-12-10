@@ -20,20 +20,20 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   const faqs = [
     {
-      q: 'What banking services does Aethelgard offer?',
-      a: 'BTC, ETH, and USDT deposits and withdrawals, instant internal transfers, investment plans, crypto loans, and 24-hour AETHEL mining.',
+      q: 'What banking services does HSBC offer?',
+      a: 'BTC, ETH, and USDT deposits and withdrawals, instant internal transfers, investment plans, crypto loans, and 24-hour HSBC mining.',
     },
     {
-      q: 'Is Aethelgard Capital a chartered bank?',
-      a: 'No. Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a chartered depository bank.',
+      q: 'Is HSBC Capital a chartered bank?',
+      a: 'No. HSBC Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a chartered depository bank.',
     },
     {
       q: 'How do investments and loans work?',
       a: 'Preview projected yields or loan schedules before confirming. All actual earnings, disbursements, and repayments post to your ledger.',
     },
     {
-      q: 'How does AETHEL mining work?',
-      a: 'Run 24-hour mining cycles at $0.056 USDT per AETHEL. Referral tiers increase daily caps from $5.00 up to $500.00 USDT.',
+      q: 'How does HSBC mining work?',
+      a: 'Run 24-hour mining cycles at $0.056 USDT per HSBC. Referral tiers increase daily caps from $5.00 up to $500.00 USDT.',
     },
   ];
 
@@ -61,7 +61,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
     },
     {
       title: 'Mining',
-      stat: `AETHEL: $${TOKEN_PRICE_USDT.toFixed(3)} USDT`,
+      stat: `HSBC: $${TOKEN_PRICE_USDT.toFixed(3)} USDT`,
       cta: 'Open Mining',
       target: 'mining',
       icon: Zap,
@@ -89,13 +89,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
           <div className="relative z-10 max-w-3xl mx-auto text-center space-y-5">
             <div className="text-xs font-semibold uppercase tracking-widest text-white/90">
-              Aethelgard Capital
+              HSBC Capital
             </div>
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
               Simple Crypto Banking, Investments &amp; Mining
             </h1>
             <p className="text-sm sm:text-base text-white/90 max-w-xl mx-auto">
-              Manage BTC, ETH, and USDT balances, invest, borrow, transfer, and mine AETHEL in one place.
+              Manage BTC, ETH, and USDT balances, invest, borrow, transfer, and mine HSBC in one place.
             </p>
 
             {/* Primary Actions */}
@@ -151,7 +151,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
               <ShieldCheck className="w-5 h-5" />
             </div>
             <p className="text-xs sm:text-sm font-medium text-[#1A1D26]">
-              Multi-asset ledger · Instant internal transfers · 24-hour AETHEL mining at ${TOKEN_PRICE_USDT.toFixed(3)} USDT.
+              Multi-asset ledger · Instant internal transfers · 24-hour HSBC mining at ${TOKEN_PRICE_USDT.toFixed(3)} USDT.
             </p>
           </div>
 

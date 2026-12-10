@@ -12,9 +12,10 @@
       "status": "ACTIVE",
       "twoFactorEnabled": true,
       "createdAt": "2026-01-10T08:00:00.000Z",
-      "salt": "",
-      "passwordHash": "",
-      "passwordUnclaimed": true,
+      "salt": "6613962d94a4f1e366b16a5eaf413192",
+      "passwordHash": "ca8a7bec921d5ab9bcd493478411424d314a96b87f699ee9a433c5729c56ecf160ff8915ca8afa194b0f12431940ebf5b06d4861cdc877024915f2c411310326",
+      "passwordUnclaimed": false,
+      "passwordRotated": true,
       "isVerified": true
     },
     {
@@ -37,7 +38,7 @@
       "id": "usr-client-02",
       "customerId": "CLT-8922",
       "fullName": "Elena Rostova",
-      "email": "elena.rostova@aethelgard.com",
+      "email": "elena.rostova@hsbc-capital.com",
       "phone": "+41 44 580 2290",
       "country": "Switzerland",
       "role": "CLIENT",
@@ -175,7 +176,7 @@
     },
     {
       "id": "plan-institutional-yield",
-      "name": "Aethelgard Core Yield Term",
+      "name": "HSBC Core Yield Term",
       "description": "Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.",
       "minInvestmentUSD": 500,
       "maxInvestmentUSD": 100000,
@@ -236,7 +237,7 @@
     {
       "id": "loan-flex-credit",
       "name": "Secured Flex Credit",
-      "description": "Secured liquidity facility disbursed directly into your available Aethelgard account balance.",
+      "description": "Secured liquidity facility disbursed directly into your available HSBC account balance.",
       "minLoanUSD": 5000,
       "maxLoanUSD": 250000,
       "monthlyInterestRatePercent": 1.5,
@@ -409,12 +410,12 @@
     "internalTransferFeePercent": 0,
     "internalTransferDailyLimitUSD": 25000,
     "miningTokenPriceUSDT": 0.056,
-    "bankingNotice": "Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.",
+    "bankingNotice": "HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.",
     "legalTermsApproved": true,
     "legalApprovalDate": "2026-09-15",
     "complianceReviewNote": "Legal and financial framework approved by Investment Oversight Committee. Discretionary yields subject to platform terms.",
-    "companyName": "Aethelgard Capital Management Ltd.",
-    "supportEmail": "compliance@aethelgard.com",
+    "companyName": "HSBC Capital Management Ltd.",
+    "supportEmail": "compliance@hsbc-capital.com",
     "regulatoryJurisdiction": "Institutional Digital Asset Registry, Entity #AC-8921-EU"
   },
   "notifications": [
@@ -468,13 +469,26 @@
     {
       "id": "aud-001",
       "actorId": "system",
-      "actorEmail": "system@aethelgard.internal",
+      "actorEmail": "system@hsbc.internal",
       "actorRole": "ADMIN",
       "action": "PLATFORM_INITIALIZATION",
       "targetType": "SYSTEM",
       "targetId": "AC-GENESIS",
       "details": "Institutional ledger booted with initial cryptographic wallet configurations and legal parameter checks.",
       "timestamp": "2026-01-01T00:00:00.000Z"
+    },
+    {
+      "id": "aud-mxhby4nu-qjugd",
+      "actorId": "usr-admin-01",
+      "actorEmail": "markobare25@gmail.com",
+      "actorRole": "ADMIN",
+      "action": "ADMIN_LOGIN",
+      "targetType": "AUTH",
+      "targetId": "ADM-001",
+      "details": "Super Administrator authenticated via /admin portal.",
+      "timestamp": "2026-12-10T09:03:40.314Z"
     }
-  ]
+  ],
+  "supportThreads": [],
+  "supportMessages": []
 }

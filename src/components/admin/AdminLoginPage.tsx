@@ -96,7 +96,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onExitToSite }) 
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Aethelgard Capital</span>
+            <span>Back to HSBC Capital</span>
           </button>
           <span className="text-[11px] font-mono font-bold text-[#D81B60]">/admin</span>
         </div>
@@ -116,7 +116,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onExitToSite }) 
             </div>
             <div className="relative z-10 space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-widest text-white/90">
-                Aethelgard Capital
+                HSBC Capital
               </div>
               <h1 className="text-xl font-extrabold tracking-tight">
                 {needsInitialSetup ? 'Super Admin Setup' : 'Administrator Portal'}

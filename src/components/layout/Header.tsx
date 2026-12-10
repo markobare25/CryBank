@@ -81,9 +81,9 @@ export const Header: React.FC<HeaderProps> = ({
           className="text-left font-bold tracking-tight text-[#1A1D26] text-lg sm:text-xl whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity flex items-center gap-2.5 cursor-pointer"
         >
           <div className="w-8 h-8 rounded-xl aeth-gradient flex items-center justify-center text-white text-sm font-extrabold shadow-xs">
-            A
+            H
           </div>
-          <span>Aethelgard</span>
+          <span>HSBC</span>
         </button>
 
         {/* Public Desktop Nav */}

@@ -23,8 +23,8 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'idle'>('all');
   const [sampleRefereeInvestStr, setSampleRefereeInvestStr] = useState<string>('5000');
 
-  const referralCode = 'AETH-9821';
-  const referralLink = `https://aethelgard.io/join?ref=${referralCode}`;
+  const referralCode = 'HSBC-9821';
+  const referralLink = `https://hsbc-capital.io/join?ref=${referralCode}`;
 
   const handleCopy = () => {
     navigator.clipboard.writeText(referralLink);
@@ -109,7 +109,7 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <a
-              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Join Aethelgard: ${referralLink}`)}`}
+              href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`Join HSBC Capital: ${referralLink}`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="px-3.5 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-semibold"

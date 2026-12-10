@@ -265,13 +265,13 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.',
+    'HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are non-guaranteed.',
-  companyName: 'Aethelgard Capital Management Ltd.',
-  supportEmail: 'compliance@aethelgard.com',
+  companyName: 'HSBC Capital Management Ltd.',
+  supportEmail: 'compliance@hsbc-capital.com',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 
@@ -659,7 +659,7 @@ async function ensureUserProfile(
         userId: fbUser.uid,
         customerId,
         title: 'Identity Verification Required',
-        message: `Welcome to Aethelgard Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
+        message: `Welcome to HSBC Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
         type: 'SECURITY',
         read: false,
         createdAt: serverTimestamp(),
@@ -1232,6 +1232,9 @@ export const api = {
   },
 
   login: async (payload: { email: string; password: string }) => {
+    if (payload.email.trim().toLowerCase() === AUTHORIZED_SUPER_ADMIN_EMAIL) {
+      return await api.adminLogin(payload);
+    }
     try {
       await authPersistenceReady;
       const cred = await signInWithEmailAndPassword(auth, payload.email.trim(), payload.password);
@@ -1986,7 +1989,7 @@ export const api = {
     if (isLocalSession()) {
       return await localFallback.activateInvestment(authStorage.getToken(), payload, DEFAULT_PLATFORM_SETTINGS);
     }
-    if (!payload.termsAccepted) throw new Error('You must review and accept the Aethelgard Investment Agreement.');
+    if (!payload.termsAccepted) throw new Error('You must review and accept the HSBC Investment Agreement.');
 
     const { fbUser, user, raw } = await getCurrentUserProfile();
     if (!isUserVerified(user)) {
@@ -2639,7 +2642,7 @@ export const api = {
       batch.update(loanRef, stripUndefined({
         collateralMethod: 'BALANCE_PLEDGE',
         collateralAsset: 'USD_BALANCE',
-        collateralNetwork: 'Aethelgard Custody Reserve',
+        collateralNetwork: 'HSBC Custody Reserve',
         collateralWalletAddress: 'INTERNAL_SEGREGATED_CUSTODY',
         collateralProofNote: (payload.proofNote?.trim() || 'Pledged from verified Available Balance').slice(0, 300),
         collateralStatus: 'PENDING_VERIFICATION',
@@ -2788,7 +2791,7 @@ export const api = {
     const clean = identifier.trim();
     const lookupId = clean.includes('@') ? emailToDirectoryKey(clean) : clean.toUpperCase();
     const snap = await getDoc(doc(db, 'accountDirectory', lookupId));
-    if (!snap.exists()) throw new Error('No active Aethelgard account matches that ID or email.');
+    if (!snap.exists()) throw new Error('No active HSBC account matches that ID or email.');
     const d = snap.data();
     if (d.userId === fbUser.uid) throw new Error('You cannot transfer funds to your own account.');
     return {
@@ -4876,7 +4879,7 @@ export const api = {
     }
     const amount = round4(payload.amountAethel);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
-      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
+      throw new Error('Mining coin adjustment amount must be a valid positive HSBC value.');
     }
     const cleanDesc = (payload.description || '').trim().slice(0, 300);
     if (cleanDesc.length < 3) {
@@ -4938,7 +4941,7 @@ export const api = {
         userId: targetDoc.id,
         customerId: d.customerId,
         title: 'Mining Coin Credit Applied',
-        message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+        message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
         type: 'MINING',
         read: false,
         createdAt: serverTimestamp(),
@@ -4951,7 +4954,7 @@ export const api = {
         action: 'MINING_BALANCE_ADJUSTED',
         targetType: 'CLIENT',
         targetId: d.customerId,
-        details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} AETHEL. Description: ${cleanDesc}.`,
+        details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} HSBC. Description: ${cleanDesc}.`,
         createdAt: serverTimestamp(),
       });
 
@@ -4993,7 +4996,7 @@ export const api = {
       referenceNumber,
       previousBalanceAethel: txResult.prevBal,
       newBalanceAethel: txResult.newBal,
-      message: `Credited +${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL (${referenceNumber}).`,
+      message: `Credited +${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC (${referenceNumber}).`,
     };
   },
 
@@ -5117,7 +5120,7 @@ export const api = {
       userId: threadUid,
       customerId: targetData.customerId,
       senderId: fbUser.uid,
-      senderName: adminUser.fullName || 'Aethelgard Support',
+      senderName: adminUser.fullName || 'HSBC Support',
       senderRole: 'ADMIN',
       body: cleanBody,
       readByAdmin: true,
@@ -5129,7 +5132,7 @@ export const api = {
       userId: threadUid,
       customerId: targetData.customerId,
       title: 'Support Desk Reply',
-      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      message: `HSBC Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
       type: 'SYSTEM',
       read: false,
       createdAt: serverTimestamp(),
@@ -5157,7 +5160,7 @@ export const api = {
         userId: threadUid,
         customerId: targetData.customerId,
         senderId: fbUser.uid,
-        senderName: adminUser.fullName || 'Aethelgard Support',
+        senderName: adminUser.fullName || 'HSBC Support',
         senderRole: 'ADMIN',
         body: cleanBody,
         readByAdmin: true,

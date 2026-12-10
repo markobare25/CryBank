@@ -171,10 +171,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             <div className="space-y-1">
               <div className="inline-flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-[#9B1C31] text-white flex items-center justify-center font-black text-sm shadow-xs">
-                  A
+                  H
                 </div>
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#9B1C31]">
-                  Aethelgard Capital
+                  HSBC Capital
                 </span>
               </div>
               <h2 id="open-account-title" className="text-2xl font-extrabold text-[#1A1D26] tracking-tight pt-1">
@@ -421,14 +421,14 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         {/* Gradient Top Banner */}
         <div className="aeth-gradient text-white px-6 py-7 text-center space-y-2 relative overflow-hidden">
           <div className="w-11 h-11 mx-auto rounded-full bg-white text-[#D81B60] flex items-center justify-center font-black text-lg shadow-xs">
-            A
+            H
           </div>
           <h2 className="text-xl font-extrabold tracking-tight">
             {currentMode === 'sign-in' ? 'Sign In' : 'Reset Password'}
           </h2>
           <p className="text-xs text-white/90">
             {currentMode === 'sign-in'
-              ? 'Access your Aethelgard Capital account'
+              ? 'Access your HSBC Capital account'
               : 'Enter your email for reset instructions'}
           </p>
         </div>

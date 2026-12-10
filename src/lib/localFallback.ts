@@ -50,7 +50,7 @@ import {
   validateCryptoAddress,
 } from './cryptoChannels.ts';
 
-const LOCAL_DB_KEY = 'aethelgard_local_db_v2';
+const LOCAL_DB_KEY = 'hsbc_local_db_v2';
 
 interface LocalUserRecord extends User {
   passwordHash: string;
@@ -125,7 +125,10 @@ function sanitizeUser(record: LocalUserRecord): User {
 
 async function loadDb(): Promise<LocalDbSchema> {
   try {
-    const raw = localStorage.getItem(LOCAL_DB_KEY) || localStorage.getItem('aethelgard_local_db_v1');
+    const raw =
+      localStorage.getItem(LOCAL_DB_KEY) ||
+      localStorage.getItem('aethelgard_local_db_v2') ||
+      localStorage.getItem('aethelgard_local_db_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
         if (Array.isArray(parsed.users)) {
@@ -185,7 +188,7 @@ async function loadDb(): Promise<LocalDbSchema> {
         id: 'usr-client-02',
         customerId: 'CLT-8922',
         fullName: 'Elena Rostova',
-        email: 'elena.rostova@aethelgard.com',
+        email: 'elena.rostova@hsbc-capital.com',
         phone: '+41 44 580 2290',
         country: 'Switzerland',
         role: 'CLIENT',
@@ -321,7 +324,7 @@ export const localFallback = {
       userId,
       customerId,
       title: 'Identity Verification Required',
-      message: `Welcome to Aethelgard Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
+      message: `Welcome to HSBC Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
       type: 'SECURITY',
       read: false,
       timestamp: new Date().toISOString(),
@@ -577,7 +580,7 @@ export const localFallback = {
     payload: { principalAmountUSD: number; termsAccepted: boolean; planId?: string; durationWeeks?: number },
     settings: PlatformSettings
   ) => {
-    if (!payload.termsAccepted) throw new Error('You must review and accept the Aethelgard Investment Agreement.');
+    if (!payload.termsAccepted) throw new Error('You must review and accept the HSBC Investment Agreement.');
     const db = await loadDb();
     const record = await requireUser(db, token);
     if (!isUserVerified(record)) {
@@ -974,7 +977,7 @@ export const localFallback = {
       });
       loan.collateralMethod = 'BALANCE_PLEDGE';
       loan.collateralAsset = 'USD_BALANCE';
-      loan.collateralNetwork = 'Aethelgard Custody Reserve';
+      loan.collateralNetwork = 'HSBC Custody Reserve';
       loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
       loan.collateralBalanceLocked = true;
     } else {

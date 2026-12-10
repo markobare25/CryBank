@@ -13,6 +13,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.classList.add('light');
     try {
       localStorage.removeItem('aethelgard_theme');
+      localStorage.removeItem('hsbc_theme');
     } catch {
       // ignore storage errors
     }

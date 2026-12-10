@@ -38,7 +38,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
               Client Support Desk
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-              Contact Aethelgard Capital
+              Contact HSBC Capital
             </h1>
             <p className="text-white/90 text-sm sm:text-base">
               Direct channels to our treasury allocation, credit underwriting, and compliance teams.
@@ -54,7 +54,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 <MapPin className="w-4 h-4" />
                 <span>Geneva Headquarters</span>
               </div>
-              <div className="text-sm font-bold text-[#1A1D26]">Aethelgard Capital Management Ltd.</div>
+              <div className="text-sm font-bold text-[#1A1D26]">HSBC Capital Management Ltd.</div>
               <p className="text-xs text-[#6B7280] leading-relaxed">
                 42 Quai du Rhône, 1204 Geneva, Switzerland<br />
                 Registration: #AC-8921-EU
@@ -78,8 +78,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                 <span>Direct Email</span>
               </div>
               <div className="text-xs text-[#1A1D26] font-mono space-y-0.5 font-semibold">
-                <div>compliance@aethelgard.com</div>
-                <div>treasury@aethelgard.com</div>
+                <div>compliance@hsbc-capital.com</div>
+                <div>treasury@hsbc-capital.com</div>
               </div>
               <p className="text-[11px] text-[#6B7280]">
                 Encrypted PGP communication available for corporate accounts.
@@ -170,7 +170,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                         <option>Loan &amp; Credit Underwriting</option>
                         <option>Crypto Deposit or Withdrawal Settlement</option>
                         <option>KYC Verification</option>
-                        <option>AETHEL Mining &amp; Referral Program</option>
+                        <option>HSBC Mining &amp; Referral Program</option>
                       </select>
                     </div>
                   </div>

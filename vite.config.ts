@@ -22,10 +22,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'Aethelgard Capital',
-          short_name: 'Aethelgard',
+          name: 'HSBC Capital',
+          short_name: 'HSBC',
           description:
-            'Crypto banking platform with BTC, ETH, and USDT deposits and withdrawals, investment plans, crypto loans, instant transfers, and AETHEL mining.',
+            'Crypto banking platform with BTC, ETH, and USDT deposits and withdrawals, investment plans, crypto loans, instant transfers, and HSBC mining.',
           theme_color: '#D81B60',
           background_color: '#F3F2F8',
           display: 'standalone',

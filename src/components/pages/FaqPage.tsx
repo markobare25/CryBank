@@ -22,8 +22,8 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   const allFaqs = [
     {
       cat: 'banking',
-      q: 'Is Aethelgard Capital a licensed depository bank?',
-      a: 'No. Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a licensed depository bank, and accounts are not insured by FDIC, FSCS, or FINMA.',
+      q: 'Is HSBC Capital a licensed depository bank?',
+      a: 'No. HSBC Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a licensed depository bank, and accounts are not insured by FDIC, FSCS, or FINMA.',
     },
     {
       cat: 'banking',
@@ -47,8 +47,8 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
     },
     {
       cat: 'mining',
-      q: 'How does AETHEL Mining work and why does each session run for 24 hours?',
-      a: 'Your AETHEL validator mines continuously in real time at $0.056 USDT per token index valuation and automatically stops at 23:59:59 (24 hours) so participants actively validate and restart new sessions.',
+      q: 'How does HSBC Mining work and why does each session run for 24 hours?',
+      a: 'Your HSBC validator mines continuously in real time at $0.056 USDT per token index valuation and automatically stops at 23:59:59 (24 hours) so participants actively validate and restart new sessions.',
     },
     {
       cat: 'referrals',
@@ -77,7 +77,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
             Frequently Asked Questions
           </h1>
           <p className="text-xs sm:text-sm text-white/90 max-w-lg mx-auto">
-            Answers for crypto accounts, transfers, investments, loans, and AETHEL mining.
+            Answers for crypto accounts, transfers, investments, loans, and HSBC mining.
           </p>
         </div>
 

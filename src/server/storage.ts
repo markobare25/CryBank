@@ -111,6 +111,8 @@ interface DatabaseSchema {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const LEGACY_SEED_ADMIN_EMAIL = 'admin@aethelgard.com';
+const SESSION_SIGNING_SECRET =
+  process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
 export function getConfiguredSuperAdminEmail(): string {
   return (process.env.ADMIN_EMAIL || 'markobare25@gmail.com').trim().toLowerCase();
@@ -172,13 +174,13 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL mining platform — not a chartered depository bank.',
+    'HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are illustrative and subject to platform terms.',
-  companyName: 'Aethelgard Capital Management Ltd.',
-  supportEmail: 'compliance@aethelgard.com',
+  companyName: 'HSBC Capital Management Ltd.',
+  supportEmail: 'compliance@hsbc-capital.com',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 
@@ -366,7 +368,7 @@ class StorageEngine {
           id: 'usr-client-02',
           customerId: 'CLT-8922',
           fullName: 'Elena Rostova',
-          email: 'elena.rostova@aethelgard.com',
+          email: 'elena.rostova@hsbc-capital.com',
           phone: '+41 44 580 2290',
           country: 'Switzerland',
           role: 'CLIENT',
@@ -557,7 +559,7 @@ class StorageEngine {
       id: 'usr-client-02',
       customerId: 'CLT-8922',
       fullName: 'Elena Rostova',
-      email: 'elena.rostova@aethelgard.com',
+      email: 'elena.rostova@hsbc-capital.com',
       phone: '+41 44 580 2290',
       country: 'Switzerland',
       role: 'CLIENT',
@@ -612,7 +614,7 @@ class StorageEngine {
         id: initialInvId,
         customerId: 'CLT-8921',
         planId: 'plan-institutional-yield',
-        planName: 'Aethelgard Core Yield Term',
+        planName: 'HSBC Core Yield Term',
         principalAmountUSD: 2500,
         weeklyRate: 0.02,
         durationWeeks: 12,
@@ -720,7 +722,7 @@ class StorageEngine {
       {
         id: 'aud-001',
         actorId: 'system',
-        actorEmail: 'system@aethelgard.internal',
+        actorEmail: 'system@hsbc.internal',
         actorRole: 'ADMIN',
         action: 'PLATFORM_INITIALIZATION',
         targetType: 'SYSTEM',
@@ -882,7 +884,7 @@ class StorageEngine {
     this.addNotification({
       customerId: newUser.customerId,
       title: 'Identity Verification Required',
-      message: `Welcome to Aethelgard Capital (${newUser.customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
+      message: `Welcome to HSBC Capital (${newUser.customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
       type: 'SECURITY',
     });
 
@@ -1115,7 +1117,7 @@ class StorageEngine {
 
   public generateSessionToken(user: User): string {
     const payload = `${user.id}:${user.customerId}:${user.role}:${Date.now()}`;
-    const sign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
+    const sign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
     return Buffer.from(`${payload}:${sign}`).toString('base64');
   }
 
@@ -1127,7 +1129,7 @@ class StorageEngine {
       const [userId, customerId, role, timestamp, sign] = parts;
 
       const payload = `${userId}:${customerId}:${role}:${timestamp}`;
-      const expectedSign = crypto.createHmac('sha256', 'aethelgard-secure-secret-2026').update(payload).digest('hex');
+      const expectedSign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
       if (sign !== expectedSign) return { user: null, blocked: false };
 
       const userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
@@ -1474,7 +1476,7 @@ class StorageEngine {
 
     const amount = round4(params.amountAethel);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
-      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
+      throw new Error('Mining coin adjustment amount must be a valid positive HSBC value.');
     }
 
     const cleanDesc = (params.description || '').trim().slice(0, 300);
@@ -1544,7 +1546,7 @@ class StorageEngine {
     this.addNotification({
       customerId: user.customerId,
       title: 'Mining Coin Credit Applied',
-      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
       type: 'MINING',
     });
 
@@ -1555,7 +1557,7 @@ class StorageEngine {
       action: 'MINING_BALANCE_ADJUSTED',
       targetType: 'CLIENT',
       targetId: user.customerId,
-      details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} AETHEL. Description: ${cleanDesc}.`,
+      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.`,
     });
 
     this.saveData();
@@ -1768,7 +1770,7 @@ class StorageEngine {
       userId: user.id,
       customerId: user.customerId,
       senderId: actor.id,
-      senderName: actor.fullName || 'Aethelgard Support',
+      senderName: actor.fullName || 'HSBC Support',
       senderRole: 'ADMIN',
       body: cleanBody,
       readByAdmin: true,
@@ -1781,7 +1783,7 @@ class StorageEngine {
     this.addNotification({
       customerId: user.customerId,
       title: 'Support Desk Reply',
-      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      message: `HSBC Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
       type: 'SYSTEM',
     });
 
@@ -2478,7 +2480,7 @@ class StorageEngine {
       throw new Error('Complete your Identity Verification to unlock live trading and investments.');
     }
     if (!termsAccepted) {
-      throw new Error('You must review and accept the Aethelgard Investment Agreement.');
+      throw new Error('You must review and accept the HSBC Investment Agreement.');
     }
     if (!this.data.settings.legalTermsApproved) {
       throw new Error('Investment activation is temporarily suspended pending regulatory review.');
@@ -3072,7 +3074,7 @@ class StorageEngine {
 
       loan.collateralMethod = 'BALANCE_PLEDGE';
       loan.collateralAsset = 'USD_BALANCE';
-      loan.collateralNetwork = 'Aethelgard Custody Reserve';
+      loan.collateralNetwork = 'HSBC Custody Reserve';
       loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
       loan.collateralTxHash = undefined;
       loan.collateralProofNote = params.proofNote?.trim().slice(0, 300) || 'Pledged from verified Available Balance';
@@ -3611,7 +3613,7 @@ class StorageEngine {
       this.findUserByCustomerId(clean) || this.findUserByEmail(clean);
 
     if (!target) {
-      throw new Error('No registered Aethelgard account matches that Account ID or email.');
+      throw new Error('No registered HSBC account matches that Account ID or email.');
     }
     if (target.customerId === senderCustomerId) {
       throw new Error('You cannot transfer funds to your own account.');

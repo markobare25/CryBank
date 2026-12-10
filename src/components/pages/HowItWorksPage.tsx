@@ -36,7 +36,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
       details: [
         'Send BTC, ETH, or USDT to a custody wallet and submit your TX hash.',
         'Withdraw anytime up to your available balance to a saved crypto wallet.',
-        'Transfer funds instantly to other Aethelgard clients by Client ID or email.',
+        'Transfer funds instantly to other HSBC clients by Client ID or email.',
       ],
     },
     {
@@ -87,7 +87,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
               Five Simple Steps
             </h1>
             <p className="text-sm sm:text-base text-white/90">
-              Crypto deposits, withdrawals, investments, loans, transfers, and AETHEL mining in one place.
+              Crypto deposits, withdrawals, investments, loans, transfers, and HSBC mining in one place.
             </p>
           </div>
         </div>

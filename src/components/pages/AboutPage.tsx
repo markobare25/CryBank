@@ -23,13 +23,13 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
           </svg>
           <div className="relative max-w-2xl space-y-3">
             <div className="text-xs font-semibold text-white/85 uppercase tracking-wider">
-              Aethelgard Capital
+              HSBC Capital
             </div>
             <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight">
               Crypto Banking &amp; Asset Management
             </h1>
             <p className="text-white/90 text-sm sm:text-base leading-relaxed">
-              Crypto custody, investment plans, credit lines, instant transfers, and AETHEL mining across Geneva, London, and Singapore.
+              Crypto custody, investment plans, credit lines, instant transfers, and HSBC mining across Geneva, London, and Singapore.
             </p>
           </div>
         </div>
@@ -40,7 +40,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
             <div className="aeth-card overflow-hidden p-2">
               <img
                 src={leadershipImg}
-                alt="Aethelgard Capital Executive Boardroom"
+                alt="HSBC Capital Executive Boardroom"
                 className="w-full h-72 sm:h-80 object-cover rounded-xl"
               />
             </div>
@@ -50,7 +50,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
               Double-Entry Ledger Discipline
             </h2>
             <p className="text-sm text-[#6B7280] leading-relaxed">
-              Every balance, investment commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. Aethelgard Capital operates as a crypto banking, investment, lending, and mining platform—not a licensed depository bank.
+              Every balance, investment commitment, loan disbursement, and repayment is tracked inside an auditable double-entry ledger. HSBC Capital operates as a crypto banking, investment, lending, and mining platform—not a licensed depository bank.
             </p>
             <div className="space-y-2.5 pt-1 text-xs text-[#1A1D26] font-medium">
               <div className="flex items-center gap-2.5">
@@ -138,9 +138,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
         {/* Soft Peach CTA Card */}
         <div className="rounded-3xl bg-[#FFF0E5] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <h3 className="text-xl font-bold text-[#1A1D26]">Open Your Aethelgard Account</h3>
+            <h3 className="text-xl font-bold text-[#1A1D26]">Open Your HSBC Account</h3>
             <p className="text-xs sm:text-sm text-[#6B7280]">
-              Access crypto custody, investments, credit facilities, and 24-hour AETHEL mining.
+              Access crypto custody, investments, credit facilities, and 24-hour HSBC mining.
             </p>
           </div>
           <button

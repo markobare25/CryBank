@@ -697,7 +697,7 @@ app.post('/api/admin/clients/:id/mining-adjust', requireAdmin, (req: Authenticat
     });
     res.status(201).json({
       ...result,
-      message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL (${result.referenceNumber}).`,
+      message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC (${result.referenceNumber}).`,
     });
   } catch (err: any) {
     const status = err?.statusCode === 409 ? 409 : err?.statusCode === 403 ? 403 : 400;
@@ -984,7 +984,7 @@ app.get('/app.apk', (_req: Request, res: Response) => {
     return;
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', 'attachment; filename="Aethelgard.apk"');
+  res.setHeader('Content-Disposition', 'attachment; filename="HSBC.apk"');
   res.sendFile(apkPath);
 });
 
@@ -1086,7 +1086,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Aethelgard Capital Platform active on port ${PORT}`);
+    console.log(`HSBC Capital Platform active on port ${PORT}`);
   });
 }
 

@@ -273,7 +273,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
             </div>
 
             <span className="text-xs font-extrabold tracking-wider text-[#FA6800]">
-              AETHEL
+              HSBC
             </span>
 
             <span
@@ -307,7 +307,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
             data-testid="mining-rate-value"
             className="font-mono font-bold tabular-nums text-[#FA6800]"
           >
-            {ratePerSecond.toFixed(4)} AETHEL/s · {hashRateTH.toFixed(2)} TH/s
+            {ratePerSecond.toFixed(4)} HSBC/s · {hashRateTH.toFixed(2)} TH/s
           </span>
         </div>
 
@@ -381,7 +381,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
                     </div>
                     <div className="text-right shrink-0 font-mono tabular-nums">
                       <div className="font-extrabold text-[#FA6800]">
-                        +{Number(log.aethelEarned || 0).toFixed(4)} AETHEL
+                        +{Number(log.aethelEarned || 0).toFixed(4)} HSBC
                       </div>
                       <div className="text-[10px] text-[#6B7280]">
                         +${Number(log.usdtEquivalent || 0).toFixed(2)}

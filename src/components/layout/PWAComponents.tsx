@@ -30,11 +30,11 @@ export const AppDownloadBanner: React.FC = () => {
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <img
             src="/pwa-192x192.png"
-            alt="Aethelgard App Icon"
+            alt="HSBC App Icon"
             className="w-8 h-8 rounded-xl object-cover shrink-0 ring-1 ring-black/5 bg-white"
           />
           <p className="text-xs sm:text-[13px] font-medium text-[#1A1D26] leading-snug">
-            Install the Aethelgard mobile app for instant access and alerts
+            Install the HSBC mobile app for instant access and alerts
           </p>
         </div>
 
@@ -134,12 +134,12 @@ export const InstallAppModal: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/apple-touch-icon.png"
-              alt="Aethelgard App Icon"
+              alt="HSBC App Icon"
               className="w-11 h-11 shrink-0 rounded-2xl object-cover shadow-xs ring-1 ring-slate-100"
             />
             <div className="min-w-0">
               <h3 id="install-modal-title" className="text-base font-bold text-[#1A1D26]">
-                {isIOS ? 'Install on iPhone / iPad' : 'Install Aethelgard App'}
+                {isIOS ? 'Install on iPhone / iPad' : 'Install HSBC App'}
               </h3>
               <p className="text-xs text-[#6B7280]">Add to your Home Screen</p>
             </div>
@@ -170,7 +170,7 @@ export const InstallAppModal: React.FC = () => {
             <div className="flex items-start gap-2 text-xs text-[#1A1D26]">
               <Compass className="w-4 h-4 text-[#FA6800] shrink-0 mt-0.5" />
               <span>
-                Open this page in <strong>Safari</strong> to add Aethelgard to your Home Screen.
+                Open this page in <strong>Safari</strong> to add HSBC to your Home Screen.
               </span>
             </div>
             <button
@@ -238,7 +238,7 @@ export const InstallAppModal: React.FC = () => {
             {apkAvailable && (
               <a
                 href="/app.apk"
-                download="Aethelgard.apk"
+                download="HSBC.apk"
                 className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Download className="w-4 h-4" />

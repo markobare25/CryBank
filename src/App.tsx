@@ -446,11 +446,11 @@ class AppErrorBoundary extends React.Component<
         <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] flex items-center justify-center p-4">
           <div className="aeth-card p-6 sm:p-8 max-w-md w-full text-center space-y-4">
             <div className="w-11 h-11 rounded-2xl aeth-gradient text-white font-extrabold text-lg flex items-center justify-center mx-auto">
-              A
+              H
             </div>
             <h1 className="text-lg font-bold text-[#1A1D26]">Unable to Load View</h1>
             <p className="text-xs text-[#6B7280] leading-relaxed">
-              A temporary display error occurred. Reload to restore Aethelgard Capital.
+              A temporary display error occurred. Reload to restore HSBC Capital.
             </p>
             <button
               type="button"

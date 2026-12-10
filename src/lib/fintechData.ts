@@ -227,7 +227,7 @@ export const REFERRAL_TIERS: ReferralTier[] = [
     commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
     dailyMiningCapUSDT: 5.0,
     perks: [
-      'Standard 100% computational mining rate (0.045 AETHEL/sec)',
+      'Standard 100% computational mining rate (0.045 HSBC/sec)',
       'Bronze unlocks at 10 referrals',
       '1.5% commission on referred client investments',
     ],
@@ -380,7 +380,7 @@ export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
   },
   {
     id: 'plan-institutional-yield',
-    name: 'Aethelgard Core Yield Term',
+    name: 'HSBC Core Yield Term',
     description: 'Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.',
     minInvestmentUSD: 500,
     maxInvestmentUSD: 100000,
@@ -430,7 +430,7 @@ export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
   {
     id: 'loan-flex-credit',
     name: 'Secured Flex Credit',
-    description: 'Secured liquidity facility disbursed directly into your available Aethelgard account balance.',
+    description: 'Secured liquidity facility disbursed directly into your available HSBC account balance.',
     minLoanUSD: 5000,
     maxLoanUSD: 250000,
     monthlyInterestRatePercent: 1.5,
@@ -878,7 +878,7 @@ export function calculateInvestmentProjection(
   };
 }
 
-export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per AETHEL
+export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per HSBC
 export const MAX_MINING_SECONDS = 86399; // 23:59:59
 export const CYCLE_DURATION_SECONDS = 86400; // 24 Hours -> closes after 23:59:59
 export const AETHEL_PER_SECOND = 0.045;
@@ -924,7 +924,7 @@ export interface UserFintechState {
   mining: MiningState;
 }
 
-const STORAGE_KEY = 'aethelgard_fintech_state_v2';
+const STORAGE_KEY = 'hsbc_fintech_state_v2';
 
 export const getDefaultFintechState = (): UserFintechState => ({
   sampleBalanceUSDT: 0,
@@ -956,7 +956,10 @@ export const getStoredFintechState = (): UserFintechState => {
     return getDefaultFintechState();
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('aethelgard_fintech_state_v1');
+    const raw =
+      localStorage.getItem(STORAGE_KEY) ||
+      localStorage.getItem('aethelgard_fintech_state_v2') ||
+      localStorage.getItem('aethelgard_fintech_state_v1');
     if (raw) {
       const parsed = JSON.parse(raw);
       const defaults = getDefaultFintechState();

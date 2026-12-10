@@ -36,7 +36,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
               Terms, Risk &amp; Policies
             </h1>
             <p className="text-white/90 text-xs sm:text-sm">
-              Compliance, custody, investment, credit, and AML rules for Aethelgard Capital accounts.
+              Compliance, custody, investment, credit, and AML rules for HSBC Capital accounts.
             </p>
           </div>
         </div>
@@ -71,12 +71,12 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
               <div className="space-y-4">
                 <h3 className="text-xs font-bold text-[#FA6800] uppercase tracking-wider">1. Scope of Agreement</h3>
                 <p>
-                  These Terms and Conditions govern the relationship between Aethelgard Capital Management Ltd. (&quot;the Platform&quot;) and any individual or corporate entity registering a digital account (&quot;the Client&quot;). Accessing the Client Portal, funding an account, executing internal transfers, or applying for credit constitutes acceptance of these terms.
+                  These Terms and Conditions govern the relationship between HSBC Capital Management Ltd. (&quot;the Platform&quot;) and any individual or corporate entity registering a digital account (&quot;the Client&quot;). Accessing the Client Portal, funding an account, executing internal transfers, or applying for credit constitutes acceptance of these terms.
                 </p>
 
                 <h3 className="text-xs font-bold text-[#FA6800] uppercase tracking-wider">2. Non-Bank Disclosure &amp; Regulatory Status</h3>
                 <p>
-                  Aethelgard Capital Management Ltd. operates a crypto banking, investment, credit, and AETHEL mining platform. <strong className="text-[#1A1D26] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds.
+                  HSBC Capital Management Ltd. operates a crypto banking, investment, credit, and HSBC mining platform. <strong className="text-[#1A1D26] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds.
                 </p>
 
                 <h3 className="text-xs font-bold text-[#FA6800] uppercase tracking-wider">3. Account Eligibility &amp; Customer IDs</h3>
@@ -155,7 +155,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
                 <p className="text-xs text-[#6B7280] font-mono mt-1">FATF Compliance &amp; Screening</p>
               </div>
               <p>
-                Aethelgard Capital enforces KYC due diligence, sanctions screening, and source-of-funds verification across crypto deposits, withdrawals, and credit facilities.
+                HSBC Capital enforces KYC due diligence, sanctions screening, and source-of-funds verification across crypto deposits, withdrawals, and credit facilities.
               </p>
             </div>
           )}
@@ -191,7 +191,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
                 <p className="text-xs text-[#6B7280] font-mono mt-1">Essential Session Tokens Only</p>
               </div>
               <p>
-                We store strictly functional authentication, session preference, and AETHEL mining state tokens in browser storage without third-party behavioral advertising trackers.
+                We store strictly functional authentication, session preference, and HSBC mining state tokens in browser storage without third-party behavioral advertising trackers.
               </p>
             </div>
           )}

@@ -9,5 +9,5 @@
   <rect width="512" height="512" rx="112" fill="url(#bg)" />
   <circle cx="380" cy="110" r="140" fill="none" stroke="#ffffff" stroke-opacity="0.12" stroke-width="32" />
   <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="6" />
-  <path d="M256 112 L380 392 L326 392 L298 326 L214 326 L186 392 L132 392 Z M256 184 L229 278 L283 278 Z" fill="#ffffff" fill-rule="evenodd" />
+  <path d="M144 120 H206 V226 H306 V120 H368 V392 H306 V282 H206 V392 H144 Z" fill="#ffffff" />
 </svg>

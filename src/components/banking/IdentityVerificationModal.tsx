@@ -595,7 +595,7 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
               </h3>
               <p className="text-xs sm:text-sm text-[#6B7280] max-w-md mx-auto leading-relaxed">
                 Your identity verification is complete. Live trading, deposits, and withdrawals are now
-                permanently unlocked across your Aethelgard Capital account.
+                permanently unlocked across your HSBC Capital account.
               </p>
             </div>
 

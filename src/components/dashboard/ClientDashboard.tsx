@@ -296,7 +296,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         for (const n of unread) {
           if (!prevNotifIdsRef.current.has(n.id) && prevNotifIdsRef.current.size > 0) {
             try {
-              new Notification(`Aethelgard: ${n.title}`, { body: n.message });
+              new Notification(`HSBC: ${n.title}`, { body: n.message });
             } catch {
               // ignore browser notification failures
             }
@@ -459,8 +459,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       ],
     },
     {
-      title: 'Mining Balance (AETHEL)',
-      amount: `${liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} AETHEL`,
+      title: 'Mining Balance (HSBC)',
+      amount: `${liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} HSBC`,
       sub: `Value: ${fmtUSD(liveMiningUSD)}`,
       actions: [
         { label: 'Mining', icon: Zap, tab: 'mining' },
@@ -653,7 +653,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {activeTabLabel}
                   </h1>
                   <p className="text-xs text-[#6B7280]">
-                    Aethelgard Capital · {user.customerId}
+                    HSBC Capital · {user.customerId}
                   </p>
                 </div>
                 <span className="text-[11px] font-mono text-[#6B7280]">
@@ -981,7 +981,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         </div>
                         <div className="min-w-0 space-y-1">
                           <div className="text-xs text-[#6B7280] tabular-nums">
-                            Balance: <strong className="text-[#1A1D26]">{liveMiningAethel.toFixed(2)} AETHEL</strong> ({fmtUSD(liveMiningUSD)})
+                            Balance: <strong className="text-[#1A1D26]">{liveMiningAethel.toFixed(2)} HSBC</strong> ({fmtUSD(liveMiningUSD)})
                           </div>
                           <button
                             type="button"
@@ -1145,7 +1145,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <div className="aeth-card p-5 space-y-1">
                         <div className="text-xs text-[#6B7280]">Mining</div>
                         <div className="text-xl font-extrabold font-mono tabular-nums text-[#FA6800]">
-                          {liveMiningAethel.toFixed(2)} AETHEL
+                          {liveMiningAethel.toFixed(2)} HSBC
                         </div>
                         <div className="text-[11px] text-[#6B7280]">{fmtUSD(liveMiningUSD)}</div>
                       </div>
@@ -1548,7 +1548,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               >
                                 <div className="flex items-center gap-2 mb-1 px-1 text-[10px] text-[#6B7280]">
                                   <span className="font-bold text-[#1A1D26]">
-                                    {isClient ? 'You' : msg.senderName || 'Aethelgard Support'}
+                                    {isClient ? 'You' : msg.senderName || 'HSBC Support'}
                                   </span>
                                   <span className="font-mono">
                                     {new Date(msg.createdAt).toLocaleString()}
@@ -1630,7 +1630,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 e.currentTarget.form?.requestSubmit();
                               }
                             }}
-                            placeholder="Write your message to Aethelgard Support..."
+                            placeholder="Write your message to HSBC Support..."
                             className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] placeholder-[#6B7280]/70 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30 resize-none"
                           />
                           <button
