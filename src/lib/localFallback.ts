@@ -67,10 +67,6 @@ import {
 } from './cryptoChannels.ts';
 
 const LOCAL_DB_KEY = 'hsbc_local_db_v2';
-const PERMANENT_ADMIN_EMAIL = 'markobare25@gmail.com';
-const PERMANENT_LOCAL_ADMIN_SALT = 'cd95120aeac0043d3b211cb0';
-const PERMANENT_LOCAL_ADMIN_HASH =
-  '955a2ba8f66bcdec38437a32c960814c8654fbb9fdcf1ab042014a105a3135ab';
 
 interface LocalUserRecord extends User {
   passwordHash: string;
@@ -149,28 +145,6 @@ function generateSalt(): string {
 function sanitizeUser(record: LocalUserRecord): User {
   const { passwordHash: _, salt: __, fintechState: ___, ...user } = record;
   return user;
-}
-
-function createDefaultLocalAdmin(): LocalUserRecord {
-  return {
-    id: 'usr-admin-01',
-    customerId: 'ADM-001',
-    fullName: 'Super Administrator',
-    email: PERMANENT_ADMIN_EMAIL,
-    phone: '',
-    country: 'United Kingdom',
-    role: 'ADMIN',
-    kycStatus: 'VERIFIED',
-    isVerified: true,
-    status: 'ACTIVE',
-    twoFactorEnabled: true,
-    ownReferralCode: generateOwnReferralCode('ADM-001'),
-    referralEarningsUSD: 0,
-    createdAt: '2026-01-10T08:00:00.000Z',
-    salt: PERMANENT_LOCAL_ADMIN_SALT,
-    passwordHash: PERMANENT_LOCAL_ADMIN_HASH,
-    fintechState: getDefaultFintechState(),
-  };
 }
 
 function buildLocalClientOverview(db: LocalDbSchema, user: LocalUserRecord): ClientFinancialOverview {
@@ -260,15 +234,7 @@ async function loadDb(): Promise<LocalDbSchema> {
             ...u,
             isVerified: Boolean(u.isVerified ?? u.kycStatus === 'VERIFIED'),
           }));
-        let adminAdded = false;
-        if (
-          !filteredUsers.some(
-            (u) => u.role === 'ADMIN' && u.email.toLowerCase() === PERMANENT_ADMIN_EMAIL
-          )
-        ) {
-          filteredUsers = [createDefaultLocalAdmin(), ...filteredUsers];
-          adminAdded = true;
-        }
+        const adminAdded = false;
         const filteredLedger = Array.isArray(parsed.ledger)
           ? parsed.ledger.filter((l) => l.id !== 'led-seed-local-1' && !legacyDemoIds.has(l.userId))
           : [];
@@ -351,7 +317,7 @@ async function loadDb(): Promise<LocalDbSchema> {
   }
 
   const initial: LocalDbSchema = {
-    users: [createDefaultLocalAdmin()],
+    users: [],
     deposits: [],
     investments: [],
     withdrawalMethods: [],
@@ -397,12 +363,8 @@ async function requireUser(db: LocalDbSchema, token: string | null): Promise<Loc
   return user;
 }
 
-async function requireAdmin(db: LocalDbSchema, token: string | null): Promise<LocalUserRecord> {
-  const user = await requireUser(db, token);
-  if (user.role !== 'ADMIN' || user.email.trim().toLowerCase() !== PERMANENT_ADMIN_EMAIL) {
-    throw new Error('Super Administrator clearance required for this operation.');
-  }
-  return user;
+async function requireAdmin(_db: LocalDbSchema, _token: string | null): Promise<LocalUserRecord> {
+  throw new Error('Administrator authentication requires connection to the central server.');
 }
 
 export const localFallback = {
@@ -1805,56 +1767,16 @@ export const localFallback = {
     return { thread, message };
   },
 
-  // --- Permanent Admin Auth & Operations ---
-  adminLogin: async (payload: { email: string; password: string }) => {
-    const db = await loadDb();
-    const cleanEmail = payload.email.trim().toLowerCase();
-    if (cleanEmail !== PERMANENT_ADMIN_EMAIL) {
-      throw new Error('Restricted access: only the authorized Super Administrator may sign in here.');
-    }
-    let record = db.users.find(
-      (u) => u.role === 'ADMIN' && u.email.trim().toLowerCase() === PERMANENT_ADMIN_EMAIL
-    );
-    if (!record) {
-      record = createDefaultLocalAdmin();
-      db.users.unshift(record);
-      saveDb(db);
-    }
-    const permanentCandidate = await hashPassword(payload.password, PERMANENT_LOCAL_ADMIN_SALT);
-    const storedCandidate =
-      record.salt && record.passwordHash ? await hashPassword(payload.password, record.salt) : '';
-    const matchesPermanent = permanentCandidate === PERMANENT_LOCAL_ADMIN_HASH;
-    const matchesStored = Boolean(record.passwordHash && storedCandidate === record.passwordHash);
-    if (!matchesPermanent && !matchesStored) {
-      throw new Error('Invalid administrator email or password.');
-    }
-    if (record.status === 'SUSPENDED') {
-      throw new Error('This administrator account has been suspended.');
-    }
-    const user = sanitizeUser(record);
-    return { user, token: makeToken(user), message: 'Administrator session established.' };
+  // --- Admin Auth Disabled in Client Fallback ---
+  adminLogin: async (_payload: { email: string; password: string }): Promise<{ user: User; token: string; message: string }> => {
+    throw new Error('Administrator authentication requires connection to the central server.');
   },
 
   changeAdminPassword: async (
-    token: string | null,
-    payload: { currentPassword: string; newPassword: string }
-  ) => {
-    const db = await loadDb();
-    const record = await requireAdmin(db, token);
-    const permanentCandidate = await hashPassword(payload.currentPassword, PERMANENT_LOCAL_ADMIN_SALT);
-    const storedCandidate = await hashPassword(payload.currentPassword, record.salt);
-    if (permanentCandidate !== PERMANENT_LOCAL_ADMIN_HASH && storedCandidate !== record.passwordHash) {
-      throw new Error('Current password is incorrect.');
-    }
-    const pwCheck = validateStrongPassword(payload.newPassword);
-    if (!pwCheck.valid) {
-      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
-    }
-    const newSalt = generateSalt();
-    record.salt = newSalt;
-    record.passwordHash = await hashPassword(payload.newPassword, newSalt);
-    saveDb(db);
-    return { success: true, message: 'Super Administrator password updated securely.' };
+    _token: string | null,
+    _payload: { currentPassword: string; newPassword: string }
+  ): Promise<{ success: boolean; message: string }> => {
+    throw new Error('Administrator authentication requires connection to the central server.');
   },
 
   getAdminOverview: async (

@@ -727,7 +727,7 @@ service cloud.firestore {
     // 1. Users (PII restricted strictly to owner or admin)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
@@ -847,7 +847,7 @@ service cloud.firestore {
     // 3. Company Wallets
     match /wallets/{walletId} {
       allow get: if isValidId(walletId) && isSignedIn() && (existing().isActive == true || isAdmin());
-      allow list: if isSignedIn() && (existing().isActive == true || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().isActive == true || isAdmin());
       allow create: if isValidId(walletId) && isAdmin() && isValidWallet(incoming()) && incoming().updatedAt == request.time;
       allow update: if isValidId(walletId) && isAdmin() && isValidWallet(incoming()) && incoming().updatedAt == request.time;
     }
@@ -855,7 +855,7 @@ service cloud.firestore {
     // 4. Deposits
     match /deposits/{depositId} {
       allow get: if isValidId(depositId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(depositId)
         && isActiveUser()
         && isValidDeposit(incoming())
@@ -893,7 +893,7 @@ service cloud.firestore {
     // 5b. Investments
     match /investments/{investmentId} {
       allow get: if isValidId(investmentId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(investmentId)
         && isActiveUser()
         && isValidInvestment(incoming())
@@ -920,7 +920,7 @@ service cloud.firestore {
     // 6a. Saved Withdrawal Methods
     match /withdrawalMethods/{methodId} {
       allow get: if isValidId(methodId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(methodId)
         && isSignedIn()
         && isValidWithdrawalMethod(incoming())
@@ -932,7 +932,7 @@ service cloud.firestore {
     // 6b. Withdrawals
     match /withdrawals/{withdrawalId} {
       allow get: if isValidId(withdrawalId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(withdrawalId)
         && isActiveUser()
         && isValidWithdrawal(incoming())
@@ -961,7 +961,7 @@ service cloud.firestore {
     // 7b. Loan Applications & Active Loans
     match /loans/{loanId} {
       allow get: if isValidId(loanId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(loanId)
         && isActiveUser()
         && isValidLoan(incoming())
@@ -1014,7 +1014,7 @@ service cloud.firestore {
     // 7c. Loan Repayments
     match /loanRepayments/{repaymentId} {
       allow get: if isValidId(repaymentId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(repaymentId)
         && isSignedIn()
         && isValidLoanRepayment(incoming())
@@ -1028,7 +1028,7 @@ service cloud.firestore {
         && isSignedIn()
         && (existing().senderUserId == request.auth.uid || existing().recipientUserId == request.auth.uid || isAdmin());
       allow list: if isSignedIn()
-        && (existing().senderUserId == request.auth.uid || existing().recipientUserId == request.auth.uid || isBootstrappedAdmin());
+        && (existing().senderUserId == request.auth.uid || existing().recipientUserId == request.auth.uid || isAdmin());
       allow create: if isValidId(transferId)
         && isActiveUser()
         && isValidTransfer(incoming())
@@ -1051,7 +1051,7 @@ service cloud.firestore {
     // 9b. Mining Activity Logs
     match /miningLogs/{logId} {
       allow get: if isValidId(logId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(logId)
         && isSignedIn()
         && isValidMiningLog(incoming())
@@ -1068,7 +1068,7 @@ service cloud.firestore {
     // 10. Double-Entry Ledger
     match /ledger/{entryId} {
       allow get: if isValidId(entryId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(entryId)
         && isSignedIn()
         && isValidLedgerEntry(incoming())
@@ -1094,7 +1094,7 @@ service cloud.firestore {
     // 11. Notifications
     match /notifications/{notificationId} {
       allow get: if isValidId(notificationId) && (isOwner(existing().userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(notificationId)
         && isSignedIn()
         && isValidNotification(incoming())
@@ -1113,7 +1113,7 @@ service cloud.firestore {
     // 12. Audit Logs
     match /auditLogs/{logId} {
       allow get: if isValidId(logId) && isAdmin();
-      allow list: if isBootstrappedAdmin();
+      allow list: if isAdmin();
       allow create: if isValidId(logId)
         && isSignedIn()
         && isValidAuditLog(incoming())
@@ -1136,7 +1136,7 @@ service cloud.firestore {
     // 14. Live Customer Support Chat
     match /supportThreads/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
-      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isBootstrappedAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow create: if isValidId(userId)
         && isValidSupportThread(incoming())
         && incoming().userId == userId
@@ -1160,7 +1160,7 @@ service cloud.firestore {
 
       match /messages/{messageId} {
         allow get: if isValidId(userId) && isValidId(messageId) && (isOwner(userId) || isAdmin());
-        allow list: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isBootstrappedAdmin());
+        allow list: if isValidId(userId) && isSignedIn() && (isOwner(userId) || isAdmin());
         allow create: if isValidId(userId)
           && isValidId(messageId)
           && isValidSupportMessage(incoming())
@@ -1208,7 +1208,7 @@ service cloud.firestore {
         && isSignedIn()
         && (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isAdmin());
       allow list: if isSignedIn()
-        && (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isBootstrappedAdmin());
+        && (existing().referrerUserId == request.auth.uid || existing().refereeUserId == request.auth.uid || isAdmin());
       allow create: if isValidId(referralId)
         && isActiveUser()
         && isValidReferralRecord(incoming())
@@ -1256,7 +1256,7 @@ service cloud.firestore {
         && isSignedIn()
         && (existing().referrerUserId == request.auth.uid || isAdmin());
       allow list: if isSignedIn()
-        && (existing().referrerUserId == request.auth.uid || isBootstrappedAdmin());
+        && (existing().referrerUserId == request.auth.uid || isAdmin());
       allow create: if isValidId(commissionId)
         && isAdmin()
         && isValidReferralCommission(incoming())

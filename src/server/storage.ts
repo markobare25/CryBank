@@ -81,6 +81,7 @@ interface FintechSnapshot {
   miningActive?: boolean;
   miningStartedAt?: number | null;
   miningLastCheckpointAt?: number | null;
+  miningSessionEarnedAethel?: number;
   miningPackageId?: string;
 }
 
@@ -376,6 +377,10 @@ class StorageEngine {
                 typeof fintechState.miningLastCheckpointAt === 'number'
                   ? fintechState.miningLastCheckpointAt
                   : null,
+              miningSessionEarnedAethel:
+                typeof fintechState.miningSessionEarnedAethel === 'number'
+                  ? fintechState.miningSessionEarnedAethel
+                  : 0,
               miningPackageId: fintechState.miningPackageId || 'mp-standard',
             }
           : undefined;
@@ -707,7 +712,9 @@ class StorageEngine {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
       }
-      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+      const tmpFile = `${DB_FILE}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
+      fs.renameSync(tmpFile, DB_FILE);
     } catch (err) {
       console.error('Failed writing db.json:', err);
     }
@@ -737,10 +744,8 @@ class StorageEngine {
   }
 
   public getAdminAuthStatus(): AdminAuthStatus {
-    const superEmail = getConfiguredSuperAdminEmail();
     const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length > 0);
     return {
-      email: superEmail,
       passwordConfigured: true,
       envConfigured,
     };
@@ -1451,6 +1456,7 @@ class StorageEngine {
       miningLastCheckpointAt: synced
         ? synced.miningLastCheckpointAt
         : existing?.miningLastCheckpointAt ?? null,
+      miningSessionEarnedAethel: existing?.miningSessionEarnedAethel ?? 0,
       miningPackageId: synced ? synced.miningPackageId : existing?.miningPackageId || 'mp-standard',
     };
   }
@@ -1469,6 +1475,7 @@ class StorageEngine {
       miningActive: prev.miningActive,
       miningStartedAt: prev.miningStartedAt,
       miningLastCheckpointAt: prev.miningLastCheckpointAt,
+      miningSessionEarnedAethel: prev.miningSessionEarnedAethel ?? 0,
       miningPackageId: prev.miningPackageId || 'mp-standard',
     };
     userRecord.fintechState = next;
@@ -4465,6 +4472,7 @@ class StorageEngine {
         miningActive: false,
         miningStartedAt: null,
         miningLastCheckpointAt: null,
+        miningSessionEarnedAethel: 0,
         miningPackageId: 'mp-standard',
       };
     }
@@ -4477,6 +4485,7 @@ class StorageEngine {
         fsState.miningActive = false;
         fsState.miningStartedAt = null;
         fsState.miningLastCheckpointAt = null;
+        fsState.miningSessionEarnedAethel = 0;
         this.saveData();
       }
       return this.buildPersistentMiningStatus(userRecord, nowMs);
@@ -4489,12 +4498,20 @@ class StorageEngine {
         ? fsState.miningLastCheckpointAt
         : fsState.miningStartedAt;
 
+    let alreadyCredited =
+      typeof fsState.miningSessionEarnedAethel === 'number'
+        ? Math.max(0, fsState.miningSessionEarnedAethel)
+        : round4(Math.max(0, ((checkpointMs - fsState.miningStartedAt) / 1000) * rateInfo.ratePerSecond));
+
     let changed = false;
-    if (effectiveNowMs > checkpointMs) {
-      const deltaSeconds = (effectiveNowMs - checkpointMs) / 1000;
-      const earnedDelta = round4(deltaSeconds * rateInfo.ratePerSecond);
+    if (effectiveNowMs > fsState.miningStartedAt) {
+      const elapsedFromStartSec = Math.max(0, (effectiveNowMs - fsState.miningStartedAt) / 1000);
+      const targetSessionEarned = round4(elapsedFromStartSec * rateInfo.ratePerSecond);
+      const earnedDelta = round4(Math.max(0, targetSessionEarned - alreadyCredited));
       if (earnedDelta > 0) {
         fsState.aethelBalance = round4((fsState.aethelBalance || 0) + earnedDelta);
+        alreadyCredited = round4(alreadyCredited + earnedDelta);
+        fsState.miningSessionEarnedAethel = alreadyCredited;
         fsState.miningLastCheckpointAt = effectiveNowMs;
         changed = true;
       }
@@ -4503,7 +4520,7 @@ class StorageEngine {
     const cycleExpired = nowMs >= cycleEndMs;
     if (stopSession || cycleExpired) {
       const totalSeconds = Math.max(0, Math.floor((effectiveNowMs - fsState.miningStartedAt) / 1000));
-      const totalSessionEarned = round4(totalSeconds * rateInfo.ratePerSecond);
+      const totalSessionEarned = round4(alreadyCredited);
       const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
       const usdtEq = round2(totalSessionEarned * tokenPrice);
 
@@ -4525,6 +4542,7 @@ class StorageEngine {
       fsState.miningActive = false;
       fsState.miningStartedAt = null;
       fsState.miningLastCheckpointAt = null;
+      fsState.miningSessionEarnedAethel = 0;
       changed = true;
     }
 
@@ -4558,6 +4576,7 @@ class StorageEngine {
     fsState.miningActive = true;
     fsState.miningStartedAt = nowMs;
     fsState.miningLastCheckpointAt = nowMs;
+    fsState.miningSessionEarnedAethel = 0;
     fsState.miningPackageId = rateInfo.pkgId;
     this.saveData();
 

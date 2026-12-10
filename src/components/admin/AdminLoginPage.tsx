@@ -49,7 +49,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-[#6B7280] mb-1.5">
               Email
@@ -58,9 +58,10 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
               <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
               <input
                 type="email"
+                name="admin_email"
                 required
-                autoComplete="username"
-                placeholder="markobare25@gmail.com"
+                autoComplete="off"
+                placeholder="Enter admin email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-sm sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#D81B60]/30"
@@ -76,9 +77,10 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
               <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
               <input
                 type={showPassword ? 'text' : 'password'}
+                name="admin_password"
                 required
-                autoComplete="current-password"
-                placeholder="••••••••••••"
+                autoComplete="new-password"
+                placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 className="w-full min-h-[46px] pl-10 pr-10 py-2.5 rounded-xl bg-[#F3F2F8] text-sm sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#D81B60]/30"

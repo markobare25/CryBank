@@ -601,7 +601,6 @@ export interface PersistentMiningStatus {
 }
 
 export interface AdminAuthStatus {
-  email: string;
   passwordConfigured: boolean;
   envConfigured: boolean;
 }
