@@ -315,6 +315,11 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     fetchAllData();
   }, [fetchAllData]);
 
+  const handleIdentityVerified = useCallback(async () => {
+    await refreshUser();
+    await fetchAllData();
+  }, [refreshUser, fetchAllData]);
+
   // Keep client balances, ledger, and notifications synced immediately when admin applies credits
   useEffect(() => {
     if (!user) return;
@@ -693,13 +698,19 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <div className="w-10 h-10 rounded-full bg-white text-[#6B7280] flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
                           <UserIcon className="w-5 h-5" />
                         </div>
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex items-center gap-2 flex-wrap">
                           <div className="text-sm sm:text-base font-bold text-white truncate tracking-wide">
                             Welcome,{' '}
                             <span className="uppercase">
                               {(user.fullName || '').trim().split(/\s+/)[0]?.replace(/,+$/, '') || 'CLIENT'}
                             </span>
                           </div>
+                          {verified && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-200/40 text-white text-[11px] font-bold shrink-0">
+                              <CheckCircle2 className="w-3 h-3 text-emerald-200" />
+                              <span>Verified</span>
+                            </span>
+                          )}
                         </div>
                       </button>
 
@@ -1718,10 +1729,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         isOpen={showVerificationModal}
         user={user}
         onClose={() => setShowVerificationModal(false)}
-        onVerified={async () => {
-          await refreshUser();
-          await fetchAllData();
-        }}
+        onVerified={handleIdentityVerified}
         onNotify={showToast}
       />
     </div>

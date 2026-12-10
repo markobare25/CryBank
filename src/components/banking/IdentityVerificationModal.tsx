@@ -97,57 +97,115 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
   const frontInputRef = useRef<HTMLInputElement | null>(null);
   const backInputRef = useRef<HTMLInputElement | null>(null);
 
+  const onVerifiedRef = useRef(onVerified);
+  onVerifiedRef.current = onVerified;
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
+
+  const isMountedRef = useRef<boolean>(true);
+  const isOpenRef = useRef<boolean>(isOpen);
+  isOpenRef.current = isOpen;
+  const wasOpenRef = useRef<boolean>(false);
+
+  const intervalRef = useRef<number | null>(null);
+  const startedAtRef = useRef<number>(0);
+  const completionTriggeredRef = useRef<boolean>(false);
+
+  const clearTimer = () => {
+    if (intervalRef.current !== null) {
+      window.clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  };
+
   useEffect(() => {
-    if (isOpen) {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearTimer();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isOpen && !wasOpenRef.current) {
+      clearTimer();
+      completionTriggeredRef.current = false;
+      pendingPayloadRef.current = null;
       setPhase('FORM');
       setError(null);
       setSecondsElapsed(0);
-      setFullLegalName((prev) => prev || user.fullName || '');
-      if (!countryOfResidence && user.country && user.country !== 'Global') {
-        setCountryOfResidence(user.country);
-      }
+      setFullLegalName(user.fullName || '');
+      setCountryOfResidence(
+        user.country && user.country !== 'Global' ? user.country : ''
+      );
+    } else if (!isOpen && wasOpenRef.current) {
+      clearTimer();
+      completionTriggeredRef.current = false;
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, user.fullName, user.country]);
 
   useEffect(() => {
-    if (!isOpen || phase !== 'VERIFYING') return;
+    if (!isOpen || phase !== 'VERIFYING') {
+      clearTimer();
+      return;
+    }
 
-    let cancelled = false;
-    const startedAt = Date.now();
+    clearTimer();
+    completionTriggeredRef.current = false;
+    startedAtRef.current = Date.now();
+    setSecondsElapsed(0);
 
-    const interval = setInterval(async () => {
-      if (cancelled) return;
+    const finalizeVerification = async () => {
+      if (completionTriggeredRef.current) return;
+      completionTriggeredRef.current = true;
+      clearTimer();
+      setSecondsElapsed(VERIFICATION_DURATION_SECONDS);
+
+      const payload = pendingPayloadRef.current;
+      if (!payload) {
+        if (isMountedRef.current && isOpenRef.current) {
+          setPhase('FORM');
+          setError('Verification submission details were lost. Please try again.');
+        }
+        return;
+      }
+
+      try {
+        const res = await api.completeIdentityVerification(payload);
+        try {
+          await onVerifiedRef.current();
+        } catch (refreshErr) {
+          console.error('Failed to refresh user profile after KYC verification:', refreshErr);
+        }
+        if (isMountedRef.current && isOpenRef.current) {
+          setPhase('SUCCESS');
+          onNotifyRef.current?.(res.message);
+        }
+      } catch (err: any) {
+        if (isMountedRef.current && isOpenRef.current) {
+          setPhase('FORM');
+          setError(err?.message || 'Verification could not be completed. Please try again.');
+        }
+      }
+    };
+
+    intervalRef.current = window.setInterval(() => {
       const elapsed = Math.min(
         VERIFICATION_DURATION_SECONDS,
-        Math.floor((Date.now() - startedAt) / 1000)
+        Math.floor((Date.now() - startedAtRef.current) / 1000)
       );
-      setSecondsElapsed(elapsed);
+      setSecondsElapsed((prev) => (prev === elapsed ? prev : elapsed));
 
       if (elapsed >= VERIFICATION_DURATION_SECONDS) {
-        clearInterval(interval);
-        const payload = pendingPayloadRef.current;
-        if (!payload) return;
-        try {
-          const res = await api.completeIdentityVerification(payload);
-          await onVerified();
-          if (!cancelled) {
-            setPhase('SUCCESS');
-            onNotify?.(res.message);
-          }
-        } catch (err: any) {
-          if (!cancelled) {
-            setPhase('FORM');
-            setError(err?.message || 'Verification could not be completed. Please try again.');
-          }
-        }
+        void finalizeVerification();
       }
     }, 250);
 
     return () => {
-      cancelled = true;
-      clearInterval(interval);
+      clearTimer();
     };
-  }, [isOpen, phase, onVerified, onNotify]);
+  }, [isOpen, phase]);
 
   if (!isOpen) return null;
 
@@ -175,6 +233,16 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
       !zipCode.trim()
     ) {
       setError('Please fill out all required personal details.');
+      return;
+    }
+
+    if (documentNumber.trim().length < 2) {
+      setError('Please enter a valid ID / Document Number (at least 2 characters).');
+      return;
+    }
+
+    if (countryOfResidence.trim().length < 2) {
+      setError('Please select a valid country of residence.');
       return;
     }
 
@@ -559,17 +627,48 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
             {/* Progressive Verification Stages */}
             <div className="max-w-md mx-auto space-y-2 text-left bg-slate-50 rounded-2xl p-4 border border-slate-100">
               {[
-                { label: 'Checking document authenticity...', done: secondsElapsed >= 8 },
-                { label: 'Validating personal details...', done: secondsElapsed >= 16 },
-                { label: 'Finalizing compliance approval...', done: secondsElapsed >= 23 },
+                {
+                  label: 'Checking document authenticity...',
+                  done: secondsElapsed >= 8,
+                  active: secondsElapsed < 8,
+                },
+                {
+                  label: 'Validating personal details...',
+                  done: secondsElapsed >= 16,
+                  active: secondsElapsed >= 8 && secondsElapsed < 16,
+                },
+                {
+                  label: 'Finalizing compliance approval...',
+                  done: secondsElapsed >= 23,
+                  active: secondsElapsed >= 16 && secondsElapsed < 23,
+                },
               ].map((step) => (
-                <div key={step.label} className="flex items-center gap-2.5 text-xs">
+                <div
+                  key={step.label}
+                  className={`flex items-center gap-2.5 text-xs px-3 py-2 rounded-xl transition-colors ${
+                    step.done
+                      ? 'bg-emerald-50/80 border border-emerald-100'
+                      : step.active
+                      ? 'bg-[#9B1C31]/10 border border-[#9B1C31]/25'
+                      : 'border border-transparent'
+                  }`}
+                >
                   {step.done ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                  ) : step.active ? (
+                    <Loader2 className="w-4 h-4 text-[#9B1C31] animate-spin shrink-0" />
                   ) : (
-                    <div className="w-4 h-4 rounded-full border-2 border-[#9B1C31]/40 shrink-0" />
+                    <div className="w-4 h-4 rounded-full border-2 border-slate-300 shrink-0" />
                   )}
-                  <span className={step.done ? 'font-semibold text-[#1A1D26]' : 'text-[#6B7280]'}>
+                  <span
+                    className={
+                      step.done
+                        ? 'font-semibold text-emerald-900'
+                        : step.active
+                        ? 'font-bold text-[#9B1C31]'
+                        : 'text-[#6B7280]'
+                    }
+                  >
                     {step.label}
                   </span>
                 </div>
