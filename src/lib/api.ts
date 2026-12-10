@@ -185,7 +185,15 @@ export const authStorage = {
   getToken: () => safeStorageGet(TOKEN_KEY),
   setToken: (token: string) => safeStorageSet(TOKEN_KEY, token),
   clearToken: () => safeStorageRemove(TOKEN_KEY),
-  getMode: () => safeStorageGet(AUTH_MODE_KEY) as AuthSessionMode | null,
+  getMode: () => {
+    const mode = safeStorageGet(AUTH_MODE_KEY) as AuthSessionMode | null;
+    if (mode === 'local') {
+      safeStorageRemove(TOKEN_KEY);
+      safeStorageRemove(AUTH_MODE_KEY);
+      return null;
+    }
+    return mode;
+  },
   setMode: (mode: AuthSessionMode) => safeStorageSet(AUTH_MODE_KEY, mode),
   clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
 };
@@ -194,11 +202,22 @@ export const adminAuthStorage = {
   getToken: () => safeStorageGet(ADMIN_TOKEN_KEY),
   setToken: (token: string) => safeStorageSet(ADMIN_TOKEN_KEY, token),
   clearToken: () => safeStorageRemove(ADMIN_TOKEN_KEY),
-  getMode: () => safeStorageGet(ADMIN_MODE_KEY) as AuthSessionMode | null,
+  getMode: () => {
+    const mode = safeStorageGet(ADMIN_MODE_KEY) as AuthSessionMode | null;
+    if (mode === 'local') {
+      safeStorageRemove(ADMIN_TOKEN_KEY);
+      safeStorageRemove(ADMIN_MODE_KEY);
+      safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+      return null;
+    }
+    return mode;
+  },
   setMode: (mode: AuthSessionMode) => safeStorageSet(ADMIN_MODE_KEY, mode),
   clearMode: () => safeStorageRemove(ADMIN_MODE_KEY),
   isAuthenticated: () =>
-    safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' && Boolean(safeStorageGet(ADMIN_TOKEN_KEY)),
+    safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' &&
+    Boolean(safeStorageGet(ADMIN_TOKEN_KEY)) &&
+    safeStorageGet(ADMIN_MODE_KEY) !== 'local',
   setAuthenticated: (value: boolean) => {
     if (value) safeStorageSet(ADMIN_AUTH_FLAG_KEY, 'true');
     else safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
@@ -224,20 +243,20 @@ export function isBackendUnavailableError(err: unknown): boolean {
 const isServerSession = () =>
   authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
 
-const isLocalSession = () =>
-  authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
+const isLocalSession = () => false;
 
 const isAdminServerSession = () =>
   adminAuthStorage.getMode() === 'server' && Boolean(adminAuthStorage.getToken());
 
-const isAdminLocalSession = () =>
-  adminAuthStorage.getMode() === 'local' && Boolean(adminAuthStorage.getToken());
+const isAdminLocalSession = () => false;
 
 const UNAUTHENTICATED_API_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/logout',
   '/api/auth/forgot-password',
   '/api/admin/auth/login',
+  '/api/admin/auth/logout',
   '/api/admin/auth/setup',
   '/api/admin/auth/status',
 ]);
@@ -1363,11 +1382,13 @@ export const api = {
     termsAccepted?: boolean;
     privacyAccepted?: boolean;
   }) => {
-    const trimmedEmail = payload.email.trim();
-    const emailKey = trimmedEmail.toLowerCase();
+    const emailKey = payload.email.trim().toLowerCase();
     const cleanName = payload.fullName.trim();
     const cleanReferral = payload.referralCode?.trim() || undefined;
 
+    if (!cleanName || !emailKey || !payload.password) {
+      throw new Error('All mandatory registration fields must be completed.');
+    }
     if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
       throw new Error('Passwords do not match.');
     }
@@ -1379,83 +1400,35 @@ export const api = {
       throw new Error('You must accept both the Terms & Conditions and Privacy Policy to open an account.');
     }
 
-    pendingRegistrationExtras.set(emailKey, {
-      fullName: cleanName,
-      phone: payload.phone,
-      country: payload.country,
-      referralCode: cleanReferral,
-    });
-
     try {
-      await authPersistenceReady;
-      const cred = await createUserWithEmailAndPassword(auth, emailKey, payload.password);
-      if (cleanName) {
-        await updateProfile(cred.user, { displayName: cleanName });
-      }
-      sendEmailVerification(cred.user).catch(() => {});
-      const { user } = await ensureUserProfile(cred.user, {
-        fullName: cleanName,
-        phone: payload.phone,
-        country: payload.country,
-        referralCode: cleanReferral,
-      });
-      const token = await cred.user.getIdToken();
-      authStorage.setMode('firebase');
-      authStorage.setToken(token);
-      return { user, token, message: 'Account registered and persisted successfully.' };
-    } catch (err: any) {
-      if (
-        err?.code === 'auth/operation-not-allowed' ||
-        err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error' ||
-        err?.code === 'auth/configuration-not-found'
-      ) {
-        try {
-          const res = await serverFetch<{ user: User; token: string; message: string }>(
-            '/api/auth/register',
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                fullName: cleanName,
-                email: emailKey,
-                phone: payload.phone,
-                country: payload.country,
-                password: payload.password,
-                confirmPassword: payload.confirmPassword ?? payload.password,
-                referralCode: cleanReferral,
-                termsAccepted: payload.termsAccepted ?? true,
-                privacyAccepted: payload.privacyAccepted ?? true,
-              }),
-            }
-          );
-          if (auth.currentUser) {
-            await signOut(auth).catch(() => {});
-          }
-          authStorage.setMode('server');
-          authStorage.setToken(res.token);
-          return res;
-        } catch (serverErr: any) {
-          if (serverErr instanceof BackendUnavailableError) {
-            const localRes = await localFallback.register({
-              ...payload,
-              fullName: cleanName,
-              email: emailKey,
-              referralCode: cleanReferral,
-            });
-            if (auth.currentUser) {
-              await signOut(auth).catch(() => {});
-            }
-            authStorage.setMode('local');
-            authStorage.setToken(localRes.token);
-            return localRes;
-          }
-          throw serverErr;
+      const res = await serverFetch<{ user: User; token: string; message: string }>(
+        '/api/auth/register',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            fullName: cleanName,
+            email: emailKey,
+            phone: payload.phone,
+            country: payload.country,
+            password: payload.password,
+            confirmPassword: payload.confirmPassword ?? payload.password,
+            referralCode: cleanReferral,
+            termsAccepted: payload.termsAccepted ?? true,
+            privacyAccepted: payload.privacyAccepted ?? true,
+          }),
         }
+      );
+      if (auth.currentUser && authStorage.getMode() === 'firebase') {
+        await signOut(auth).catch(() => {});
       }
-      if (err?.message?.startsWith('{')) throw err;
-      throw new Error(mapFirebaseAuthError(err));
-    } finally {
-      pendingRegistrationExtras.delete(emailKey);
+      authStorage.setMode('server');
+      authStorage.setToken(res.token);
+      return res;
+    } catch (err: any) {
+      if (isBackendUnavailableError(err)) {
+        throw new Error('Unable to connect to the server to create your account. Please try again.');
+      }
+      throw err instanceof Error ? err : new Error('Registration failed.');
     }
   },
 
@@ -1465,89 +1438,28 @@ export const api = {
       throw new Error('Invalid email or password.');
     }
 
-    const tryServerOrLocalLogin = async (): Promise<{ user: User; token: string; message: string }> => {
-      try {
-        const res = await serverFetch<{ user: User; token: string; message: string }>(
-          '/api/auth/login',
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              email: cleanEmail,
-              password: payload.password,
-            }),
-          }
-        );
-        if (auth.currentUser) {
-          await signOut(auth).catch(() => {});
-        }
-        authStorage.setMode('server');
-        authStorage.setToken(res.token);
-        return res;
-      } catch (serverErr: any) {
-        if (serverErr instanceof BackendUnavailableError) {
-          try {
-            const localRes = await localFallback.login({
-              email: cleanEmail,
-              password: payload.password,
-            });
-            if (auth.currentUser) {
-              await signOut(auth).catch(() => {});
-            }
-            authStorage.setMode('local');
-            authStorage.setToken(localRes.token);
-            return localRes;
-          } catch (localErr: any) {
-            const localMsg = String(localErr?.message || '');
-            if (localMsg.toLowerCase().includes('suspended') || localMsg.toLowerCase().includes('restricted')) {
-              throw localErr;
-            }
-            throw new Error('Invalid email or password.');
-          }
-        }
-        if (serverErr instanceof Error) {
-          throw serverErr;
-        }
-        throw new Error('Invalid email or password.');
-      }
-    };
-
     try {
-      await authPersistenceReady;
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
-      const { user } = await ensureUserProfile(cred.user);
-      if (user.status === 'SUSPENDED') {
-        await signOut(auth);
-        throw new Error('This account has been suspended by compliance oversight.');
+      const res = await serverFetch<{ user: User; token: string; message: string }>(
+        '/api/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            email: cleanEmail,
+            password: payload.password,
+          }),
+        }
+      );
+      if (auth.currentUser && authStorage.getMode() === 'firebase') {
+        await signOut(auth).catch(() => {});
       }
-      const token = await cred.user.getIdToken();
-      authStorage.setMode('firebase');
-      authStorage.setToken(token);
-      return { user, token, message: 'Authenticated successfully.' };
+      authStorage.setMode('server');
+      authStorage.setToken(res.token);
+      return res;
     } catch (err: any) {
-      const code = err?.code || '';
-      if (code === 'auth/invalid-email') {
-        throw new Error('Please enter a valid email address.');
+      if (isBackendUnavailableError(err)) {
+        throw new Error('Unable to connect to the server right now. Please try again.');
       }
-      if (code === 'auth/too-many-requests') {
-        throw new Error('Too many attempts. Please wait a moment and try again.');
-      }
-      if (code === 'auth/user-disabled') {
-        throw new Error('This account has been disabled.');
-      }
-      if (
-        code === 'auth/operation-not-allowed' ||
-        code === 'auth/network-request-failed' ||
-        code === 'auth/internal-error' ||
-        code === 'auth/configuration-not-found' ||
-        code === 'auth/invalid-credential' ||
-        code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found'
-      ) {
-        return await tryServerOrLocalLogin();
-      }
-      if (err?.message?.startsWith('{')) throw err;
-      if (err instanceof Error && !code) throw err;
-      throw new Error(mapFirebaseAuthError(err));
+      throw err instanceof Error ? err : new Error('Invalid email or password.');
     }
   },
 
@@ -1617,97 +1529,26 @@ export const api = {
       throw new Error('Enter your administrator email and password.');
     }
 
-    const tryServerOrLocalAdminLogin = async (): Promise<{
-      user: User;
-      token: string;
-      message: string;
-    }> => {
-      try {
-        const res = await serverFetch<{ user: User; token: string; message: string }>(
-          '/api/admin/auth/login',
-          {
-            method: 'POST',
-            body: JSON.stringify({ email: cleanEmail, password: payload.password }),
-          }
-        );
-        if (res.user.role !== 'ADMIN') {
-          throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
-        }
-        adminAuthStorage.setMode('server');
-        adminAuthStorage.setToken(res.token);
-        adminAuthStorage.setAuthenticated(true);
-        return res;
-      } catch (serverErr: any) {
-        if (serverErr instanceof BackendUnavailableError) {
-          const localRes = await localFallback.adminLogin({
-            email: cleanEmail,
-            password: payload.password,
-          });
-          adminAuthStorage.setMode('local');
-          adminAuthStorage.setToken(localRes.token);
-          adminAuthStorage.setAuthenticated(true);
-          return localRes;
-        }
-        if (serverErr instanceof Error) {
-          throw serverErr;
-        }
-        throw new Error('Invalid administrator email or password.');
-      }
-    };
-
-    // Preserve any active Firebase client session in the browser when authenticating admin
-    const hasActiveFirebaseClient =
-      Boolean(auth.currentUser) &&
-      authStorage.getMode() === 'firebase' &&
-      (auth.currentUser?.email || '').trim().toLowerCase() !== cleanEmail;
-    if (hasActiveFirebaseClient) {
-      return await tryServerOrLocalAdminLogin();
-    }
-
     try {
-      await authPersistenceReady;
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
-      const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
-      const { user } = await ensureUserProfile(cred.user);
-      if (!isFbAdmin && user.role !== 'ADMIN') {
-        await signOut(auth).catch(() => {});
+      const res = await serverFetch<{ user: User; token: string; message: string }>(
+        '/api/admin/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({ email: cleanEmail, password: payload.password }),
+        }
+      );
+      if (res.user.role !== 'ADMIN') {
         throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
       }
-      const token = await cred.user.getIdToken();
-      adminAuthStorage.setMode('firebase');
-      adminAuthStorage.setToken(token);
+      adminAuthStorage.setMode('server');
+      adminAuthStorage.setToken(res.token);
       adminAuthStorage.setAuthenticated(true);
-      return {
-        user: { ...user, role: 'ADMIN' as const },
-        token,
-        message: 'Administrator session established.',
-      };
+      return res;
     } catch (err: any) {
-      const code = err?.code || '';
-      if (code === 'auth/invalid-email') {
-        throw new Error('Please enter a valid email address.');
+      if (isBackendUnavailableError(err)) {
+        throw new Error('Unable to connect to the server right now. Please try again.');
       }
-      if (code === 'auth/too-many-requests') {
-        throw new Error('Too many attempts. Please wait a moment and try again.');
-      }
-      if (code === 'auth/user-disabled') {
-        throw new Error('This administrator account has been disabled.');
-      }
-      if (
-        code === 'auth/operation-not-allowed' ||
-        code === 'auth/network-request-failed' ||
-        code === 'auth/internal-error' ||
-        code === 'auth/configuration-not-found' ||
-        code === 'auth/invalid-credential' ||
-        code === 'auth/wrong-password' ||
-        code === 'auth/user-not-found'
-      ) {
-        return await tryServerOrLocalAdminLogin();
-      }
-      if (err instanceof Error && !code) {
-        throw err;
-      }
-      throw new Error(mapFirebaseAuthError(err));
+      throw err instanceof Error ? err : new Error('Invalid administrator email or password.');
     }
   },
 
@@ -1767,17 +1608,19 @@ export const api = {
   adminLogout: async () => {
     const wasFirebaseAdmin = adminAuthStorage.getMode() === 'firebase';
     adminAuthStorage.clearAll();
+    fetch('/api/admin/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     if (wasFirebaseAdmin && authStorage.getMode() !== 'firebase') {
       await signOut(auth).catch(() => {});
     }
   },
 
   logout: async () => {
-    const wasFirebaseClient = authStorage.getMode() === 'firebase' || !authStorage.getMode();
+    const wasFirebaseClient = authStorage.getMode() === 'firebase';
     authStorage.clearToken();
     authStorage.clearMode();
     inFlightProfileSync.clear();
     pendingRegistrationExtras.clear();
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
     if (wasFirebaseClient && adminAuthStorage.getMode() !== 'firebase') {
       await signOut(auth).catch(() => {});
     }
@@ -1868,31 +1711,15 @@ export const api = {
   forgotPassword: async (email: string) => {
     const cleanEmail = email.trim().toLowerCase();
     try {
-      await sendPasswordResetEmail(auth, cleanEmail);
-      return {
-        message: `Password recovery link sent to ${cleanEmail}. Please check your inbox and spam folder.`,
-      };
+      return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
+        method: 'POST',
+        body: JSON.stringify({ email: cleanEmail }),
+      });
     } catch (err: any) {
-      if (
-        err?.code === 'auth/operation-not-allowed' ||
-        err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error' ||
-        err?.code === 'auth/configuration-not-found' ||
-        err?.code === 'auth/user-not-found'
-      ) {
-        try {
-          return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
-            method: 'POST',
-            body: JSON.stringify({ email: cleanEmail }),
-          });
-        } catch (serverErr) {
-          if (serverErr instanceof BackendUnavailableError) {
-            return await localFallback.forgotPassword(cleanEmail);
-          }
-          throw serverErr;
-        }
+      if (isBackendUnavailableError(err)) {
+        throw new Error('Unable to connect to the server right now. Please try again.');
       }
-      throw new Error(mapFirebaseAuthError(err));
+      throw err instanceof Error ? err : new Error('Unable to process password reset.');
     }
   },
 
@@ -5116,7 +4943,7 @@ export const api = {
   },
 
   getSettings: async () => {
-    if (!auth.currentUser) {
+    if (isServerSession() || isAdminServerSession() || !auth.currentUser) {
       try {
         return await serverFetch<{ settings: PlatformSettings }>('/api/public/settings');
       } catch (err) {

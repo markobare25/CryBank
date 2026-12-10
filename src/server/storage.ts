@@ -117,7 +117,9 @@ interface DatabaseSchema {
   referralCommissions: ReferralCommissionRecord[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const LEGACY_SEED_ADMIN_EMAIL = 'admin@aethelgard.com';
 const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session_secret');
@@ -323,16 +325,16 @@ class StorageEngine {
     }
 
     const hasExistingRecords =
-      Boolean(parsed) &&
-      (Array.isArray(parsed?.users) && parsed.users.length > 0 ||
-        (Array.isArray(parsed?.deposits) && parsed.deposits.length > 0) ||
-        (Array.isArray(parsed?.investments) && parsed.investments.length > 0) ||
-        (Array.isArray(parsed?.withdrawals) && parsed.withdrawals.length > 0) ||
-        (Array.isArray(parsed?.loans) && parsed.loans.length > 0) ||
-        (Array.isArray(parsed?.transfers) && parsed.transfers.length > 0) ||
-        (Array.isArray(parsed?.ledger) && parsed.ledger.length > 0) ||
-        (Array.isArray(parsed?.supportThreads) && parsed.supportThreads.length > 0) ||
-        (Array.isArray(parsed?.supportMessages) && parsed.supportMessages.length > 0));
+      Boolean(parsed && typeof parsed === 'object') &&
+      (Array.isArray(parsed?.users) ||
+        Array.isArray(parsed?.deposits) ||
+        Array.isArray(parsed?.investments) ||
+        Array.isArray(parsed?.withdrawals) ||
+        Array.isArray(parsed?.loans) ||
+        Array.isArray(parsed?.transfers) ||
+        Array.isArray(parsed?.ledger) ||
+        Array.isArray(parsed?.supportThreads) ||
+        Array.isArray(parsed?.supportMessages));
 
     if (parsed && hasExistingRecords) {
       let migrated = false;
@@ -340,7 +342,11 @@ class StorageEngine {
       const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
       const cleanUsers: StoredUserRecord[] = rawUsers.map((u) => {
         const { fintechState, ...rest } = u;
-        let nextRecord: StoredUserRecord = { ...rest };
+        const normalizedEmail = (rest.email || '').trim().toLowerCase();
+        if (normalizedEmail !== rest.email) {
+          migrated = true;
+        }
+        let nextRecord: StoredUserRecord = { ...rest, email: normalizedEmail };
         const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
         if (rest.isVerified !== normalizedVerified) {
           migrated = true;
@@ -1237,12 +1243,15 @@ class StorageEngine {
   }
 
   public loginUser(email: string, password: string): { user: User; token: string } {
-    const userRecord = this.findUserByEmail(email.trim().toLowerCase());
+    const cleanEmail = email.trim().toLowerCase();
+    const userRecord = this.findUserByEmail(cleanEmail);
     if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash || !userRecord.salt) {
       throw new Error('Invalid email or password.');
     }
     if (userRecord.status === 'SUSPENDED') {
-      throw new Error('This account has been suspended by compliance oversight. Please contact support.');
+      const err = new Error('This account has been suspended by compliance oversight. Please contact support.');
+      (err as Error & { statusCode?: number }).statusCode = 403;
+      throw err;
     }
 
     const computed = hashPassword(password, userRecord.salt);
@@ -4856,7 +4865,8 @@ class StorageEngine {
       .map((u) => ({
         ...this.sanitizeUser(u),
         financialOverview: this.getClientFinancialOverview(u.customerId),
-      }));
+      }))
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }
 
   public getClientStatement(customerId: string) {

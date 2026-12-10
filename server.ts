@@ -145,8 +145,17 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     const { user, token } = storage.loginUser(email, password);
     res.json({ user, token, message: 'Authenticated successfully.' });
   } catch (err: any) {
-    res.status(401).json({ error: err.message || 'Authentication failed.' });
+    const status = err?.statusCode === 403 ? 403 : 401;
+    res.status(status).json({ error: err.message || 'Authentication failed.' });
   }
+});
+
+app.post('/api/auth/logout', (_req: Request, res: Response) => {
+  res.json({ success: true, message: 'Signed out successfully.' });
+});
+
+app.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
+  res.json({ success: true, message: 'Administrator signed out.' });
 });
 
 app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
