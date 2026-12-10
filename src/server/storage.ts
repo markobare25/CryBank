@@ -1766,7 +1766,8 @@ class StorageEngine {
     const cleanIdem = (params.idempotencyKey || '').trim().slice(0, 128);
     if (
       cleanIdem &&
-      this.data.miningLogs.some((m) => m.idempotencyKey && m.idempotencyKey === cleanIdem)
+      (this.data.miningLogs.some((m) => m.idempotencyKey && m.idempotencyKey === cleanIdem) ||
+        this.data.auditLogs.some((a) => a.action === 'MINING_BALANCE_ADJUSTED' && a.details.includes(`[${cleanIdem}]`)))
     ) {
       const err = new Error('Duplicate mining coin adjustment prevented: this adjustment was already processed.');
       (err as Error & { statusCode?: number }).statusCode = 409;
@@ -1820,8 +1821,6 @@ class StorageEngine {
       balanceAfterAethel: newBalanceAethel,
     };
 
-    this.data.miningLogs.push(miningLog);
-
     this.addNotification({
       customerId: user.customerId,
       title: 'Mining Coin Credit Applied',
@@ -1836,7 +1835,7 @@ class StorageEngine {
       action: 'MINING_BALANCE_ADJUSTED',
       targetType: 'CLIENT',
       targetId: user.customerId,
-      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.`,
+      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ''}`,
     });
 
     this.saveData();
@@ -4520,26 +4519,6 @@ class StorageEngine {
 
     const cycleExpired = nowMs >= cycleEndMs;
     if (stopSession || cycleExpired) {
-      const totalSeconds = Math.max(0, Math.floor((effectiveNowMs - fsState.miningStartedAt) / 1000));
-      const totalSessionEarned = round4(alreadyCredited);
-      const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
-      const usdtEq = round2(totalSessionEarned * tokenPrice);
-
-      if (totalSessionEarned > 0) {
-        this.data.miningLogs.push({
-          id: generateId('mlog'),
-          customerId: userRecord.customerId,
-          packageId: rateInfo.pkgId,
-          packageName: rateInfo.pkgName,
-          durationSeconds: totalSeconds,
-          aethelEarned: totalSessionEarned,
-          usdtEquivalent: usdtEq,
-          hashRateTH: rateInfo.hashRateTH,
-          startedAt: new Date(fsState.miningStartedAt).toISOString(),
-          completedAt: new Date(effectiveNowMs).toISOString(),
-        });
-      }
-
       fsState.miningActive = false;
       fsState.miningStartedAt = null;
       fsState.miningLastCheckpointAt = null;
@@ -4621,9 +4600,7 @@ class StorageEngine {
       completedAt,
     };
 
-    // Only append audit log; do not mutate aethelBalance here to prevent duplicate earnings.
-    this.data.miningLogs.push(record);
-    this.saveData();
+    // Mining history recording is disabled
     return record;
   }
 

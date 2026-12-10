@@ -41,6 +41,7 @@ import {
   ArrowRight,
   ArrowLeft,
   XCircle,
+  X,
 } from 'lucide-react';
 
 interface LoansPanelProps {
@@ -187,6 +188,10 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
   const [assessment, setAssessment] = useState<LoanLimitAssessment | null>(null);
   const [checkingLimit, setCheckingLimit] = useState<boolean>(false);
   const [activityAlertVisible, setActivityAlertVisible] = useState<boolean>(false);
+  const [limitAlert, setLimitAlert] = useState<{
+    assessedLimitUSD: number;
+    offerName: string;
+  } | null>(null);
 
   const minAllowed = currentOffer
     ? Math.max(currentOffer.minLoanUSD, settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD)
@@ -250,6 +255,17 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       setAmountStr(String(minAllowed));
     }
   }, [currentOffer?.id, minAllowed, effectiveMaxLimit]);
+
+  useEffect(() => {
+    if (!limitAlert) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLimitAlert(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [limitAlert]);
 
   const handleSelectOffer = (offer: LoanOffer) => {
     setSelectedOfferId(offer.id);
@@ -324,6 +340,10 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
       );
       setAmountStr(String(boundedDefault));
       setStep('application');
+      setLimitAlert({
+        assessedLimitUSD: assessed.assessedLimitUSD,
+        offerName: currentOffer.name,
+      });
     } catch (err: any) {
       setError(err?.message || 'Unable to run loan limit assessment right now.');
     } finally {
@@ -491,6 +511,78 @@ export const LoansPanel: React.FC<LoansPanelProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Loan Limit Assessment Alert Modal */}
+      {limitAlert && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="loan-limit-alert-title"
+          aria-describedby="loan-limit-alert-message"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4"
+        >
+          <div className="relative w-full max-w-md rounded-3xl bg-white p-6 sm:p-7 shadow-2xl border border-slate-100 space-y-5">
+            <button
+              type="button"
+              onClick={() => setLimitAlert(null)}
+              aria-label="Close loan limit alert"
+              className="absolute right-4 top-4 w-8 h-8 rounded-full bg-[#F3F2F8] hover:bg-slate-200 text-[#6B7280] hover:text-[#1A1D26] flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="flex flex-col items-center text-center space-y-3 pt-1">
+              <div
+                className={`w-14 h-14 rounded-2xl flex items-center justify-center ${
+                  limitAlert.assessedLimitUSD > 0
+                    ? 'bg-emerald-50 text-emerald-600'
+                    : 'bg-amber-50 text-amber-600'
+                }`}
+              >
+                {limitAlert.assessedLimitUSD > 0 ? (
+                  <CheckCircle2 className="w-8 h-8" />
+                ) : (
+                  <AlertCircle className="w-8 h-8" />
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <div
+                  id="loan-limit-alert-title"
+                  className="text-xs font-extrabold uppercase tracking-wider text-[#FA6800]"
+                >
+                  {limitAlert.offerName}
+                </div>
+                <p
+                  id="loan-limit-alert-message"
+                  data-testid="loan-limit-alert-message"
+                  className="text-base sm:text-lg font-extrabold text-[#1A1D26] leading-snug"
+                >
+                  {limitAlert.assessedLimitUSD > 0
+                    ? `Congratulations! You qualify for a loan limit of up to ${fmtWholeUSD(
+                        limitAlert.assessedLimitUSD
+                      )}`
+                    : 'Your account does not currently qualify for a loan limit.'}
+                </p>
+                {limitAlert.assessedLimitUSD > 0 && (
+                  <p className="text-xs text-[#6B7280]">
+                    You can select any amount up to {fmtWholeUSD(limitAlert.assessedLimitUSD)} on your loan application.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setLimitAlert(null)}
+              data-testid="loan-limit-alert-ok"
+              className="w-full min-h-[46px] py-3 px-5 rounded-2xl aeth-gradient hover:opacity-95 text-white font-extrabold text-xs tracking-wide cursor-pointer shadow-xs"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Compact Balances Strip */}
       <div className="grid grid-cols-3 gap-3">
         <div className="aeth-card p-4">

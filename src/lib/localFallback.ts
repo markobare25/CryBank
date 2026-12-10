@@ -1584,23 +1584,6 @@ export const localFallback = {
     const hashRateTH = round2(BASE_HASH_RATE_TH * mult);
 
     if (m.isMining && typeof m.sessionStartedAt === 'number') {
-      const totalSeconds = Math.max(0, Math.floor((nowMs - m.sessionStartedAt) / 1000));
-      const totalEarned = round4(totalSeconds * ratePerSecond);
-      if (totalEarned > 0) {
-        db.miningLogs.unshift({
-          id: generateId('mlog'),
-          userId: record.id,
-          customerId: record.customerId,
-          packageId: pkg.id,
-          packageName: pkg.name,
-          durationSeconds: totalSeconds,
-          aethelEarned: totalEarned,
-          usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
-          hashRateTH,
-          startedAt: new Date(m.sessionStartedAt).toISOString(),
-          completedAt: new Date(nowMs).toISOString(),
-        });
-      }
       m.isMining = false;
       m.sessionStartedAt = null;
       (m as any).lastCheckpointAt = null;
@@ -1647,8 +1630,6 @@ export const localFallback = {
       startedAt: payload.startedAt,
       completedAt: new Date().toISOString(),
     };
-    db.miningLogs.unshift({ ...log, userId: record.id });
-    saveDb(db);
     return { log };
   },
 
@@ -2274,7 +2255,6 @@ export const localFallback = {
       balanceBeforeAethel: prevBal,
       balanceAfterAethel: newBal,
     };
-    db.miningLogs.unshift({ ...miningLog, userId: target.id });
     db.notifications.unshift({
       id: generateId('notif'),
       userId: target.id,
@@ -2285,6 +2265,20 @@ export const localFallback = {
       read: false,
       timestamp: nowIso,
     });
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: admin.id,
+        actorEmail: admin.email,
+        actorRole: 'ADMIN',
+        action: 'MINING_BALANCE_ADJUSTED',
+        targetType: 'CLIENT',
+        targetId: target.customerId,
+        details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} HSBC. Description: ${cleanDesc}.`,
+        timestamp: nowIso,
+      },
+      ...(db.auditLogs || []),
+    ];
     saveDb(db);
     return {
       user: sanitizeUser(target),

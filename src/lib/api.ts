@@ -3311,22 +3311,6 @@ export const api = {
             miningLastCheckpointAt: null,
             updatedAt: serverTimestamp(),
           });
-          const totalSec = Math.max(0, Math.floor((effectiveNowMs - startedAtMs) / 1000));
-          const totalEarned = round4(totalSec * ratePerSecond);
-          if (totalEarned > 0) {
-            tx.set(doc(db, 'miningLogs', generateId('mlog')), stripUndefined({
-              userId: fbUser.uid,
-              customerId: user.customerId,
-              packageId: pkg.id,
-              packageName: pkg.name,
-              durationSeconds: totalSec,
-              aethelEarned: totalEarned,
-              usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
-              hashRateTH,
-              startedAt: new Date(startedAtMs).toISOString(),
-              completedAt: serverTimestamp(),
-            }));
-          }
           return {
             mining: {
               aethelBalance: nextBalance,
@@ -3548,23 +3532,6 @@ export const api = {
           updatedAt: serverTimestamp(),
         });
 
-        const totalSec = Math.max(0, Math.floor((effectiveNowMs - startedAtMs) / 1000));
-        const totalEarned = round4(totalSec * ratePerSecond);
-        if (totalEarned > 0) {
-          tx.set(doc(db, 'miningLogs', generateId('mlog')), stripUndefined({
-            userId: fbUser.uid,
-            customerId: user.customerId,
-            packageId: pkg.id,
-            packageName: pkg.name,
-            durationSeconds: totalSec,
-            aethelEarned: totalEarned,
-            usdtEquivalent: round2(totalEarned * TOKEN_PRICE_USDT),
-            hashRateTH,
-            startedAt: new Date(startedAtMs).toISOString(),
-            completedAt: serverTimestamp(),
-          }));
-        }
-
         return {
           mining: {
             aethelBalance: nextBalance,
@@ -3630,36 +3597,13 @@ export const api = {
     hashRateTH: number;
     startedAt: string;
   }) => {
-    if (isServerSession()) {
-      return await serverFetch<{ log: MiningActivityRecord }>('/api/client/mining/logs', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-    }
-    if (isLocalSession()) {
-      return await localFallback.recordMiningLog(authStorage.getToken(), payload);
-    }
-    const { fbUser, user } = await getCurrentUserProfile();
-    const id = generateId('mlog');
-    const usdtEquivalent = round2(payload.aethelEarned * TOKEN_PRICE_USDT);
-    await setDoc(doc(db, 'miningLogs', id), stripUndefined({
-      userId: fbUser.uid,
-      customerId: user.customerId,
-      packageId: payload.packageId,
-      packageName: payload.packageName.slice(0, 120),
-      durationSeconds: Math.max(0, Math.floor(payload.durationSeconds)),
-      aethelEarned: round2(payload.aethelEarned),
-      usdtEquivalent,
-      hashRateTH: payload.hashRateTH,
-      startedAt: payload.startedAt,
-      completedAt: serverTimestamp(),
-    }));
+    // Mining history recording is disabled
     return {
       log: {
-        id,
-        customerId: user.customerId,
+        id: generateId('mlog'),
+        customerId: '',
         ...payload,
-        usdtEquivalent,
+        usdtEquivalent: round2(payload.aethelEarned * TOKEN_PRICE_USDT),
         completedAt: new Date().toISOString(),
       },
     };
@@ -5427,19 +5371,19 @@ export const api = {
     );
     if (!targetDoc) throw new Error('Client account not found.');
 
-    const safeIdemId = `mlog_${idemKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || generateId('mna')}`;
-    const logRef = doc(db, 'miningLogs', safeIdemId);
+    const safeIdemId = `mna_${idemKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || generateId('mna')}`;
+    const auditRef = doc(db, 'auditLogs', safeIdemId);
     const referenceNumber = generateRef('MNA');
     const nowIso = new Date().toISOString();
     const settings = await fetchPlatformSettings();
     const usdtEq = round2(amount * (settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT));
 
     const txResult = await runTransaction(db, async (tx) => {
-      const [freshUserSnap, existingLogSnap] = await Promise.all([
+      const [freshUserSnap, existingAuditSnap] = await Promise.all([
         tx.get(targetDoc.ref),
-        tx.get(logRef),
+        tx.get(auditRef),
       ]);
-      if (existingLogSnap.exists()) {
+      if (existingAuditSnap.exists()) {
         throw new Error('Duplicate mining coin adjustment prevented: this adjustment was already processed.');
       }
       if (!freshUserSnap.exists()) {
@@ -5453,25 +5397,6 @@ export const api = {
         aethelBalance: newBal,
         updatedAt: serverTimestamp(),
       });
-      tx.set(logRef, {
-        userId: targetDoc.id,
-        customerId: d.customerId,
-        packageId: 'admin-mining-credit',
-        packageName: 'Admin Mining Coin Credit',
-        durationSeconds: 0,
-        aethelEarned: amount,
-        usdtEquivalent: usdtEq,
-        hashRateTH: 0,
-        startedAt: nowIso,
-        completedAt: serverTimestamp(),
-        recordType: 'ADMIN_ADJUSTMENT',
-        referenceNumber,
-        description: cleanDesc,
-        adjustedByEmail: adminUser.email,
-        idempotencyKey: idemKey,
-        balanceBeforeAethel: prevBal,
-        balanceAfterAethel: newBal,
-      });
       tx.set(doc(db, 'notifications', generateId('notif')), {
         userId: targetDoc.id,
         customerId: d.customerId,
@@ -5482,14 +5407,14 @@ export const api = {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      tx.set(doc(db, 'auditLogs', generateId('aud')), {
+      tx.set(auditRef, {
         actorId: fbUser.uid,
         actorEmail: adminUser.email,
         actorRole: 'ADMIN',
         action: 'MINING_BALANCE_ADJUSTED',
         targetType: 'CLIENT',
         targetId: d.customerId,
-        details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} HSBC. Description: ${cleanDesc}.`,
+        details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${prevBal.toFixed(4)} -> New: ${newBal.toFixed(4)} HSBC. Description: ${cleanDesc}.`.slice(0, 500),
         createdAt: serverTimestamp(),
       });
 

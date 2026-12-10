@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Play, Square, AlertCircle, ArrowUpRight, Pickaxe } from 'lucide-react';
+import { Play, Square, AlertCircle, ArrowUpRight } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import {
   AETHEL_PER_SECOND,
@@ -8,7 +8,7 @@ import {
   type UserFintechState,
 } from '../../lib/fintechData.ts';
 import { api } from '../../lib/api.ts';
-import type { PersistentMiningStatus, MiningActivityRecord } from '../../types/index.ts';
+import type { PersistentMiningStatus } from '../../types/index.ts';
 
 interface MiningPageProps {
   fintechState: UserFintechState;
@@ -39,7 +39,6 @@ export const MiningPage: React.FC<MiningPageProps> = ({
   const [localReceivedAtMs, setLocalReceivedAtMs] = useState<number>(
     externalReceivedAtMs ?? Date.now()
   );
-  const [miningLogs, setMiningLogs] = useState<MiningActivityRecord[]>([]);
   const [loading, setLoading] = useState<boolean>(Boolean(user && !externalMining));
   const [toggling, setToggling] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -67,27 +66,22 @@ export const MiningPage: React.FC<MiningPageProps> = ({
 
   const fetchLatestMiningData = useCallback(async () => {
     if (!user) return;
-    const [stateRes, logsRes] = await Promise.allSettled([
-      api.getMiningState(),
-      api.getMiningLogs(),
-    ]);
-    if (stateRes.status === 'fulfilled' && stateRes.value?.mining) {
-      commitStatus(stateRes.value.mining);
-      setError(null);
-    } else if (stateRes.status === 'rejected') {
-      setError((stateRes.reason as any)?.message || 'Unable to load mining balance.');
-    }
-    if (logsRes.status === 'fulfilled' && Array.isArray(logsRes.value?.logs)) {
-      setMiningLogs(logsRes.value.logs);
+    try {
+      const stateRes = await api.getMiningState();
+      if (stateRes?.mining) {
+        commitStatus(stateRes.mining);
+        setError(null);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load mining balance.');
     }
   }, [user, commitStatus]);
 
-  // Always hydrate persistent database mining state & logs on mount/user change and keep synced
+  // Always hydrate persistent database mining state on mount/user change and keep synced
   useEffect(() => {
     if (!user) {
       setLoading(false);
       setLocalMining(null);
-      setMiningLogs([]);
       return;
     }
     let active = true;
@@ -343,78 +337,6 @@ export const MiningPage: React.FC<MiningPageProps> = ({
           <span>Withdraw (coming soon)</span>
         </button>
       </div>
-
-      {user && (
-        <div className="w-full max-w-md aeth-card p-5 space-y-3" data-testid="mining-history-card">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 rounded-xl bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center">
-                <Pickaxe className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="text-sm font-bold text-[#1A1D26]">Mining History</h3>
-                <p className="text-[11px] text-[#6B7280]">Mined cycles and coin credits</p>
-              </div>
-            </div>
-            <span className="text-[11px] font-mono font-bold text-[#6B7280]">
-              {miningLogs.length} {miningLogs.length === 1 ? 'entry' : 'entries'}
-            </span>
-          </div>
-
-          {miningLogs.length === 0 ? (
-            <div className="py-6 text-center text-xs text-[#6B7280] bg-[#F3F2F8]/60 rounded-2xl">
-              No mining cycles or coin adjustments recorded yet.
-            </div>
-          ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-              {miningLogs.map((log) => {
-                const isAdminCredit =
-                  log.recordType === 'ADMIN_ADJUSTMENT' || log.packageId === 'admin-mining-credit';
-                return (
-                  <div
-                    key={log.id}
-                    className="p-3.5 rounded-2xl bg-[#F3F2F8]/70 border border-slate-100 flex items-start justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#1A1D26] truncate">
-                          {log.packageName}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            isAdminCredit
-                              ? 'bg-[#FCE4EC] text-[#D81B60]'
-                              : 'bg-[#FFF0E5] text-[#D95800]'
-                          }`}
-                        >
-                          {isAdminCredit ? 'Coin Credit' : 'Mined Cycle'}
-                        </span>
-                      </div>
-                      {log.description && (
-                        <p className="text-[11px] text-[#1A1D26] break-words">
-                          {log.description}
-                        </p>
-                      )}
-                      <div className="text-[10px] font-mono text-[#6B7280]">
-                        {new Date(log.completedAt).toLocaleString()}
-                        {log.referenceNumber ? ` · Ref: ${log.referenceNumber}` : ''}
-                      </div>
-                    </div>
-                    <div className="text-right shrink-0 font-mono tabular-nums">
-                      <div className="font-extrabold text-[#FA6800]">
-                        +{Number(log.aethelEarned || 0).toFixed(4)} HSBC
-                      </div>
-                      <div className="text-[10px] text-[#6B7280]">
-                        +${Number(log.usdtEquivalent || 0).toFixed(2)}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 };
