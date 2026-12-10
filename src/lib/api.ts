@@ -210,18 +210,22 @@ export const adminAuthStorage = {
   },
 };
 
-class BackendUnavailableError extends Error {
+export class BackendUnavailableError extends Error {
   constructor(status?: number) {
     super(status ? `Backend unavailable (${status})` : 'Backend unavailable');
     this.name = 'BackendUnavailableError';
   }
 }
 
+export function isBackendUnavailableError(err: unknown): boolean {
+  return err instanceof BackendUnavailableError || (err as { name?: string })?.name === 'BackendUnavailableError';
+}
+
 const isServerSession = () =>
-  !auth.currentUser && authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
+  authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
 
 const isLocalSession = () =>
-  !auth.currentUser && authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
+  authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
 
 const isAdminServerSession = () =>
   adminAuthStorage.getMode() === 'server' && Boolean(adminAuthStorage.getToken());
@@ -1480,31 +1484,30 @@ export const api = {
         authStorage.setToken(res.token);
         return res;
       } catch (serverErr: any) {
-        const msg = String(serverErr?.message || '');
-        if (
-          !(serverErr instanceof BackendUnavailableError) &&
-          (msg.toLowerCase().includes('suspended') || msg.toLowerCase().includes('restricted'))
-        ) {
+        if (serverErr instanceof BackendUnavailableError) {
+          try {
+            const localRes = await localFallback.login({
+              email: cleanEmail,
+              password: payload.password,
+            });
+            if (auth.currentUser) {
+              await signOut(auth).catch(() => {});
+            }
+            authStorage.setMode('local');
+            authStorage.setToken(localRes.token);
+            return localRes;
+          } catch (localErr: any) {
+            const localMsg = String(localErr?.message || '');
+            if (localMsg.toLowerCase().includes('suspended') || localMsg.toLowerCase().includes('restricted')) {
+              throw localErr;
+            }
+            throw new Error('Invalid email or password.');
+          }
+        }
+        if (serverErr instanceof Error) {
           throw serverErr;
         }
-        try {
-          const localRes = await localFallback.login({
-            email: cleanEmail,
-            password: payload.password,
-          });
-          if (auth.currentUser) {
-            await signOut(auth).catch(() => {});
-          }
-          authStorage.setMode('local');
-          authStorage.setToken(localRes.token);
-          return localRes;
-        } catch (localErr: any) {
-          const localMsg = String(localErr?.message || '');
-          if (localMsg.toLowerCase().includes('suspended') || localMsg.toLowerCase().includes('restricted')) {
-            throw localErr;
-          }
-          throw new Error('Invalid email or password.');
-        }
+        throw new Error('Invalid email or password.');
       }
     };
 
@@ -1781,16 +1784,16 @@ export const api = {
   },
 
   getMe: async () => {
-    const fbUser = auth.currentUser;
-    if (fbUser) {
-      const { user } = await ensureUserProfile(fbUser);
-      return { user };
-    }
     if (isServerSession()) {
       return await serverFetch<{ user: User }>('/api/auth/me');
     }
     if (isLocalSession()) {
       return await localFallback.getMe(authStorage.getToken());
+    }
+    const fbUser = auth.currentUser;
+    if (fbUser && (authStorage.getMode() === 'firebase' || !authStorage.getMode())) {
+      const { user } = await ensureUserProfile(fbUser);
+      return { user };
     }
     throw new Error('Not authenticated');
   },
@@ -1834,11 +1837,6 @@ export const api = {
   },
 
   getUserFintechStateFromCloud: async (): Promise<Partial<UserFintechState> | null> => {
-    const fbUser = auth.currentUser;
-    if (fbUser) {
-      const { fintech } = await ensureUserProfile(fbUser);
-      return fintech;
-    }
     if (isServerSession()) {
       const res = await serverFetch<{ state: Partial<UserFintechState> }>('/api/client/fintech-state');
       return res.state;
@@ -1846,19 +1844,23 @@ export const api = {
     if (isLocalSession()) {
       return await localFallback.getFintechState(authStorage.getToken());
     }
+    const fbUser = auth.currentUser;
+    if (fbUser && (authStorage.getMode() === 'firebase' || !authStorage.getMode())) {
+      const { fintech } = await ensureUserProfile(fbUser);
+      return fintech;
+    }
     return null;
   },
 
   saveUserFintechStateToCloud: async (state: UserFintechState): Promise<void> => {
-    const fbUser = auth.currentUser;
-    if (!fbUser && isServerSession()) {
+    if (isServerSession()) {
       await serverFetch('/api/client/fintech-state', {
         method: 'PUT',
         body: JSON.stringify({ referralsCount: state.referralsCount }),
       });
       return;
     }
-    if (!fbUser && isLocalSession()) {
+    if (isLocalSession()) {
       await localFallback.saveFintechState(authStorage.getToken(), state);
     }
   },
@@ -3882,7 +3884,7 @@ export const api = {
   subscribeClientSupport: (
     onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void
   ): (() => void) => {
-    if (isServerSession() || !auth.currentUser) {
+    if (isServerSession() || isLocalSession() || !auth.currentUser) {
       let stopped = false;
       const run = () => {
         if (stopped) return;
@@ -3979,7 +3981,7 @@ export const api = {
     const pendingWithdrawals = withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
     const completedWithdrawals = withdrawals.filter((w) => w.status === 'COMPLETED');
     const activeLoans = loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
-    const verifiedClients = clients.filter((c) => c.kycStatus === 'VERIFIED').length;
+    const verifiedClients = clients.filter((c) => isUserVerified(c)).length;
     const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
     const totalPlatformBalancesUSD = round2(
       clients.reduce((sum, c) => sum + (c.financialOverview?.availableBalanceUSD || 0), 0)
@@ -5676,6 +5678,22 @@ export const api = {
       };
     }
 
+    let unsubMsgs = () => {};
+    let activeResolvedId = '';
+
+    const subscribeMessagesForDoc = (docId: string) => {
+      if (!docId || docId === activeResolvedId) return;
+      activeResolvedId = docId;
+      unsubMsgs();
+      unsubMsgs = onSnapshot(
+        query(collection(db, 'supportThreads', docId, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
+        (snap) => {
+          onMessages(snap.docs.map((d) => mapSupportMessage(d.id, d.data())));
+        },
+        () => {}
+      );
+    };
+
     const unsubThreads = onSnapshot(
       query(collection(db, 'supportThreads'), limit(200)),
       (snap) => {
@@ -5683,19 +5701,23 @@ export const api = {
           .map((d) => mapSupportThread(d.id, d.data()))
           .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
         onThreads(list);
+        if (selectedThreadId) {
+          const matched = list.find(
+            (t) =>
+              t.id === selectedThreadId ||
+              t.customerId === selectedThreadId ||
+              t.userId === selectedThreadId
+          );
+          if (matched) {
+            subscribeMessagesForDoc(matched.id);
+          }
+        }
       },
       () => {}
     );
 
-    let unsubMsgs = () => {};
     if (selectedThreadId) {
-      unsubMsgs = onSnapshot(
-        query(collection(db, 'supportThreads', selectedThreadId, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
-        (snap) => {
-          onMessages(snap.docs.map((d) => mapSupportMessage(d.id, d.data())));
-        },
-        () => {}
-      );
+      subscribeMessagesForDoc(selectedThreadId);
     }
 
     return () => {

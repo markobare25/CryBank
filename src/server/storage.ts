@@ -312,13 +312,33 @@ class StorageEngine {
         parsed = JSON.parse(raw) as Partial<DatabaseSchema>;
       }
     } catch (err) {
-      console.error('Failed reading db.json, generating fresh seed:', err);
+      console.error('Failed reading db.json, preserving corrupt backup:', err);
+      try {
+        if (fs.existsSync(DB_FILE)) {
+          fs.copyFileSync(DB_FILE, `${DB_FILE}.corrupt.${Date.now()}.bak`);
+        }
+      } catch {
+        // best-effort backup only
+      }
     }
 
-    if (parsed && Array.isArray(parsed.users) && parsed.users.length > 0) {
+    const hasExistingRecords =
+      Boolean(parsed) &&
+      (Array.isArray(parsed?.users) && parsed.users.length > 0 ||
+        (Array.isArray(parsed?.deposits) && parsed.deposits.length > 0) ||
+        (Array.isArray(parsed?.investments) && parsed.investments.length > 0) ||
+        (Array.isArray(parsed?.withdrawals) && parsed.withdrawals.length > 0) ||
+        (Array.isArray(parsed?.loans) && parsed.loans.length > 0) ||
+        (Array.isArray(parsed?.transfers) && parsed.transfers.length > 0) ||
+        (Array.isArray(parsed?.ledger) && parsed.ledger.length > 0) ||
+        (Array.isArray(parsed?.supportThreads) && parsed.supportThreads.length > 0) ||
+        (Array.isArray(parsed?.supportMessages) && parsed.supportMessages.length > 0));
+
+    if (parsed && hasExistingRecords) {
       let migrated = false;
       const superAdminEmail = getConfiguredSuperAdminEmail();
-      const cleanUsers: StoredUserRecord[] = parsed.users.map((u) => {
+      const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
+      const cleanUsers: StoredUserRecord[] = rawUsers.map((u) => {
         const { fintechState, ...rest } = u;
         let nextRecord: StoredUserRecord = { ...rest };
         const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
@@ -597,6 +617,47 @@ class StorageEngine {
         }
       }
 
+      const loadedThreads: SupportThread[] = Array.isArray(parsed.supportThreads)
+        ? [...parsed.supportThreads]
+        : [];
+      const loadedMessages: SupportMessage[] = Array.isArray(parsed.supportMessages)
+        ? [...parsed.supportMessages]
+        : [];
+
+      // Ensure any persisted support messages without a thread entry retain their thread
+      for (const msg of loadedMessages) {
+        const cid = msg.customerId || msg.threadId;
+        if (!cid) continue;
+        if (!loadedThreads.some((t) => t.customerId === cid || t.id === msg.threadId)) {
+          const matchedUser = cleanUsers.find((u) => u.customerId === cid || u.id === msg.userId);
+          const relatedMsgs = loadedMessages
+            .filter((m) => m.customerId === cid || m.threadId === msg.threadId)
+            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+          const latestMsg = relatedMsgs[relatedMsgs.length - 1] || msg;
+          const unreadAdmin = relatedMsgs.filter(
+            (m) => m.senderRole === 'CLIENT' && !m.readByAdmin
+          ).length;
+          const unreadClient = relatedMsgs.filter(
+            (m) => m.senderRole === 'ADMIN' && !m.readByClient
+          ).length;
+          loadedThreads.push({
+            id: matchedUser?.customerId || cid,
+            userId: matchedUser?.id || msg.userId || cid,
+            customerId: matchedUser?.customerId || cid,
+            clientName: matchedUser?.fullName || msg.senderName || 'Client Account',
+            clientEmail: matchedUser?.email || '',
+            lastMessagePreview: (latestMsg.body || '').slice(0, 180),
+            lastMessageSenderRole: latestMsg.senderRole === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+            lastMessageAt: latestMsg.createdAt,
+            unreadByAdminCount: unreadAdmin,
+            unreadByClientCount: unreadClient,
+            createdAt: relatedMsgs[0]?.createdAt || msg.createdAt,
+            updatedAt: latestMsg.createdAt,
+          });
+          migrated = true;
+        }
+      }
+
       const db: DatabaseSchema = {
         users: cleanUsers,
         wallets: baseWallets,
@@ -621,8 +682,8 @@ class StorageEngine {
         settings: mergedSettings,
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-        supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
-        supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
+        supportThreads: loadedThreads,
+        supportMessages: loadedMessages,
         referrals: referralsList,
         referralCommissions: commissionsList,
       };
@@ -1851,10 +1912,30 @@ class StorageEngine {
 
   // --- Live Customer Support Chat ---
 
-  public getAdminSupportThreads(): SupportThread[] {
-    return [...this.data.supportThreads].sort(
-      (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+  private findUserByIdentifier(identifier: string): StoredUserRecord | undefined {
+    const clean = (identifier || '').trim();
+    if (!clean) return undefined;
+    const upper = clean.toUpperCase();
+    return this.data.users.find(
+      (u) => u.customerId.toUpperCase() === upper || u.id === clean
     );
+  }
+
+  public getAdminSupportThreads(): SupportThread[] {
+    return [...this.data.supportThreads]
+      .map((t) => {
+        const u = this.findUserByIdentifier(t.customerId || t.userId || t.id);
+        return u
+          ? {
+              ...t,
+              customerId: u.customerId,
+              userId: u.id,
+              clientName: u.fullName,
+              clientEmail: u.email,
+            }
+          : t;
+      })
+      .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
   }
 
   public getClientSupportConversation(
@@ -1947,13 +2028,19 @@ class StorageEngine {
   }
 
   public getAdminSupportConversation(
-    customerId: string,
+    clientIdentifier: string,
     markRead = true
   ): { thread: SupportThread | null; messages: SupportMessage[]; client: User | null } {
-    const user = this.findUserByCustomerId(customerId);
-    const thread = this.data.supportThreads.find((t) => t.customerId === customerId) || null;
+    const user = this.findUserByIdentifier(clientIdentifier);
+    const cid = user?.customerId || clientIdentifier;
+    const thread =
+      this.data.supportThreads.find(
+        (t) => t.customerId === cid || t.id === clientIdentifier || t.userId === clientIdentifier
+      ) || null;
     const messages = this.data.supportMessages
-      .filter((m) => m.customerId === customerId)
+      .filter(
+        (m) => m.customerId === cid || m.threadId === clientIdentifier || m.userId === clientIdentifier
+      )
       .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
 
     if (markRead && thread) {
@@ -1978,12 +2065,21 @@ class StorageEngine {
     };
   }
 
-  public markSupportThreadReadByAdmin(customerId: string): SupportThread | null {
-    const thread = this.data.supportThreads.find((t) => t.customerId === customerId) || null;
+  public markSupportThreadReadByAdmin(clientIdentifier: string): SupportThread | null {
+    const user = this.findUserByIdentifier(clientIdentifier);
+    const cid = user?.customerId || clientIdentifier;
+    const thread =
+      this.data.supportThreads.find(
+        (t) => t.customerId === cid || t.id === clientIdentifier || t.userId === clientIdentifier
+      ) || null;
     if (!thread) return null;
     let changed = false;
     for (const m of this.data.supportMessages) {
-      if (m.customerId === customerId && m.senderRole === 'CLIENT' && !m.readByAdmin) {
+      if (
+        (m.customerId === cid || m.threadId === thread.id) &&
+        m.senderRole === 'CLIENT' &&
+        !m.readByAdmin
+      ) {
         m.readByAdmin = true;
         changed = true;
       }
@@ -1997,18 +2093,20 @@ class StorageEngine {
   }
 
   public sendAdminSupportReply(
-    customerId: string,
+    clientIdentifier: string,
     body: string,
     actor: User
   ): { thread: SupportThread; message: SupportMessage } {
-    const user = this.findUserByCustomerId(customerId);
+    const user = this.findUserByIdentifier(clientIdentifier);
     if (!user) throw new Error('Client account not found.');
 
     const cleanBody = (body || '').trim().slice(0, 2000);
     if (!cleanBody) throw new Error('Please enter a reply message.');
     const now = new Date().toISOString();
 
-    let thread = this.data.supportThreads.find((t) => t.customerId === user.customerId);
+    let thread = this.data.supportThreads.find(
+      (t) => t.customerId === user.customerId || t.userId === user.id
+    );
     if (!thread) {
       thread = {
         id: user.customerId,
@@ -2037,7 +2135,11 @@ class StorageEngine {
     }
 
     for (const m of this.data.supportMessages) {
-      if (m.customerId === user.customerId && m.senderRole === 'CLIENT' && !m.readByAdmin) {
+      if (
+        (m.customerId === user.customerId || m.userId === user.id) &&
+        m.senderRole === 'CLIENT' &&
+        !m.readByAdmin
+      ) {
         m.readByAdmin = true;
       }
     }
@@ -4775,7 +4877,9 @@ class StorageEngine {
 
   public getAdminOverview(): AdminPlatformOverview {
     const clients = this.data.users.filter((u) => u.role === 'CLIENT');
-    const verifiedClients = clients.filter((u) => u.kycStatus === 'VERIFIED').length;
+    const verifiedClients = clients.filter((u) =>
+      Boolean(u.isVerified || u.kycStatus === 'VERIFIED')
+    ).length;
 
     const confirmedDeposits = this.data.deposits.filter((d) => d.status === 'CONFIRMED');
     const totalConfirmedDepositsUSD = round2(

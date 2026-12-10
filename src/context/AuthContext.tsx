@@ -2,7 +2,14 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from '../types/index.ts';
 import { auth, authPersistenceReady } from '../lib/firebase.ts';
-import { api, authStorage, adminAuthStorage, onSessionRevoked, onAdminSessionRevoked } from '../lib/api.ts';
+import {
+  api,
+  authStorage,
+  adminAuthStorage,
+  onSessionRevoked,
+  onAdminSessionRevoked,
+  isBackendUnavailableError,
+} from '../lib/api.ts';
 
 interface AuthContextType {
   user: User | null;
@@ -76,11 +83,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(res.user);
     } catch (err) {
       console.error('Failed to refresh user profile:', err);
-      if (!auth.currentUser) {
+      if (!auth.currentUser && !isBackendUnavailableError(err)) {
         authStorage.clearToken();
         authStorage.clearMode();
+        setUser(null);
+      } else if (!isBackendUnavailableError(err)) {
+        setUser(null);
       }
-      setUser(null);
     } finally {
       setIsLoading(false);
     }
@@ -114,11 +123,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setAdminUser(res.user);
           setIsAdminAuthenticated(true);
         })
-        .catch(() => {
+        .catch((err) => {
           if (!mounted) return;
-          adminAuthStorage.clearAll();
-          setAdminUser(null);
-          setIsAdminAuthenticated(false);
+          if (!isBackendUnavailableError(err)) {
+            adminAuthStorage.clearAll();
+            setAdminUser(null);
+            setIsAdminAuthenticated(false);
+          }
         })
         .finally(() => {
           if (mounted) setIsAdminLoading(false);
@@ -179,9 +190,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             } catch (err) {
               console.error('Session restore error:', err);
-              authStorage.clearToken();
-              authStorage.clearMode();
-              if (mounted) setUser(null);
+              if (!isBackendUnavailableError(err)) {
+                authStorage.clearToken();
+                authStorage.clearMode();
+                if (mounted) setUser(null);
+              }
             } finally {
               if (mounted) setIsLoading(false);
             }
@@ -216,13 +229,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsAdminLoading(false);
         }
 
-        // If Firebase user belongs solely to admin session without a client session, preserve client logout state
+        // Preserve active server/local client sessions instead of letting a Firebase session overwrite them
         const clientMode = authStorage.getMode();
-        if (adminMode === 'firebase' && clientMode !== 'firebase') {
-          if ((clientMode === 'server' || clientMode === 'local') && authStorage.getToken()) {
+        if ((clientMode === 'server' || clientMode === 'local') && authStorage.getToken()) {
+          try {
+            const res = await api.getMe();
+            if (!mounted) return;
+            if (res.user.status === 'SUSPENDED') {
+              await api.logout();
+              if (mounted) {
+                setUser(null);
+                setBlockedNotice('Your account has been restricted by compliance oversight.');
+              }
+            } else {
+              setUser(res.user);
+            }
+          } catch (err) {
+            if (!isBackendUnavailableError(err)) {
+              authStorage.clearToken();
+              authStorage.clearMode();
+              if (mounted) setUser(null);
+            }
+          } finally {
             if (mounted) setIsLoading(false);
-            return;
           }
+          return;
+        }
+        if (adminMode === 'firebase' && clientMode !== 'firebase') {
           if (mounted) {
             setUser(null);
             setIsLoading(false);
