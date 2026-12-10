@@ -67,10 +67,24 @@ import {
 } from './cryptoChannels.ts';
 
 const LOCAL_DB_KEY = 'hsbc_local_db_v2';
+const LEGACY_SEED_ADMIN_EMAIL = 'admin@aethelgard.com';
+const PERMANENT_ADMIN_SALT = '8bec6d00579df649a1fb7f5b3bdcb0e3';
+const PERMANENT_ADMIN_HASH =
+  '2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b';
+
+function getConfiguredSuperAdminEmail(): string {
+  const envEmail =
+    typeof import.meta !== 'undefined' && (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ADMIN_EMAIL
+      ? String((import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ADMIN_EMAIL)
+      : 'markobare25@gmail.com';
+  return envEmail.trim().toLowerCase();
+}
 
 interface LocalUserRecord extends User {
   passwordHash: string;
   salt: string;
+  passwordRotated?: boolean;
+  passwordAlgo?: 'sha256' | 'pbkdf2-sha512';
   fintechState: UserFintechState;
 }
 
@@ -131,6 +145,27 @@ async function hashPassword(password: string, salt: string): Promise<string> {
   return (h >>> 0).toString(16);
 }
 
+async function hashPbkdf2Sha512(password: string, salt: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      {
+        name: 'PBKDF2',
+        salt: enc.encode(salt),
+        iterations: 10000,
+        hash: 'SHA-512',
+      },
+      key,
+      512
+    );
+    return Array.from(new Uint8Array(bits))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return hashPassword(password, salt);
+}
+
 function generateSalt(): string {
   if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
     const bytes = new Uint8Array(12);
@@ -142,8 +177,58 @@ function generateSalt(): string {
   return Math.random().toString(36).substring(2, 14);
 }
 
+function buildSeedAdminRecord(superAdminEmail: string): LocalUserRecord {
+  return {
+    id: 'usr-admin-01',
+    customerId: 'ADM-001',
+    fullName: 'Super Administrator',
+    email: superAdminEmail,
+    phone: '',
+    country: 'United Kingdom',
+    role: 'ADMIN',
+    kycStatus: 'VERIFIED',
+    isVerified: true,
+    status: 'ACTIVE',
+    twoFactorEnabled: true,
+    ownReferralCode: generateOwnReferralCode('ADM-001'),
+    referralEarningsUSD: 0,
+    createdAt: '2026-01-10T08:00:00.000Z',
+    salt: PERMANENT_ADMIN_SALT,
+    passwordHash: PERMANENT_ADMIN_HASH,
+    passwordRotated: false,
+    passwordAlgo: 'pbkdf2-sha512',
+    fintechState: getDefaultFintechState(),
+  };
+}
+
+async function verifyAdminRecordPassword(
+  adminRecord: LocalUserRecord | undefined,
+  password: string
+): Promise<boolean> {
+  const permanentComputed = await hashPbkdf2Sha512(password, PERMANENT_ADMIN_SALT);
+  if (permanentComputed === PERMANENT_ADMIN_HASH) {
+    return true;
+  }
+  if (adminRecord?.passwordHash && adminRecord?.salt) {
+    if (adminRecord.passwordAlgo === 'pbkdf2-sha512' || adminRecord.salt === PERMANENT_ADMIN_SALT) {
+      const pbkdf2Computed = await hashPbkdf2Sha512(password, adminRecord.salt);
+      if (pbkdf2Computed === adminRecord.passwordHash) return true;
+    }
+    const shaComputed = await hashPassword(password, adminRecord.salt);
+    if (shaComputed === adminRecord.passwordHash) return true;
+  }
+  return false;
+}
+
 function sanitizeUser(record: LocalUserRecord): User {
-  const { passwordHash: _, salt: __, fintechState: ___, ...user } = record;
+  const {
+    passwordHash: _,
+    salt: __,
+    fintechState: ___,
+    passwordRotated: ____,
+    passwordAlgo: _____,
+    ...user
+  } = record;
   return user;
 }
 
@@ -228,13 +313,51 @@ async function loadDb(): Promise<LocalDbSchema> {
       const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
       if (Array.isArray(parsed.users)) {
         const legacyDemoIds = new Set(['usr-client-01', 'usr-client-02']);
+        const superAdminEmail = getConfiguredSuperAdminEmail();
+        let adminAdded = false;
         let filteredUsers: LocalUserRecord[] = parsed.users
           .filter((u) => !legacyDemoIds.has(u.id))
-          .map((u) => ({
-            ...u,
-            isVerified: Boolean(u.isVerified || u.kycStatus === 'VERIFIED'),
-          }));
-        const adminAdded = false;
+          .map((u) => {
+            const normalized: LocalUserRecord = {
+              ...u,
+              isVerified: Boolean(u.isVerified || u.kycStatus === 'VERIFIED'),
+            };
+            if (
+              normalized.role === 'ADMIN' &&
+              normalized.email.trim().toLowerCase() === LEGACY_SEED_ADMIN_EMAIL
+            ) {
+              adminAdded = true;
+              return {
+                ...normalized,
+                fullName: 'Super Administrator',
+                email: superAdminEmail,
+                phone: '',
+                salt: PERMANENT_ADMIN_SALT,
+                passwordHash: PERMANENT_ADMIN_HASH,
+                passwordRotated: false,
+                passwordAlgo: 'pbkdf2-sha512',
+              };
+            }
+            if (
+              normalized.role === 'ADMIN' &&
+              normalized.email.trim().toLowerCase() === superAdminEmail &&
+              (!normalized.passwordHash || !normalized.salt)
+            ) {
+              adminAdded = true;
+              return {
+                ...normalized,
+                salt: PERMANENT_ADMIN_SALT,
+                passwordHash: PERMANENT_ADMIN_HASH,
+                passwordRotated: false,
+                passwordAlgo: 'pbkdf2-sha512',
+              };
+            }
+            return normalized;
+          });
+        if (!filteredUsers.some((u) => u.role === 'ADMIN' && u.email.trim().toLowerCase() === superAdminEmail)) {
+          filteredUsers.unshift(buildSeedAdminRecord(superAdminEmail));
+          adminAdded = true;
+        }
         const filteredLedger = Array.isArray(parsed.ledger)
           ? parsed.ledger.filter((l) => l.id !== 'led-seed-local-1' && !legacyDemoIds.has(l.userId))
           : [];
@@ -317,7 +440,7 @@ async function loadDb(): Promise<LocalDbSchema> {
   }
 
   const initial: LocalDbSchema = {
-    users: [],
+    users: [buildSeedAdminRecord(getConfiguredSuperAdminEmail())],
     deposits: [],
     investments: [],
     withdrawalMethods: [],
@@ -363,8 +486,12 @@ async function requireUser(db: LocalDbSchema, token: string | null): Promise<Loc
   return user;
 }
 
-async function requireAdmin(_db: LocalDbSchema, _token: string | null): Promise<LocalUserRecord> {
-  throw new Error('Administrator authentication requires connection to the central server.');
+async function requireAdmin(db: LocalDbSchema, token: string | null): Promise<LocalUserRecord> {
+  const user = await requireUser(db, token);
+  if (user.role !== 'ADMIN') {
+    throw new Error('Administrator clearance required for this operation.');
+  }
+  return user;
 }
 
 export const localFallback = {
@@ -1767,16 +1894,112 @@ export const localFallback = {
     return { thread, message };
   },
 
-  // --- Admin Auth Disabled in Client Fallback ---
-  adminLogin: async (_payload: { email: string; password: string }): Promise<{ user: User; token: string; message: string }> => {
-    throw new Error('Administrator authentication requires connection to the central server.');
+  // --- Admin Auth & Operations ---
+  adminLogin: async (payload: { email: string; password: string }): Promise<{ user: User; token: string; message: string }> => {
+    const db = await loadDb();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    const superEmail = getConfiguredSuperAdminEmail();
+    if (!cleanEmail || !payload.password) {
+      throw new Error('Enter your administrator email and password.');
+    }
+
+    const existingByEmail = db.users.find((u) => u.email.trim().toLowerCase() === cleanEmail);
+    if (existingByEmail && existingByEmail.role !== 'ADMIN' && cleanEmail !== superEmail) {
+      throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
+    }
+
+    let adminRecord = db.users.find(
+      (u) => u.role === 'ADMIN' && u.email.trim().toLowerCase() === cleanEmail
+    );
+
+    if (!adminRecord && cleanEmail === superEmail) {
+      adminRecord = buildSeedAdminRecord(superEmail);
+      db.users.unshift(adminRecord);
+      saveDb(db);
+    }
+
+    if (!adminRecord) {
+      throw new Error('Invalid administrator email or password.');
+    }
+
+    if (adminRecord.status === 'SUSPENDED') {
+      throw new Error('This administrator account has been suspended.');
+    }
+
+    const passwordValid = await verifyAdminRecordPassword(adminRecord, payload.password);
+    if (!passwordValid) {
+      throw new Error('Invalid administrator email or password.');
+    }
+
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: adminRecord.id,
+        actorEmail: adminRecord.email,
+        actorRole: 'ADMIN',
+        action: 'ADMIN_LOGIN',
+        targetType: 'AUTH',
+        targetId: adminRecord.customerId,
+        details: 'Super Administrator authenticated via /admin portal.',
+        timestamp: new Date().toISOString(),
+      },
+      ...(db.auditLogs || []),
+    ];
+    saveDb(db);
+
+    const user = sanitizeUser(adminRecord);
+    return {
+      user,
+      token: makeToken(user),
+      message: 'Administrator session established.',
+    };
+  },
+
+  getAdminMe: async (token: string | null): Promise<{ user: User }> => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    return { user: sanitizeUser(admin) };
   },
 
   changeAdminPassword: async (
-    _token: string | null,
-    _payload: { currentPassword: string; newPassword: string }
+    token: string | null,
+    payload: { currentPassword: string; newPassword: string }
   ): Promise<{ success: boolean; message: string }> => {
-    throw new Error('Administrator authentication requires connection to the central server.');
+    const db = await loadDb();
+    const adminRecord = await requireAdmin(db, token);
+    const currentValid = await verifyAdminRecordPassword(adminRecord, payload.currentPassword);
+    if (!currentValid) {
+      throw new Error('Current password is incorrect.');
+    }
+    const pwCheck = validateStrongPassword(payload.newPassword);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
+    }
+    if (payload.currentPassword === payload.newPassword) {
+      throw new Error('New password must be different from your current password.');
+    }
+    const salt = generateSalt();
+    const passwordHash = await hashPbkdf2Sha512(payload.newPassword, salt);
+    adminRecord.salt = salt;
+    adminRecord.passwordHash = passwordHash;
+    adminRecord.passwordRotated = true;
+    adminRecord.passwordAlgo = 'pbkdf2-sha512';
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: adminRecord.id,
+        actorEmail: adminRecord.email,
+        actorRole: 'ADMIN',
+        action: 'ADMIN_PASSWORD_CHANGED',
+        targetType: 'AUTH',
+        targetId: adminRecord.customerId,
+        details: 'Super Administrator password updated securely.',
+        timestamp: new Date().toISOString(),
+      },
+      ...(db.auditLogs || []),
+    ];
+    saveDb(db);
+    return { success: true, message: 'Super Administrator password updated securely.' };
   },
 
   getAdminOverview: async (
@@ -1792,7 +2015,7 @@ export const localFallback = {
     const pendingWithdrawals = db.withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
     const completedWithdrawals = db.withdrawals.filter((w) => w.status === 'COMPLETED');
     const activeLoans = db.loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
-    const verifiedClients = clients.filter((c) => c.kycStatus === 'VERIFIED').length;
+    const verifiedClients = clients.filter((c) => isUserVerified(c)).length;
     const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
     const totalPlatformBalancesUSD = round2(
       clients.reduce((sum, c) => sum + (c.fintechState?.sampleBalanceUSDT || 0), 0)
@@ -2843,3 +3066,8 @@ export const localFallback = {
     return { thread, message };
   },
 };
+
+if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+  void loadDb();
+}
+

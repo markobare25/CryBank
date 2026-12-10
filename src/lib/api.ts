@@ -102,9 +102,13 @@ import {
 
 const TOKEN_KEY = 'aethelgard_auth_token';
 const AUTH_MODE_KEY = 'aethelgard_auth_mode';
+const ADMIN_TOKEN_KEY = 'hsbc_admin_auth_token';
+const ADMIN_MODE_KEY = 'hsbc_admin_auth_mode';
+const ADMIN_AUTH_FLAG_KEY = 'isAdminAuthenticated';
 
 type SessionRevokedListener = (reason: string) => void;
 const sessionRevokedListeners = new Set<SessionRevokedListener>();
+const adminSessionRevokedListeners = new Set<SessionRevokedListener>();
 
 export const onSessionRevoked = (listener: SessionRevokedListener) => {
   sessionRevokedListeners.add(listener);
@@ -113,10 +117,28 @@ export const onSessionRevoked = (listener: SessionRevokedListener) => {
   };
 };
 
+export const onAdminSessionRevoked = (listener: SessionRevokedListener) => {
+  adminSessionRevokedListeners.add(listener);
+  return () => {
+    adminSessionRevokedListeners.delete(listener);
+  };
+};
+
 function notifySessionRevoked(reason: string) {
   authStorage.clearToken();
   authStorage.clearMode();
   sessionRevokedListeners.forEach((fn) => {
+    try {
+      fn(reason);
+    } catch {
+      // ignore listener error
+    }
+  });
+}
+
+function notifyAdminSessionRevoked(reason: string) {
+  adminAuthStorage.clearAll();
+  adminSessionRevokedListeners.forEach((fn) => {
     try {
       fn(reason);
     } catch {
@@ -168,6 +190,26 @@ export const authStorage = {
   clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
 };
 
+export const adminAuthStorage = {
+  getToken: () => safeStorageGet(ADMIN_TOKEN_KEY),
+  setToken: (token: string) => safeStorageSet(ADMIN_TOKEN_KEY, token),
+  clearToken: () => safeStorageRemove(ADMIN_TOKEN_KEY),
+  getMode: () => safeStorageGet(ADMIN_MODE_KEY) as AuthSessionMode | null,
+  setMode: (mode: AuthSessionMode) => safeStorageSet(ADMIN_MODE_KEY, mode),
+  clearMode: () => safeStorageRemove(ADMIN_MODE_KEY),
+  isAuthenticated: () =>
+    safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' && Boolean(safeStorageGet(ADMIN_TOKEN_KEY)),
+  setAuthenticated: (value: boolean) => {
+    if (value) safeStorageSet(ADMIN_AUTH_FLAG_KEY, 'true');
+    else safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+  },
+  clearAll: () => {
+    safeStorageRemove(ADMIN_TOKEN_KEY);
+    safeStorageRemove(ADMIN_MODE_KEY);
+    safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+  },
+};
+
 class BackendUnavailableError extends Error {
   constructor(status?: number) {
     super(status ? `Backend unavailable (${status})` : 'Backend unavailable');
@@ -181,6 +223,12 @@ const isServerSession = () =>
 const isLocalSession = () =>
   !auth.currentUser && authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
 
+const isAdminServerSession = () =>
+  adminAuthStorage.getMode() === 'server' && Boolean(adminAuthStorage.getToken());
+
+const isAdminLocalSession = () =>
+  adminAuthStorage.getMode() === 'local' && Boolean(adminAuthStorage.getToken());
+
 const UNAUTHENTICATED_API_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
@@ -190,19 +238,28 @@ const UNAUTHENTICATED_API_PATHS = new Set([
   '/api/admin/auth/status',
 ]);
 
-async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function serverFetch<T>(
+  path: string,
+  init: RequestInit & { useAdminAuth?: boolean } = {}
+): Promise<T> {
+  const { useAdminAuth, ...fetchInit } = init;
+  const isAdminRequest = Boolean(useAdminAuth) || path.startsWith('/api/admin/');
   const skipAuth = UNAUTHENTICATED_API_PATHS.has(path) || path.startsWith('/api/public/');
-  const token = skipAuth ? null : authStorage.getToken();
+  const token = skipAuth
+    ? null
+    : isAdminRequest
+    ? adminAuthStorage.getToken()
+    : authStorage.getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...((init.headers as Record<string, string>) || {}),
+    ...((fetchInit.headers as Record<string, string>) || {}),
   };
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
   }
   let res: Response;
   try {
-    res = await fetch(path, { credentials: 'same-origin', ...init, headers });
+    res = await fetch(path, { credentials: 'same-origin', ...fetchInit, headers });
   } catch {
     throw new BackendUnavailableError();
   }
@@ -214,16 +271,25 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
-      notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
+      if (isAdminRequest) {
+        notifyAdminSessionRevoked(
+          data.error || 'This administrator account has been restricted by compliance oversight.'
+        );
+      } else {
+        notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
+      }
     } else if (
       res.status === 401 &&
       path !== '/api/auth/login' &&
       path !== '/api/admin/auth/login' &&
       path !== '/api/admin/auth/setup' &&
-      path !== '/api/admin/auth/change-password' &&
-      isServerSession()
+      path !== '/api/admin/auth/change-password'
     ) {
-      notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
+      if (isAdminRequest && isAdminServerSession()) {
+        notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
+      } else if (!isAdminRequest && isServerSession()) {
+        notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
+      }
     }
     if (!data?.error && (res.status === 404 || res.status === 405 || res.status >= 502)) {
       throw new BackendUnavailableError(res.status);
@@ -1502,11 +1568,9 @@ export const api = {
         body: JSON.stringify({ email: cleanEmail, password: payload.password }),
       }
     );
-    if (auth.currentUser) {
-      await signOut(auth).catch(() => {});
-    }
-    authStorage.setMode('server');
-    authStorage.setToken(res.token);
+    adminAuthStorage.setMode('server');
+    adminAuthStorage.setToken(res.token);
+    adminAuthStorage.setAuthenticated(true);
     return res;
   },
 
@@ -1515,7 +1579,7 @@ export const api = {
     if (!pwCheck.valid) {
       throw new Error(pwCheck.error || 'New password does not meet security requirements.');
     }
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ success: boolean; message: string }>(
         '/api/admin/auth/change-password',
         {
@@ -1523,6 +1587,9 @@ export const api = {
           body: JSON.stringify(payload),
         }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.changeAdminPassword(adminAuthStorage.getToken(), payload);
     }
     const fbUser = auth.currentUser;
     if (!fbUser || !fbUser.email) {
@@ -1542,9 +1609,56 @@ export const api = {
   },
 
   adminLogin: async (payload: { email: string; password: string }) => {
-    const cleanEmail = payload.email.trim();
+    const cleanEmail = payload.email.trim().toLowerCase();
     if (!cleanEmail || !payload.password) {
-      throw new Error('Administrator email and password are required.');
+      throw new Error('Enter your administrator email and password.');
+    }
+
+    const tryServerOrLocalAdminLogin = async (): Promise<{
+      user: User;
+      token: string;
+      message: string;
+    }> => {
+      try {
+        const res = await serverFetch<{ user: User; token: string; message: string }>(
+          '/api/admin/auth/login',
+          {
+            method: 'POST',
+            body: JSON.stringify({ email: cleanEmail, password: payload.password }),
+          }
+        );
+        if (res.user.role !== 'ADMIN') {
+          throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
+        }
+        adminAuthStorage.setMode('server');
+        adminAuthStorage.setToken(res.token);
+        adminAuthStorage.setAuthenticated(true);
+        return res;
+      } catch (serverErr: any) {
+        if (serverErr instanceof BackendUnavailableError) {
+          const localRes = await localFallback.adminLogin({
+            email: cleanEmail,
+            password: payload.password,
+          });
+          adminAuthStorage.setMode('local');
+          adminAuthStorage.setToken(localRes.token);
+          adminAuthStorage.setAuthenticated(true);
+          return localRes;
+        }
+        if (serverErr instanceof Error) {
+          throw serverErr;
+        }
+        throw new Error('Invalid administrator email or password.');
+      }
+    };
+
+    // Preserve any active Firebase client session in the browser when authenticating admin
+    const hasActiveFirebaseClient =
+      Boolean(auth.currentUser) &&
+      authStorage.getMode() === 'firebase' &&
+      (auth.currentUser?.email || '').trim().toLowerCase() !== cleanEmail;
+    if (hasActiveFirebaseClient) {
+      return await tryServerOrLocalAdminLogin();
     }
 
     try {
@@ -1557,47 +1671,37 @@ export const api = {
         throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
       }
       const token = await cred.user.getIdToken();
-      authStorage.setMode('firebase');
-      authStorage.setToken(token);
+      adminAuthStorage.setMode('firebase');
+      adminAuthStorage.setToken(token);
+      adminAuthStorage.setAuthenticated(true);
       return {
         user: { ...user, role: 'ADMIN' as const },
         token,
         message: 'Administrator session established.',
       };
     } catch (err: any) {
-      if (
-        err?.code === 'auth/operation-not-allowed' ||
-        err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error'
-      ) {
-        try {
-          const res = await serverFetch<{ user: User; token: string; message: string }>(
-            '/api/admin/auth/login',
-            {
-              method: 'POST',
-              body: JSON.stringify({ email: cleanEmail, password: payload.password }),
-            }
-          );
-          if (res.user.role !== 'ADMIN') {
-            throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
-          }
-          authStorage.setMode('server');
-          authStorage.setToken(res.token);
-          if (auth.currentUser) {
-            await signOut(auth).catch(() => {});
-          }
-          return res;
-        } catch (serverErr: any) {
-          if (serverErr instanceof BackendUnavailableError) {
-            throw new Error('Unable to connect to the central server. Please try again.');
-          }
-          if (serverErr instanceof Error) {
-            throw serverErr;
-          }
-          throw new Error('Invalid administrator email or password.');
-        }
+      const code = err?.code || '';
+      if (code === 'auth/invalid-email') {
+        throw new Error('Please enter a valid email address.');
       }
-      if (err instanceof Error && !(err as { code?: string })?.code) {
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many attempts. Please wait a moment and try again.');
+      }
+      if (code === 'auth/user-disabled') {
+        throw new Error('This administrator account has been disabled.');
+      }
+      if (
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/network-request-failed' ||
+        code === 'auth/internal-error' ||
+        code === 'auth/configuration-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
+      ) {
+        return await tryServerOrLocalAdminLogin();
+      }
+      if (err instanceof Error && !code) {
         throw err;
       }
       throw new Error(mapFirebaseAuthError(err));
@@ -1621,8 +1725,9 @@ export const api = {
       throw new Error('Administrator clearance required. This Google account is not authorized as an administrator.');
     }
     const token = await cred.user.getIdToken();
-    authStorage.setMode('firebase');
-    authStorage.setToken(token);
+    adminAuthStorage.setMode('firebase');
+    adminAuthStorage.setToken(token);
+    adminAuthStorage.setAuthenticated(true);
     return {
       user: { ...user, role: 'ADMIN' as const },
       token,
@@ -1630,12 +1735,49 @@ export const api = {
     };
   },
 
+  getAdminMe: async (): Promise<{ user: User }> => {
+    if (isAdminServerSession()) {
+      const res = await serverFetch<{ user: User }>('/api/auth/me', { useAdminAuth: true });
+      if (res.user.role !== 'ADMIN') {
+        throw new Error('Administrator clearance required.');
+      }
+      return res;
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.getAdminMe(adminAuthStorage.getToken());
+    }
+    const fbUser = auth.currentUser;
+    if (fbUser && (adminAuthStorage.getMode() === 'firebase' || !adminAuthStorage.getMode())) {
+      const isFbAdmin = await resolveAdminFlag(fbUser);
+      const { user } = await ensureUserProfile(fbUser);
+      if (isFbAdmin || user.role === 'ADMIN') {
+        const token = await fbUser.getIdToken();
+        adminAuthStorage.setMode('firebase');
+        adminAuthStorage.setToken(token);
+        adminAuthStorage.setAuthenticated(true);
+        return { user: { ...user, role: 'ADMIN' as const } };
+      }
+    }
+    throw new Error('Not authenticated as administrator');
+  },
+
+  adminLogout: async () => {
+    const wasFirebaseAdmin = adminAuthStorage.getMode() === 'firebase';
+    adminAuthStorage.clearAll();
+    if (wasFirebaseAdmin && authStorage.getMode() !== 'firebase') {
+      await signOut(auth).catch(() => {});
+    }
+  },
+
   logout: async () => {
+    const wasFirebaseClient = authStorage.getMode() === 'firebase' || !authStorage.getMode();
     authStorage.clearToken();
     authStorage.clearMode();
     inFlightProfileSync.clear();
     pendingRegistrationExtras.clear();
-    await signOut(auth).catch(() => {});
+    if (wasFirebaseClient && adminAuthStorage.getMode() !== 'firebase') {
+      await signOut(auth).catch(() => {});
+    }
   },
 
   getMe: async () => {
@@ -3870,7 +4012,10 @@ export const api = {
 
   // --- Admin ---
   getAdminOverview: async (): Promise<{ overview: AdminPlatformOverview; settings: PlatformSettings }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/overview');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/overview');
+    if (isAdminLocalSession()) {
+      return await localFallback.getAdminOverview(adminAuthStorage.getToken(), DEFAULT_PLATFORM_SETTINGS);
+    }
     requireCurrentUser();
     const [{ clients }, { deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, { threads }, settings] =
       await Promise.all([
@@ -3934,7 +4079,8 @@ export const api = {
   },
 
   getClients: async (): Promise<{ clients: (User & { financialOverview: ClientFinancialOverview })[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/clients');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/clients');
+    if (isAdminLocalSession()) return await localFallback.getClients(adminAuthStorage.getToken());
     requireCurrentUser();
     const [
       snap,
@@ -3989,7 +4135,7 @@ export const api = {
   },
 
   getClientStatement: async (customerId: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{
         user: User;
         overview: ClientFinancialOverview;
@@ -4002,6 +4148,9 @@ export const api = {
         transfers: InternalTransfer[];
         miningLogs: MiningActivityRecord[];
       }>(`/api/admin/clients/${customerId}/statement`);
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.getClientStatement(adminAuthStorage.getToken(), customerId);
     }
     const { clients } = await api.getClients();
     const target = clients.find((c) => c.customerId === customerId);
@@ -4037,11 +4186,14 @@ export const api = {
   },
 
   updateClientStatus: async (customerId: string, status: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ client: User }>(`/api/admin/clients/${customerId}/status`, {
         method: 'PUT',
         body: JSON.stringify({ status }),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.updateClientStatus(adminAuthStorage.getToken(), customerId, status);
     }
     requireCurrentUser();
     const usersSnap = await getDocs(query(collection(db, 'users'), limit(500)));
@@ -4052,11 +4204,14 @@ export const api = {
   },
 
   updateClientKyc: async (customerId: string, kycStatus: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ client: User }>(`/api/admin/clients/${customerId}/kyc`, {
         method: 'PUT',
         body: JSON.stringify({ kycStatus }),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.updateClientKyc(adminAuthStorage.getToken(), customerId, kycStatus);
     }
     requireCurrentUser();
     const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
@@ -4069,7 +4224,8 @@ export const api = {
   },
 
   getAllDeposits: async (): Promise<{ deposits: DepositRequest[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/deposits');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/deposits');
+    if (isAdminLocalSession()) return await localFallback.getAllDeposits(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'deposits'), limit(200)));
     return {
@@ -4092,11 +4248,14 @@ export const api = {
   },
 
   approveDeposit: async (id: string, notes?: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ deposit: DepositRequest; message: string }>(
         `/api/admin/deposits/${id}/approve`,
         { method: 'POST', body: JSON.stringify({ notes }) }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.approveDeposit(adminAuthStorage.getToken(), id, notes);
     }
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
     const depRef = doc(db, 'deposits', id);
@@ -4195,11 +4354,14 @@ export const api = {
   },
 
   rejectDeposit: async (id: string, reason?: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ deposit: DepositRequest; message: string }>(
         `/api/admin/deposits/${id}/reject`,
         { method: 'POST', body: JSON.stringify({ reason }) }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.rejectDeposit(adminAuthStorage.getToken(), id, reason);
     }
     requireCurrentUser();
     const depRef = doc(db, 'deposits', id);
@@ -4236,7 +4398,8 @@ export const api = {
   },
 
   getAdminInvestmentPlans: async (): Promise<{ plans: InvestmentPlan[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/investment-plans');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/investment-plans');
+    if (isAdminLocalSession()) return await localFallback.getAdminInvestmentPlans(adminAuthStorage.getToken());
     const snap = await getDocs(query(collection(db, 'investmentPlans'), limit(30)));
     if (snap.empty) return { plans: DEFAULT_INVESTMENT_PLANS };
     return {
@@ -4249,11 +4412,14 @@ export const api = {
   },
 
   saveInvestmentPlan: async (plan: Partial<InvestmentPlan>) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ plan: InvestmentPlan; message: string }>('/api/admin/investment-plans', {
         method: 'POST',
         body: JSON.stringify(plan),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.saveInvestmentPlan(adminAuthStorage.getToken(), plan);
     }
     requireCurrentUser();
     const id = plan.id || generateId('plan');
@@ -4276,7 +4442,8 @@ export const api = {
   },
 
   getAllInvestments: async (): Promise<{ investments: Investment[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/investments');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/investments');
+    if (isAdminLocalSession()) return await localFallback.getAllInvestments(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'investments'), limit(200)));
     return {
@@ -4287,12 +4454,13 @@ export const api = {
   },
 
   triggerAccrualBatch: async () => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ result: { processedCount: number; totalDistributedUSD: number }; message: string }>(
         '/api/admin/investments/accrue-batch',
         { method: 'POST' }
       );
     }
+    if (isAdminLocalSession()) return await localFallback.triggerAccrualBatch(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'investments'), limit(200)));
     let count = 0;
@@ -4415,7 +4583,8 @@ export const api = {
   },
 
   getAllWithdrawals: async (): Promise<{ withdrawals: WithdrawalRequest[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/withdrawals');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/withdrawals');
+    if (isAdminLocalSession()) return await localFallback.getAllWithdrawals(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'withdrawals'), limit(200)));
     return {
@@ -4426,12 +4595,13 @@ export const api = {
   },
 
   approveWithdrawal: async (id: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ withdrawal: WithdrawalRequest; message: string }>(
         `/api/admin/withdrawals/${id}/approve`,
         { method: 'POST' }
       );
     }
+    if (isAdminLocalSession()) return await localFallback.approveWithdrawal(adminAuthStorage.getToken(), id);
     requireCurrentUser();
     const wRef = doc(db, 'withdrawals', id);
     await updateDoc(wRef, { status: 'APPROVED', updatedAt: serverTimestamp() });
@@ -4440,11 +4610,14 @@ export const api = {
   },
 
   completeWithdrawal: async (id: string, blockchainTxRef: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ withdrawal: WithdrawalRequest; message: string }>(
         `/api/admin/withdrawals/${id}/complete`,
         { method: 'POST', body: JSON.stringify({ blockchainTxRef }) }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.completeWithdrawal(adminAuthStorage.getToken(), id, blockchainTxRef);
     }
     requireCurrentUser();
     const wRef = doc(db, 'withdrawals', id);
@@ -4458,12 +4631,13 @@ export const api = {
   },
 
   rejectWithdrawal: async (id: string, reason: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ withdrawal: WithdrawalRequest; message: string }>(
         `/api/admin/withdrawals/${id}/reject`,
         { method: 'POST', body: JSON.stringify({ reason }) }
       );
     }
+    if (isAdminLocalSession()) return await localFallback.rejectWithdrawal(adminAuthStorage.getToken(), id, reason);
     requireCurrentUser();
     const wRef = doc(db, 'withdrawals', id);
     const wSnap = await getDoc(wRef);
@@ -4490,7 +4664,8 @@ export const api = {
   },
 
   getAdminLoanOffers: async (): Promise<{ offers: LoanOffer[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/loan-offers');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/loan-offers');
+    if (isAdminLocalSession()) return await localFallback.getAdminLoanOffers(adminAuthStorage.getToken());
     const snap = await getDocs(query(collection(db, 'loanOffers'), limit(20)));
     if (snap.empty) return { offers: DEFAULT_LOAN_OFFERS };
     return {
@@ -4499,12 +4674,13 @@ export const api = {
   },
 
   saveLoanOffer: async (offer: Partial<LoanOffer>) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ offer: LoanOffer; message: string }>('/api/admin/loan-offers', {
         method: 'POST',
         body: JSON.stringify(offer),
       });
     }
+    if (isAdminLocalSession()) return await localFallback.saveLoanOffer(adminAuthStorage.getToken(), offer);
     requireCurrentUser();
     const id = offer.id || generateId('loffer');
     const basePayload = {
@@ -4547,7 +4723,8 @@ export const api = {
   },
 
   getAllLoans: async (): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/loans');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/loans');
+    if (isAdminLocalSession()) return await localFallback.getAllLoans(adminAuthStorage.getToken());
     requireCurrentUser();
     const [loansSnap, repSnap] = await Promise.all([
       getDocs(query(collection(db, 'loans'), limit(200))),
@@ -4564,11 +4741,12 @@ export const api = {
   },
 
   approveLoan: async (id: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(`/api/admin/loans/${id}/approve`, {
         method: 'POST',
       });
     }
+    if (isAdminLocalSession()) return await localFallback.approveLoan(adminAuthStorage.getToken(), id);
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
     const existing = await getDoc(ref);
@@ -4583,11 +4761,14 @@ export const api = {
   },
 
   requestLoanInfo: async (id: string, question: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(
         `/api/admin/loans/${id}/request-info`,
         { method: 'POST', body: JSON.stringify({ question }) }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.requestLoanInfo(adminAuthStorage.getToken(), id, question);
     }
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
@@ -4601,12 +4782,13 @@ export const api = {
   },
 
   rejectLoan: async (id: string, reason: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(`/api/admin/loans/${id}/reject`, {
         method: 'POST',
         body: JSON.stringify({ reason }),
       });
     }
+    if (isAdminLocalSession()) return await localFallback.rejectLoan(adminAuthStorage.getToken(), id, reason);
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
     const snap = await getDoc(ref);
@@ -4650,11 +4832,14 @@ export const api = {
   },
 
   verifyLoanCollateral: async (id: string, decision: 'VERIFY' | 'REJECT', reason?: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(
         `/api/admin/loans/${id}/collateral/verify`,
         { method: 'POST', body: JSON.stringify({ decision, reason }) }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.verifyLoanCollateral(adminAuthStorage.getToken(), id, decision, reason);
     }
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
@@ -4717,12 +4902,13 @@ export const api = {
   },
 
   releaseLoanCollateral: async (id: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(
         `/api/admin/loans/${id}/collateral/release`,
         { method: 'POST' }
       );
     }
+    if (isAdminLocalSession()) return await localFallback.releaseLoanCollateral(adminAuthStorage.getToken(), id);
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
     const snap = await getDoc(ref);
@@ -4774,11 +4960,12 @@ export const api = {
   },
 
   disburseLoan: async (id: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ loan: LoanApplication; message: string }>(`/api/admin/loans/${id}/disburse`, {
         method: 'POST',
       });
     }
+    if (isAdminLocalSession()) return await localFallback.disburseLoan(adminAuthStorage.getToken(), id);
     requireCurrentUser();
     const ref = doc(db, 'loans', id);
     const snap = await getDoc(ref);
@@ -4813,7 +5000,8 @@ export const api = {
   },
 
   getAllTransfers: async (): Promise<{ transfers: InternalTransfer[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/transfers');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/transfers');
+    if (isAdminLocalSession()) return await localFallback.getAllTransfers(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'transfers'), limit(200)));
     return {
@@ -4824,7 +5012,8 @@ export const api = {
   },
 
   getAdminMiningPackages: async (): Promise<{ packages: MiningPackage[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/mining/packages');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/mining/packages');
+    if (isAdminLocalSession()) return await localFallback.getAdminMiningPackages(adminAuthStorage.getToken());
     const snap = await getDocs(query(collection(db, 'miningPackages'), limit(20)));
     if (snap.empty) return { packages: DEFAULT_MINING_PACKAGES };
     return {
@@ -4837,12 +5026,13 @@ export const api = {
   },
 
   saveMiningPackage: async (pkg: Partial<MiningPackage>) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ package: MiningPackage; message: string }>('/api/admin/mining/packages', {
         method: 'POST',
         body: JSON.stringify(pkg),
       });
     }
+    if (isAdminLocalSession()) return await localFallback.saveMiningPackage(adminAuthStorage.getToken(), pkg);
     requireCurrentUser();
     const id = pkg.id || generateId('mp');
     const payload = {
@@ -4861,7 +5051,8 @@ export const api = {
   },
 
   getAllMiningLogs: async (): Promise<{ logs: MiningActivityRecord[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/mining/logs');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/mining/logs');
+    if (isAdminLocalSession()) return await localFallback.getAllMiningLogs(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'miningLogs'), limit(150)));
     return {
@@ -4876,7 +5067,8 @@ export const api = {
   },
 
   getAllLedger: async (): Promise<{ ledger: LedgerEntry[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/ledger');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/ledger');
+    if (isAdminLocalSession()) return await localFallback.getAllLedger(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'ledger'), limit(200)));
     return {
@@ -4892,12 +5084,13 @@ export const api = {
     message: string;
     type?: NotificationItem['type'];
   }) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ count: number; message: string }>('/api/admin/notifications', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
     }
+    if (isAdminLocalSession()) return await localFallback.sendAdminNotification(adminAuthStorage.getToken(), payload);
     const { clients } = await api.getClients();
     const targets =
       payload.customerId === 'ALL'
@@ -4921,7 +5114,8 @@ export const api = {
   },
 
   getAllWallets: async (): Promise<{ wallets: CryptoWallet[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/wallets');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/wallets');
+    if (isAdminLocalSession()) return await localFallback.getAllWallets(adminAuthStorage.getToken(), DEFAULT_WALLETS);
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'wallets'), limit(25)));
     if (snap.empty) return { wallets: DEFAULT_WALLETS };
@@ -4944,11 +5138,14 @@ export const api = {
   },
 
   saveWallet: async (wallet: Partial<CryptoWallet>) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ wallet: CryptoWallet; message: string }>('/api/admin/wallets', {
         method: 'POST',
         body: JSON.stringify(wallet),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.saveWallet(adminAuthStorage.getToken(), wallet, DEFAULT_WALLETS);
     }
     requireCurrentUser();
     const id = wallet.id || generateId('wal');
@@ -4985,11 +5182,14 @@ export const api = {
   },
 
   updateSettings: async (settings: Partial<PlatformSettings>) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ settings: PlatformSettings; message: string }>('/api/admin/settings', {
         method: 'PUT',
         body: JSON.stringify(settings),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.updateSettings(adminAuthStorage.getToken(), settings, DEFAULT_PLATFORM_SETTINGS);
     }
     requireCurrentUser();
     const current = await fetchPlatformSettings();
@@ -5016,7 +5216,8 @@ export const api = {
   },
 
   getAuditLogs: async (): Promise<{ auditLogs: AuditLogItem[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/audit-logs');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/audit-logs');
+    if (isAdminLocalSession()) return await localFallback.getAuditLogs(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'auditLogs'), limit(150)));
     return {
@@ -5040,12 +5241,13 @@ export const api = {
   },
 
   deleteClient: async (customerId: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ deletedCustomerId: string; email: string; message: string }>(
         `/api/admin/clients/${customerId}`,
         { method: 'DELETE' }
       );
     }
+    if (isAdminLocalSession()) return await localFallback.deleteClient(adminAuthStorage.getToken(), customerId);
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
     const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
     const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
@@ -5083,7 +5285,7 @@ export const api = {
     amountUSD: number;
     description: string;
   }) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{
         user: User;
         ledgerEntry: LedgerEntry;
@@ -5096,6 +5298,7 @@ export const api = {
         body: JSON.stringify({ amountUSD: payload.amountUSD, description: payload.description }),
       });
     }
+    if (isAdminLocalSession()) return await localFallback.adjustClientBalance(adminAuthStorage.getToken(), payload);
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
     const amount = round2(payload.amountUSD);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
@@ -5180,7 +5383,7 @@ export const api = {
     idempotencyKey?: string;
   }) => {
     const idemKey = payload.idempotencyKey || generateId('mna');
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{
         user: User;
         miningLog: MiningActivityRecord;
@@ -5196,6 +5399,12 @@ export const api = {
           description: payload.description,
           idempotencyKey: idemKey,
         }),
+      });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.adjustClientMiningBalance(adminAuthStorage.getToken(), {
+        ...payload,
+        idempotencyKey: idemKey,
       });
     }
 
@@ -5327,7 +5536,8 @@ export const api = {
   },
 
   getAdminSupportThreads: async (): Promise<{ threads: SupportThread[] }> => {
-    if (isServerSession()) return await serverFetch('/api/admin/support/threads');
+    if (isAdminServerSession()) return await serverFetch('/api/admin/support/threads');
+    if (isAdminLocalSession()) return await localFallback.getAdminSupportThreads(adminAuthStorage.getToken());
     requireCurrentUser();
     const snap = await getDocs(query(collection(db, 'supportThreads'), limit(200)));
     return {
@@ -5341,9 +5551,16 @@ export const api = {
     clientIdentifier: string,
     markRead = true
   ): Promise<{ thread: SupportThread | null; messages: SupportMessage[]; client: User | null }> => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch(
         `/api/admin/support/threads/${clientIdentifier}/messages?markRead=${markRead ? 'true' : 'false'}`
+      );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.getAdminSupportMessages(
+        adminAuthStorage.getToken(),
+        clientIdentifier,
+        markRead
       );
     }
     requireCurrentUser();
@@ -5379,11 +5596,14 @@ export const api = {
   },
 
   markSupportThreadReadByAdmin: async (clientIdentifier: string) => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch<{ thread: SupportThread | null }>(
         `/api/admin/support/threads/${clientIdentifier}/read`,
         { method: 'POST' }
       );
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.markSupportThreadReadByAdmin(adminAuthStorage.getToken(), clientIdentifier);
     }
     requireCurrentUser();
     const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
@@ -5401,11 +5621,14 @@ export const api = {
     clientIdentifier: string,
     body: string
   ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
-    if (isServerSession()) {
+    if (isAdminServerSession()) {
       return await serverFetch(`/api/admin/support/threads/${clientIdentifier}/messages`, {
         method: 'POST',
         body: JSON.stringify({ body }),
       });
+    }
+    if (isAdminLocalSession()) {
+      return await localFallback.sendAdminSupportReply(adminAuthStorage.getToken(), clientIdentifier, body);
     }
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
     const cleanBody = body.trim().slice(0, 2000);
@@ -5501,7 +5724,7 @@ export const api = {
     onThreads: (threads: SupportThread[]) => void,
     onMessages: (messages: SupportMessage[]) => void
   ): (() => void) => {
-    if (isServerSession() || !auth.currentUser) {
+    if (isAdminServerSession() || isAdminLocalSession() || !auth.currentUser) {
       let stopped = false;
       const poll = () => {
         if (stopped) return;

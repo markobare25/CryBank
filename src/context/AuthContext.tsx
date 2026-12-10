@@ -2,11 +2,14 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from '../types/index.ts';
 import { auth, authPersistenceReady } from '../lib/firebase.ts';
-import { api, authStorage, onSessionRevoked } from '../lib/api.ts';
+import { api, authStorage, adminAuthStorage, onSessionRevoked, onAdminSessionRevoked } from '../lib/api.ts';
 
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
+  adminUser: User | null;
+  isAdminAuthenticated: boolean;
+  isAdminLoading: boolean;
   blockedNotice: string | null;
   clearBlockedNotice: () => void;
   login: (email: string, password: string) => Promise<User>;
@@ -27,14 +30,25 @@ interface AuthContextType {
   }) => Promise<User>;
   forgotPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
+  adminLogout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const isOnAdminRoute = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  return window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/');
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [adminUser, setAdminUser] = useState<User | null>(null);
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
+    adminAuthStorage.isAuthenticated()
+  );
+  const [isAdminLoading, setIsAdminLoading] = useState<boolean>(true);
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
 
   const clearBlockedNotice = useCallback(() => {
@@ -77,7 +91,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(null);
       setBlockedNotice(reason);
     });
-    return unsubRevoked;
+    const unsubAdminRevoked = onAdminSessionRevoked(() => {
+      setAdminUser(null);
+      setIsAdminAuthenticated(false);
+    });
+    return () => {
+      unsubRevoked();
+      unsubAdminRevoked();
+    };
+  }, []);
+
+  // Restore server/local admin session independently of client auth state
+  useEffect(() => {
+    let mounted = true;
+    const adminMode = adminAuthStorage.getMode();
+    if ((adminMode === 'server' || adminMode === 'local') && adminAuthStorage.getToken()) {
+      api
+        .getAdminMe()
+        .then((res) => {
+          if (!mounted) return;
+          adminAuthStorage.setAuthenticated(true);
+          setAdminUser(res.user);
+          setIsAdminAuthenticated(true);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          adminAuthStorage.clearAll();
+          setAdminUser(null);
+          setIsAdminAuthenticated(false);
+        })
+        .finally(() => {
+          if (mounted) setIsAdminLoading(false);
+        });
+    } else if (adminMode !== 'firebase') {
+      if (!isOnAdminRoute()) {
+        setIsAdminLoading(false);
+      }
+    }
+    return () => {
+      mounted = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -89,7 +142,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
         if (!mounted) return;
 
+        const adminMode = adminAuthStorage.getMode();
+        const hasAdminTokenSession =
+          (adminMode === 'server' || adminMode === 'local') && Boolean(adminAuthStorage.getToken());
+
         if (!fbUser) {
+          if (adminMode === 'firebase' || !hasAdminTokenSession) {
+            adminAuthStorage.clearAll();
+            if (mounted) {
+              setAdminUser(null);
+              setIsAdminAuthenticated(false);
+              setIsAdminLoading(false);
+            }
+          }
+
           const mode = authStorage.getMode();
           if ((mode === 'server' || mode === 'local') && authStorage.getToken()) {
             try {
@@ -126,6 +192,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           authStorage.clearMode();
           setUser(null);
           setIsLoading(false);
+          return;
+        }
+
+        // Sync Firebase admin session if applicable
+        if (adminMode === 'firebase' || (!adminMode && isOnAdminRoute())) {
+          try {
+            const adminRes = await api.getAdminMe();
+            if (mounted && auth.currentUser?.uid === fbUser.uid) {
+              setAdminUser(adminRes.user);
+              setIsAdminAuthenticated(true);
+            }
+          } catch {
+            if (mounted && adminMode === 'firebase') {
+              adminAuthStorage.clearAll();
+              setAdminUser(null);
+              setIsAdminAuthenticated(false);
+            }
+          } finally {
+            if (mounted) setIsAdminLoading(false);
+          }
+        } else if (!hasAdminTokenSession && mounted) {
+          setIsAdminLoading(false);
+        }
+
+        // If Firebase user belongs solely to admin session without a client session, preserve client logout state
+        const clientMode = authStorage.getMode();
+        if (adminMode === 'firebase' && clientMode !== 'firebase') {
+          if ((clientMode === 'server' || clientMode === 'local') && authStorage.getToken()) {
+            if (mounted) setIsLoading(false);
+            return;
+          }
+          if (mounted) {
+            setUser(null);
+            setIsLoading(false);
+          }
           return;
         }
 
@@ -221,16 +322,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const adminLogin = async (email: string, password: string): Promise<User> => {
-    setBlockedNotice(null);
     const res = await api.adminLogin({ email, password });
-    setUser(res.user);
+    setAdminUser(res.user);
+    setIsAdminAuthenticated(true);
+    setIsAdminLoading(false);
     return res.user;
   };
 
   const setupSuperAdmin = async (email: string, password: string): Promise<User> => {
-    setBlockedNotice(null);
     const res = await api.setupSuperAdmin({ email, password });
-    setUser(res.user);
+    setAdminUser(res.user);
+    setIsAdminAuthenticated(true);
+    setIsAdminLoading(false);
     return res.user;
   };
 
@@ -239,9 +342,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const adminLoginWithGoogle = async (): Promise<User> => {
-    setBlockedNotice(null);
     const res = await api.adminLoginWithGoogle();
-    setUser(res.user);
+    setAdminUser(res.user);
+    setIsAdminAuthenticated(true);
+    setIsAdminLoading(false);
     return res.user;
   };
 
@@ -272,11 +376,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
+  const adminLogout = async () => {
+    await api.adminLogout();
+    setAdminUser(null);
+    setIsAdminAuthenticated(false);
+  };
+
   return (
     <AuthContext.Provider
       value={{
         user,
         isLoading,
+        adminUser,
+        isAdminAuthenticated,
+        isAdminLoading,
         blockedNotice,
         clearBlockedNotice,
         login,
@@ -287,6 +400,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         forgotPassword,
         logout,
+        adminLogout,
         refreshUser,
       }}
     >

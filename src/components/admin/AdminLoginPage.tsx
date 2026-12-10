@@ -23,7 +23,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
     setLoading(true);
     setError(null);
     try {
-      await adminLogin(email.trim(), password);
+      await adminLogin(email.trim().toLowerCase(), password);
     } catch (err: any) {
       setError(err?.message || 'Invalid administrator email or password.');
     } finally {

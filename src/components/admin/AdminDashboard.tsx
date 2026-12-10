@@ -106,7 +106,7 @@ const fmtUSD = (val: number) =>
   })}`;
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
-  const { user: adminUser, logout } = useAuth();
+  const { adminUser, adminLogout: logout } = useAuth();
   const [activeSection, setActiveSection] = useState<AdminSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 

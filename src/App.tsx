@@ -72,7 +72,7 @@ const isReferralJoinLocation = () => {
 };
 
 function MainApp() {
-  const { user, isLoading, blockedNotice } = useAuth();
+  const { user, isLoading, adminUser, isAdminAuthenticated, isAdminLoading, blockedNotice } = useAuth();
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminPath());
   const [currentView, setCurrentView] = useState<string>(() => {
     if (isAdminPath()) return 'admin-dashboard';
@@ -296,7 +296,7 @@ function MainApp() {
   const resolvedView = knownViews.has(effectiveView) ? effectiveView : user ? 'client-dashboard' : 'home';
 
   if (isAdminRoute || resolvedView === 'admin-dashboard') {
-    if (isLoading) {
+    if (isAdminLoading) {
       return (
         <div className="min-h-screen flex items-center justify-center p-4 bg-[#F3F2F8]">
           <div className="flex flex-col items-center gap-3 text-[#6B7280]">
@@ -306,7 +306,7 @@ function MainApp() {
         </div>
       );
     }
-    if (!user || user.role !== 'ADMIN') {
+    if (!isAdminAuthenticated || !adminUser || adminUser.role !== 'ADMIN') {
       return <AdminLoginPage onExitToSite={exitAdminRoute} />;
     }
     return <AdminDashboard onNavigate={handleNavigate} />;
@@ -397,29 +397,11 @@ function MainApp() {
         )}
 
         {/* Admin Dashboard */}
-        {!isLoading && resolvedView === 'admin-dashboard' && (
-          user?.role === 'ADMIN' ? (
+        {!isAdminLoading && resolvedView === 'admin-dashboard' && (
+          isAdminAuthenticated && adminUser?.role === 'ADMIN' ? (
             <AdminDashboard onNavigate={handleNavigate} />
           ) : (
-            <div className="min-h-[70vh] flex items-center justify-center p-4 bg-[#F3F2F8]">
-              <div className="p-8 rounded-3xl bg-white text-center space-y-4 max-w-md shadow-sm">
-                <div className="text-[#FA6800] font-bold text-xs uppercase tracking-wider">
-                  Restricted
-                </div>
-                <h2 className="text-xl font-bold text-[#1A1D26]">
-                  Administrator Access Required
-                </h2>
-                <p className="text-xs text-[#6B7280]">
-                  Sign in with an administrator account to continue.
-                </p>
-                <button
-                  onClick={() => handleNavigate('sign-in')}
-                  className="px-6 py-2.5 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs transition-colors cursor-pointer"
-                >
-                  Sign In
-                </button>
-              </div>
-            </div>
+            <AdminLoginPage onExitToSite={exitAdminRoute} />
           )
         )}
       </main>
