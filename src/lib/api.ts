@@ -99,228 +99,40 @@ import {
   getDefaultConfirmationsForChannel,
   validateCryptoAddress,
 } from './cryptoChannels.ts';
+import {
+  authStorage,
+  adminAuthStorage,
+  onSessionRevoked,
+  onAdminSessionRevoked,
+  notifySessionRevoked,
+  notifyAdminSessionRevoked,
+  BackendUnavailableError,
+  isBackendUnavailableError,
+  isServerSession,
+  isLocalSession,
+  isAdminServerSession,
+  isAdminLocalSession,
+  serverFetch,
+  type AuthSessionMode,
+} from './httpClient.ts';
+import {
+  loginClientAccount,
+  loginAdminAccount,
+  registerClientAccount,
+  requestPasswordReset,
+} from './authService.ts';
 
-const TOKEN_KEY = 'aethelgard_auth_token';
-const AUTH_MODE_KEY = 'aethelgard_auth_mode';
-const ADMIN_TOKEN_KEY = 'hsbc_admin_auth_token';
-const ADMIN_MODE_KEY = 'hsbc_admin_auth_mode';
-const ADMIN_AUTH_FLAG_KEY = 'isAdminAuthenticated';
-
-type SessionRevokedListener = (reason: string) => void;
-const sessionRevokedListeners = new Set<SessionRevokedListener>();
-const adminSessionRevokedListeners = new Set<SessionRevokedListener>();
-
-export const onSessionRevoked = (listener: SessionRevokedListener) => {
-  sessionRevokedListeners.add(listener);
-  return () => {
-    sessionRevokedListeners.delete(listener);
-  };
+export {
+  authStorage,
+  adminAuthStorage,
+  onSessionRevoked,
+  onAdminSessionRevoked,
+  BackendUnavailableError,
+  isBackendUnavailableError,
+  type AuthSessionMode,
 };
 
-export const onAdminSessionRevoked = (listener: SessionRevokedListener) => {
-  adminSessionRevokedListeners.add(listener);
-  return () => {
-    adminSessionRevokedListeners.delete(listener);
-  };
-};
 
-function notifySessionRevoked(reason: string) {
-  authStorage.clearToken();
-  authStorage.clearMode();
-  sessionRevokedListeners.forEach((fn) => {
-    try {
-      fn(reason);
-    } catch {
-      // ignore listener error
-    }
-  });
-}
-
-function notifyAdminSessionRevoked(reason: string) {
-  adminAuthStorage.clearAll();
-  adminSessionRevokedListeners.forEach((fn) => {
-    try {
-      fn(reason);
-    } catch {
-      // ignore listener error
-    }
-  });
-}
-
-export type AuthSessionMode = 'firebase' | 'server' | 'local';
-
-const memoryAuthStorage: Record<string, string> = {};
-
-function safeStorageGet(key: string): string | null {
-  try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryAuthStorage[key] || null;
-  } catch {
-    return memoryAuthStorage[key] || null;
-  }
-}
-
-function safeStorageSet(key: string, value: string): void {
-  memoryAuthStorage[key] = value;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    // ignore storage restriction errors
-  }
-}
-
-function safeStorageRemove(key: string): void {
-  delete memoryAuthStorage[key];
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // ignore storage restriction errors
-  }
-}
-
-export const authStorage = {
-  getToken: () => safeStorageGet(TOKEN_KEY),
-  setToken: (token: string) => safeStorageSet(TOKEN_KEY, token),
-  clearToken: () => safeStorageRemove(TOKEN_KEY),
-  getMode: () => {
-    const mode = safeStorageGet(AUTH_MODE_KEY) as AuthSessionMode | null;
-    if (mode === 'local') {
-      safeStorageRemove(TOKEN_KEY);
-      safeStorageRemove(AUTH_MODE_KEY);
-      return null;
-    }
-    return mode;
-  },
-  setMode: (mode: AuthSessionMode) => safeStorageSet(AUTH_MODE_KEY, mode),
-  clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
-};
-
-export const adminAuthStorage = {
-  getToken: () => safeStorageGet(ADMIN_TOKEN_KEY),
-  setToken: (token: string) => safeStorageSet(ADMIN_TOKEN_KEY, token),
-  clearToken: () => safeStorageRemove(ADMIN_TOKEN_KEY),
-  getMode: () => {
-    const mode = safeStorageGet(ADMIN_MODE_KEY) as AuthSessionMode | null;
-    if (mode === 'local') {
-      safeStorageRemove(ADMIN_TOKEN_KEY);
-      safeStorageRemove(ADMIN_MODE_KEY);
-      safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
-      return null;
-    }
-    return mode;
-  },
-  setMode: (mode: AuthSessionMode) => safeStorageSet(ADMIN_MODE_KEY, mode),
-  clearMode: () => safeStorageRemove(ADMIN_MODE_KEY),
-  isAuthenticated: () =>
-    safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' &&
-    Boolean(safeStorageGet(ADMIN_TOKEN_KEY)) &&
-    safeStorageGet(ADMIN_MODE_KEY) !== 'local',
-  setAuthenticated: (value: boolean) => {
-    if (value) safeStorageSet(ADMIN_AUTH_FLAG_KEY, 'true');
-    else safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
-  },
-  clearAll: () => {
-    safeStorageRemove(ADMIN_TOKEN_KEY);
-    safeStorageRemove(ADMIN_MODE_KEY);
-    safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
-  },
-};
-
-export class BackendUnavailableError extends Error {
-  constructor(status?: number) {
-    super(status ? `Backend unavailable (${status})` : 'Backend unavailable');
-    this.name = 'BackendUnavailableError';
-  }
-}
-
-export function isBackendUnavailableError(err: unknown): boolean {
-  return err instanceof BackendUnavailableError || (err as { name?: string })?.name === 'BackendUnavailableError';
-}
-
-const isServerSession = () =>
-  authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
-
-const isLocalSession = () => false;
-
-const isAdminServerSession = () =>
-  adminAuthStorage.getMode() === 'server' && Boolean(adminAuthStorage.getToken());
-
-const isAdminLocalSession = () => false;
-
-const UNAUTHENTICATED_API_PATHS = new Set([
-  '/api/auth/login',
-  '/api/auth/register',
-  '/api/auth/logout',
-  '/api/auth/forgot-password',
-  '/api/admin/auth/login',
-  '/api/admin/auth/logout',
-  '/api/admin/auth/setup',
-  '/api/admin/auth/status',
-]);
-
-async function serverFetch<T>(
-  path: string,
-  init: RequestInit & { useAdminAuth?: boolean } = {}
-): Promise<T> {
-  const { useAdminAuth, ...fetchInit } = init;
-  const isAdminRequest = Boolean(useAdminAuth) || path.startsWith('/api/admin/');
-  const skipAuth = UNAUTHENTICATED_API_PATHS.has(path) || path.startsWith('/api/public/');
-  const token = skipAuth
-    ? null
-    : isAdminRequest
-    ? adminAuthStorage.getToken()
-    : authStorage.getToken();
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    ...((fetchInit.headers as Record<string, string>) || {}),
-  };
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
-  }
-  let res: Response;
-  try {
-    res = await fetch(path, { credentials: 'same-origin', ...fetchInit, headers });
-  } catch {
-    throw new BackendUnavailableError();
-  }
-  const contentType = res.headers.get('content-type') || '';
-  const isJson = contentType.includes('application/json');
-  if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 500)) {
-    throw new BackendUnavailableError(res.status);
-  }
-  const data = isJson ? await res.json().catch(() => ({})) : {};
-  if (!res.ok) {
-    if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
-      if (isAdminRequest) {
-        notifyAdminSessionRevoked(
-          data.error || 'This administrator account has been restricted by compliance oversight.'
-        );
-      } else {
-        notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
-      }
-    } else if (
-      res.status === 401 &&
-      path !== '/api/auth/login' &&
-      path !== '/api/admin/auth/login' &&
-      path !== '/api/admin/auth/setup' &&
-      path !== '/api/admin/auth/change-password'
-    ) {
-      if (isAdminRequest && isAdminServerSession()) {
-        notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
-      } else if (!isAdminRequest && isServerSession()) {
-        notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
-      }
-    }
-    if (!data?.error && (res.status === 404 || res.status === 405 || res.status >= 502)) {
-      throw new BackendUnavailableError(res.status);
-    }
-    throw new Error(data.error || `Request failed (${res.status})`);
-  }
-  return data as T;
-}
 
 export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   weeklyReturnRate: 0.02,
@@ -1381,87 +1193,10 @@ export const api = {
     referralCode?: string;
     termsAccepted?: boolean;
     privacyAccepted?: boolean;
-  }) => {
-    const emailKey = payload.email.trim().toLowerCase();
-    const cleanName = payload.fullName.trim();
-    const cleanReferral = payload.referralCode?.trim() || undefined;
+  }) => registerClientAccount(payload),
 
-    if (!cleanName || !emailKey || !payload.password) {
-      throw new Error('All mandatory registration fields must be completed.');
-    }
-    if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
-      throw new Error('Passwords do not match.');
-    }
-    const pwCheck = validateStrongPassword(payload.password);
-    if (!pwCheck.valid) {
-      throw new Error(pwCheck.error || 'Password does not meet security requirements.');
-    }
-    if (payload.termsAccepted === false || payload.privacyAccepted === false) {
-      throw new Error('You must accept both the Terms & Conditions and Privacy Policy to open an account.');
-    }
-
-    try {
-      const res = await serverFetch<{ user: User; token: string; message: string }>(
-        '/api/auth/register',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            fullName: cleanName,
-            email: emailKey,
-            phone: payload.phone,
-            country: payload.country,
-            password: payload.password,
-            confirmPassword: payload.confirmPassword ?? payload.password,
-            referralCode: cleanReferral,
-            termsAccepted: payload.termsAccepted ?? true,
-            privacyAccepted: payload.privacyAccepted ?? true,
-          }),
-        }
-      );
-      if (auth.currentUser && authStorage.getMode() === 'firebase') {
-        await signOut(auth).catch(() => {});
-      }
-      authStorage.setMode('server');
-      authStorage.setToken(res.token);
-      return res;
-    } catch (err: any) {
-      if (isBackendUnavailableError(err)) {
-        throw new Error('Unable to connect to the server to create your account. Please try again.');
-      }
-      throw err instanceof Error ? err : new Error('Registration failed.');
-    }
-  },
-
-  login: async (payload: { email: string; password: string }) => {
-    const cleanEmail = payload.email.trim().toLowerCase();
-    if (!cleanEmail || !payload.password) {
-      throw new Error('Invalid email or password.');
-    }
-
-    try {
-      const res = await serverFetch<{ user: User; token: string; message: string }>(
-        '/api/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            email: cleanEmail,
-            password: payload.password,
-          }),
-        }
-      );
-      if (auth.currentUser && authStorage.getMode() === 'firebase') {
-        await signOut(auth).catch(() => {});
-      }
-      authStorage.setMode('server');
-      authStorage.setToken(res.token);
-      return res;
-    } catch (err: any) {
-      if (isBackendUnavailableError(err)) {
-        throw new Error('Unable to connect to the server right now. Please try again.');
-      }
-      throw err instanceof Error ? err : new Error('Invalid email or password.');
-    }
-  },
+  login: async (payload: { email: string; password: string }) =>
+    loginClientAccount(payload),
 
   getAdminAuthStatus: async (): Promise<AdminAuthStatus> => {
     try {
@@ -1523,34 +1258,8 @@ export const api = {
     }
   },
 
-  adminLogin: async (payload: { email: string; password: string }) => {
-    const cleanEmail = payload.email.trim().toLowerCase();
-    if (!cleanEmail || !payload.password) {
-      throw new Error('Enter your administrator email and password.');
-    }
-
-    try {
-      const res = await serverFetch<{ user: User; token: string; message: string }>(
-        '/api/admin/auth/login',
-        {
-          method: 'POST',
-          body: JSON.stringify({ email: cleanEmail, password: payload.password }),
-        }
-      );
-      if (res.user.role !== 'ADMIN') {
-        throw new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
-      }
-      adminAuthStorage.setMode('server');
-      adminAuthStorage.setToken(res.token);
-      adminAuthStorage.setAuthenticated(true);
-      return res;
-    } catch (err: any) {
-      if (isBackendUnavailableError(err)) {
-        throw new Error('Unable to connect to the server right now. Please try again.');
-      }
-      throw err instanceof Error ? err : new Error('Invalid administrator email or password.');
-    }
-  },
+  adminLogin: async (payload: { email: string; password: string }) =>
+    loginAdminAccount(payload),
 
   adminLoginWithGoogle: async () => {
     await authPersistenceReady;
@@ -1708,20 +1417,7 @@ export const api = {
     }
   },
 
-  forgotPassword: async (email: string) => {
-    const cleanEmail = email.trim().toLowerCase();
-    try {
-      return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
-        method: 'POST',
-        body: JSON.stringify({ email: cleanEmail }),
-      });
-    } catch (err: any) {
-      if (isBackendUnavailableError(err)) {
-        throw new Error('Unable to connect to the server right now. Please try again.');
-      }
-      throw err instanceof Error ? err : new Error('Unable to process password reset.');
-    }
-  },
+  forgotPassword: async (email: string) => requestPasswordReset(email),
 
   submitKyc: async () => {
     if (isServerSession()) {
@@ -4943,6 +4639,9 @@ export const api = {
   },
 
   getSettings: async () => {
+    if (isLocalSession() || isAdminLocalSession()) {
+      return await localFallback.getSettings(DEFAULT_PLATFORM_SETTINGS);
+    }
     if (isServerSession() || isAdminServerSession() || !auth.currentUser) {
       try {
         return await serverFetch<{ settings: PlatformSettings }>('/api/public/settings');

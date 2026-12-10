@@ -60,8 +60,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshUser = useCallback(async () => {
     const mode = authStorage.getMode();
     const hasServerSession = mode === 'server' && Boolean(authStorage.getToken());
+    const hasLocalSession = mode === 'local' && Boolean(authStorage.getToken());
     const hasFirebaseSession = mode === 'firebase' && Boolean(auth.currentUser);
-    if (!hasServerSession && !hasFirebaseSession) {
+    if (!hasServerSession && !hasLocalSession && !hasFirebaseSession) {
       setUser(null);
       setIsLoading(false);
       return;
@@ -109,7 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const adminMode = adminAuthStorage.getMode();
     const adminToken = adminAuthStorage.getToken();
-    if (adminMode === 'server' && adminToken) {
+    if ((adminMode === 'server' || adminMode === 'local') && adminToken) {
       api
         .getAdminMe()
         .then((res) => {
@@ -138,12 +139,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const clientMode = authStorage.getMode();
     const clientToken = authStorage.getToken();
-    if (clientMode === 'server' && clientToken) {
+    if ((clientMode === 'server' || clientMode === 'local') && clientToken) {
       api
         .getMe()
         .then(async (res) => {
           if (!mounted) return;
-          if (authStorage.getMode() !== 'server' || !authStorage.getToken()) return;
+          const activeMode = authStorage.getMode();
+          if ((activeMode !== 'server' && activeMode !== 'local') || !authStorage.getToken()) return;
           if (res.user.status === 'SUSPENDED') {
             await api.logout();
             if (mounted) {

@@ -1351,8 +1351,8 @@ class StorageEngine {
         (err as Error & { statusCode?: number }).statusCode = 403;
         throw err;
       }
-      const err = new Error('Restricted access: only the authorized Super Administrator may sign in here.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
+      const err = new Error('Invalid email or password.');
+      (err as Error & { statusCode?: number }).statusCode = 401;
       throw err;
     }
 
@@ -1363,7 +1363,7 @@ class StorageEngine {
 
     let adminRecord = this.getSuperAdminRecord();
     if (!this.verifySuperAdminPassword(adminRecord, password)) {
-      throw new Error('Invalid administrator email or password.');
+      throw new Error('Invalid email or password.');
     }
 
     if (!adminRecord) {

@@ -625,8 +625,15 @@ export const localFallback = {
     if (record.status === 'SUSPENDED') {
       throw new Error('This account has been suspended by compliance oversight.');
     }
-    const candidateHash = await hashPassword(payload.password, record.salt);
-    if (candidateHash !== record.passwordHash) throw new Error('Invalid email or password.');
+    let passwordMatched = false;
+    if (record.passwordAlgo === 'pbkdf2-sha512' || record.salt === PERMANENT_ADMIN_SALT) {
+      const pbkdf2Hash = await hashPbkdf2Sha512(payload.password, record.salt);
+      passwordMatched = pbkdf2Hash === record.passwordHash;
+    } else {
+      const candidateHash = await hashPassword(payload.password, record.salt);
+      passwordMatched = candidateHash === record.passwordHash;
+    }
+    if (!passwordMatched) throw new Error('Invalid email or password.');
     const user = sanitizeUser(record);
     return { user, token: makeToken(user), message: 'Authenticated successfully.' };
   },
@@ -1900,7 +1907,7 @@ export const localFallback = {
     }
 
     if (!adminRecord) {
-      throw new Error('Invalid administrator email or password.');
+      throw new Error('Invalid email or password.');
     }
 
     if (adminRecord.status === 'SUSPENDED') {
@@ -1909,7 +1916,7 @@ export const localFallback = {
 
     const passwordValid = await verifyAdminRecordPassword(adminRecord, payload.password);
     if (!passwordValid) {
-      throw new Error('Invalid administrator email or password.');
+      throw new Error('Invalid email or password.');
     }
 
     db.auditLogs = [
@@ -2936,6 +2943,11 @@ export const localFallback = {
     db.wallets = list;
     saveDb(db);
     return { wallet: saved, message: 'Wallet saved successfully.' };
+  },
+
+  getSettings: async (defaultSettings: PlatformSettings): Promise<{ settings: PlatformSettings }> => {
+    const db = await loadDb();
+    return { settings: { ...defaultSettings, ...(db.settings || {}) } };
   },
 
   updateSettings: async (
