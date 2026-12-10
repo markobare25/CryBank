@@ -177,8 +177,18 @@ class BackendUnavailableError extends Error {
 const isServerSession = () =>
   !auth.currentUser && authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
 
+const UNAUTHENTICATED_API_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/forgot-password',
+  '/api/admin/auth/login',
+  '/api/admin/auth/setup',
+  '/api/admin/auth/status',
+]);
+
 async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = authStorage.getToken();
+  const skipAuth = UNAUTHENTICATED_API_PATHS.has(path) || path.startsWith('/api/public/');
+  const token = skipAuth ? null : authStorage.getToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...((init.headers as Record<string, string>) || {}),
@@ -188,7 +198,7 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   }
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers });
+    res = await fetch(path, { credentials: 'same-origin', ...init, headers });
   } catch {
     throw new BackendUnavailableError();
   }
@@ -1320,7 +1330,11 @@ export const api = {
       authStorage.setToken(token);
       return { user, token, message: 'Account registered and persisted successfully.' };
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
+      if (
+        err?.code === 'auth/operation-not-allowed' ||
+        err?.code === 'auth/network-request-failed' ||
+        err?.code === 'auth/internal-error'
+      ) {
         try {
           const res = await serverFetch<{ user: User; token: string; message: string }>(
             '/api/auth/register',
@@ -1370,7 +1384,11 @@ export const api = {
       authStorage.setToken(token);
       return { user, token, message: 'Authenticated successfully.' };
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
+      if (
+        err?.code === 'auth/operation-not-allowed' ||
+        err?.code === 'auth/network-request-failed' ||
+        err?.code === 'auth/internal-error'
+      ) {
         try {
           const res = await serverFetch<{ user: User; token: string; message: string }>(
             '/api/auth/login',
@@ -1480,7 +1498,11 @@ export const api = {
         message: 'Administrator session established.',
       };
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
+      if (
+        err?.code === 'auth/operation-not-allowed' ||
+        err?.code === 'auth/network-request-failed' ||
+        err?.code === 'auth/internal-error'
+      ) {
         try {
           const res = await serverFetch<{ user: User; token: string; message: string }>(
             '/api/admin/auth/login',
@@ -1546,7 +1568,7 @@ export const api = {
     authStorage.clearMode();
     inFlightProfileSync.clear();
     pendingRegistrationExtras.clear();
-    await signOut(auth);
+    await signOut(auth).catch(() => {});
   },
 
   getMe: async () => {
@@ -1626,7 +1648,11 @@ export const api = {
         message: `Password recovery link sent to ${email.trim()}. Please check your inbox and spam folder.`,
       };
     } catch (err: any) {
-      if (err?.code === 'auth/operation-not-allowed') {
+      if (
+        err?.code === 'auth/operation-not-allowed' ||
+        err?.code === 'auth/network-request-failed' ||
+        err?.code === 'auth/internal-error'
+      ) {
         try {
           return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
             method: 'POST',

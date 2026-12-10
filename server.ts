@@ -10,10 +10,34 @@ import type { User } from './src/types/index.ts';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function resolveServerPort(): number {
+  const flagIdx = process.argv.findIndex((arg) => arg === '--port' || arg.startsWith('--port='));
+  if (flagIdx !== -1) {
+    const raw = process.argv[flagIdx].startsWith('--port=')
+      ? process.argv[flagIdx].slice('--port='.length)
+      : process.argv[flagIdx + 1];
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed > 0 && parsed < 65536) {
+      return parsed;
+    }
+  }
+  return 3000;
+}
+
 const app = express();
-const PORT = 3000;
+const PORT = resolveServerPort();
 
 app.use(express.json());
+app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
+app.get('/api/health', (_req: Request, res: Response) => {
+  res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+});
 
 interface AuthenticatedRequest extends Request {
   user?: User;
@@ -977,6 +1001,10 @@ app.get('/api/admin/audit-logs', requireAdmin, (_req: AuthenticatedRequest, res:
   res.json({ auditLogs: storage.getAuditLogs() });
 });
 
+app.all('/api/*', (_req: Request, res: Response) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
+});
+
 setInterval(() => {
   storage.processScheduledAccruals();
 }, 30 * 60 * 1000);
@@ -997,71 +1025,84 @@ app.get('/app.apk', (_req: Request, res: Response) => {
 });
 
 async function startServer() {
-  const isDev = process.env.NODE_ENV !== 'production';
+  const distPath = path.resolve(__dirname, 'dist');
+  const hasDistBuild = fs.existsSync(path.join(distPath, 'index.html'));
+  const isRunningViaTsx = process.execArgv.some((arg) => arg.includes('tsx'));
+  const shouldAttemptVite = process.env.NODE_ENV !== 'production' && (isRunningViaTsx || !hasDistBuild);
+  let usingVite = false;
 
-  if (isDev) {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false, ws: false },
-      appType: 'spa',
-      plugins: [
-        {
-          name: 'disable-hmr-websocket',
-          transform(code, id) {
-            if (id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
-              return code
-                .replace(
-                  'transport.connect(createHMRHandler(handleMessage));',
-                  '/* HMR disabled: WebSocket connection skipped */'
-                )
-                .replace(
-                  'else throw new SendBeforeConnectError("send was called before connect");',
-                  'else return;'
-                );
-            }
+  if (shouldAttemptVite) {
+    try {
+      const { createServer: createViteServer } = await import('vite');
+      const vite = await createViteServer({
+        server: { middlewareMode: true, hmr: false, ws: false },
+        appType: 'spa',
+        plugins: [
+          {
+            name: 'disable-hmr-websocket',
+            transform(code, id) {
+              if (id.replace(/\\/g, '/').endsWith('/vite/dist/client/client.mjs')) {
+                return code
+                  .replace(
+                    'transport.connect(createHMRHandler(handleMessage));',
+                    '/* HMR disabled: WebSocket connection skipped */'
+                  )
+                  .replace(
+                    'else throw new SendBeforeConnectError("send was called before connect");',
+                    'else return;'
+                  );
+              }
+            },
           },
-        },
-      ],
-    });
-    app.use((req: Request, res: Response, next: NextFunction) => {
-      if (
-        req.url.startsWith('/src/') ||
-        req.url === '/' ||
-        req.url.endsWith('.html') ||
-        req.url.includes('sw.js') ||
-        req.url.endsWith('manifest.json')
-      ) {
-        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-        res.setHeader('Pragma', 'no-cache');
-        res.setHeader('Expires', '0');
+        ],
+      });
+      app.use((req: Request, res: Response, next: NextFunction) => {
+        if (
+          req.url.startsWith('/src/') ||
+          req.url === '/' ||
+          req.url.endsWith('.html') ||
+          req.url.includes('sw.js') ||
+          req.url.endsWith('manifest.json')
+        ) {
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
+        }
+        next();
+      });
+      app.use(vite.middlewares);
+      app.use('*', async (req: Request, res: Response, next: NextFunction) => {
+        const url = req.originalUrl;
+        if (req.path.startsWith('/api/') || req.path.startsWith('/assets/') || /\.[a-zA-Z0-9]{1,8}$/.test(req.path)) {
+          res.status(404).end();
+          return;
+        }
+        try {
+          const indexHtmlPath = path.resolve(__dirname, 'index.html');
+          let template = fs.readFileSync(indexHtmlPath, 'utf-8');
+          template = await vite.transformIndexHtml(url, template);
+          res
+            .status(200)
+            .set({
+              'Content-Type': 'text/html',
+              'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+            })
+            .end(template);
+        } catch (e) {
+          vite.ssrFixStacktrace(e as Error);
+          next(e);
+        }
+      });
+      usingVite = true;
+    } catch (viteErr) {
+      if (!hasDistBuild) {
+        throw viteErr;
       }
-      next();
-    });
-    app.use(vite.middlewares);
-    app.use('*', async (req: Request, res: Response, next: NextFunction) => {
-      const url = req.originalUrl;
-      if (req.path.startsWith('/api/') || req.path.startsWith('/assets/') || /\.[a-zA-Z0-9]{1,8}$/.test(req.path)) {
-        res.status(404).end();
-        return;
-      }
-      try {
-        const indexHtmlPath = path.resolve(__dirname, 'index.html');
-        let template = fs.readFileSync(indexHtmlPath, 'utf-8');
-        template = await vite.transformIndexHtml(url, template);
-        res
-          .status(200)
-          .set({
-            'Content-Type': 'text/html',
-            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-          })
-          .end(template);
-      } catch (e) {
-        vite.ssrFixStacktrace(e as Error);
-        next(e);
-      }
-    });
-  } else {
-    const distPath = path.resolve(__dirname, 'dist');
+      console.error('Vite middleware unavailable, serving prebuilt dist bundle:', viteErr);
+    }
+  }
+
+  if (!usingVite) {
     app.use(
       express.static(distPath, {
         setHeaders: (res, filePath) => {
@@ -1092,6 +1133,19 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    if (res.headersSent) {
+      next(err);
+      return;
+    }
+    if (req.path.startsWith('/api/')) {
+      const status = typeof err?.status === 'number' ? err.status : 400;
+      res.status(status).json({ error: err?.message || 'Invalid server request.' });
+      return;
+    }
+    next(err);
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`HSBC Capital Platform active on port ${PORT}`);
