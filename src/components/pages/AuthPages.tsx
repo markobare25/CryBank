@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { COUNTRIES, validateStrongPassword } from '../../lib/countries.ts';
+import { CountryRegionSelect } from '../common/CountryRegionSelect.tsx';
 import {
   Lock,
   Mail,
@@ -10,7 +11,6 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
-  Globe,
   Phone,
   X,
 } from 'lucide-react';
@@ -167,10 +167,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           role="dialog"
           aria-modal="true"
           aria-labelledby="open-account-title"
-          className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/80 overflow-hidden"
+          className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-200/80"
         >
           {/* Header */}
-          <div className="px-6 sm:px-8 pt-6 pb-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-white">
+          <div className="px-6 sm:px-8 pt-6 pb-5 border-b border-slate-100 rounded-t-3xl flex items-start justify-between gap-4 bg-white">
             <div className="space-y-1">
               <div className="inline-flex items-center gap-2.5">
                 <img
@@ -199,7 +199,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             </button>
           </div>
 
-          <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white">
+          <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white rounded-b-3xl">
             {error && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#9B1C31]" />
@@ -251,21 +251,13 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 <label className="block text-xs font-semibold text-[#1A1D26] mb-1.5">
                   Country / Region
                 </label>
-                <div className="relative">
-                  <Globe className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280] pointer-events-none" />
-                  <select
-                    value={selectedCountryCode}
-                    onChange={(e) => setSelectedCountryCode(e.target.value)}
-                    aria-label="Country / Region"
-                    className="w-full min-h-[44px] pl-10 pr-3 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
-                  >
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.flag} {c.name} ({c.dialCode})
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <CountryRegionSelect
+                  mode="code"
+                  value={selectedCountryCode}
+                  onChange={setSelectedCountryCode}
+                  ariaLabel="Country / Region"
+                  showGlobeIcon
+                />
               </div>
 
               <div>

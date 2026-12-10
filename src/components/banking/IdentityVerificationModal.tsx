@@ -15,7 +15,7 @@ import {
   FileCheck2,
 } from 'lucide-react';
 import { api } from '../../lib/api.ts';
-import { COUNTRIES } from '../../lib/countries.ts';
+import { CountryRegionSelect } from '../common/CountryRegionSelect.tsx';
 import type { KycDocumentType, KycVerificationData, User } from '../../types/index.ts';
 
 interface IdentityVerificationModalProps {
@@ -391,19 +391,14 @@ export const IdentityVerificationModal: React.FC<IdentityVerificationModalProps>
                   <label className="block text-xs font-semibold text-[#1A1D26] mb-1">
                     Country of Residence <span className="text-[#9B1C31]">*</span>
                   </label>
-                  <select
-                    required
+                  <CountryRegionSelect
+                    mode="name"
                     value={countryOfResidence}
-                    onChange={(e) => setCountryOfResidence(e.target.value)}
-                    className="w-full min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs text-[#1A1D26] focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
-                  >
-                    <option value="">Select country of residence</option>
-                    {COUNTRIES.map((c) => (
-                      <option key={c.code} value={c.name}>
-                        {c.flag} {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setCountryOfResidence}
+                    placeholder="Select country of residence"
+                    ariaLabel="Country of Residence"
+                    compactHeight
+                  />
                 </div>
 
                 <div>
