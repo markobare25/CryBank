@@ -445,9 +445,11 @@ class AppErrorBoundary extends React.Component<
       return (
         <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] flex items-center justify-center p-4">
           <div className="aeth-card p-6 sm:p-8 max-w-md w-full text-center space-y-4">
-            <div className="w-11 h-11 rounded-2xl aeth-gradient text-white font-extrabold text-lg flex items-center justify-center mx-auto">
-              H
-            </div>
+            <img
+              src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+              alt="HSBC Capital Crypto Bank"
+              className="w-12 h-12 rounded-2xl object-contain mx-auto shadow-xs"
+            />
             <h1 className="text-lg font-bold text-[#1A1D26]">Unable to Load View</h1>
             <p className="text-xs text-[#6B7280] leading-relaxed">
               A temporary display error occurred. Reload to restore HSBC Capital.

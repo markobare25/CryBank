@@ -155,10 +155,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           {/* Header */}
           <div className="px-6 sm:px-8 pt-6 pb-5 border-b border-slate-100 flex items-start justify-between gap-4 bg-white">
             <div className="space-y-1">
-              <div className="inline-flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-[#9B1C31] text-white flex items-center justify-center font-black text-sm shadow-xs">
-                  H
-                </div>
+              <div className="inline-flex items-center gap-2.5">
+                <img
+                  src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                  alt="HSBC Capital Crypto Bank"
+                  className="w-9 h-9 rounded-lg object-contain shrink-0 shadow-xs"
+                />
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#9B1C31]">
                   HSBC Capital
                 </span>
@@ -406,9 +408,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       <div className="w-full max-w-md bg-white rounded-3xl shadow-xl overflow-hidden">
         {/* Gradient Top Banner */}
         <div className="aeth-gradient text-white px-6 py-7 text-center space-y-2 relative overflow-hidden">
-          <div className="w-11 h-11 mx-auto rounded-full bg-white text-[#D81B60] flex items-center justify-center font-black text-lg shadow-xs">
-            H
-          </div>
+          <img
+            src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+            alt="HSBC Capital Crypto Bank"
+            className="w-14 h-14 mx-auto rounded-2xl object-contain bg-white p-0.5 shadow-sm"
+          />
           <h2 className="text-xl font-extrabold tracking-tight">
             {currentMode === 'sign-in' ? 'Sign In' : 'Reset Password'}
           </h2>

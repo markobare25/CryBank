@@ -483,7 +483,15 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       <div className="max-w-7xl mx-auto flex flex-col lg:flex-row">
         {/* Desktop Sidebar */}
         <aside className="hidden lg:flex lg:w-64 shrink-0 flex-col border-r border-slate-200/70 bg-white min-h-[calc(100vh-4rem)] p-4 space-y-5">
-          <div className="p-4 rounded-2xl aeth-gradient text-white space-y-1.5 shadow-sm">
+          <div className="p-4 rounded-2xl aeth-gradient text-white space-y-2 shadow-sm">
+            <div className="flex items-center gap-2 pb-2 border-b border-white/20">
+              <img
+                src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                alt="HSBC Capital Crypto Bank"
+                className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shrink-0 shadow-xs"
+              />
+              <span className="text-xs font-extrabold tracking-tight truncate">HSBC CAPITAL</span>
+            </div>
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] text-white/85">Account Holder</div>
               <span

@@ -18,9 +18,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
         <div className="grid grid-cols-2 md:grid-cols-4 gap-8 mb-8">
           <div className="col-span-2 md:col-span-1 space-y-2.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-lg aeth-gradient flex items-center justify-center text-white text-xs font-extrabold">
-                H
-              </div>
+              <img
+                src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                alt="HSBC Capital Crypto Bank"
+                className="w-8 h-8 rounded-lg object-contain shrink-0"
+              />
               <span className="text-base font-bold text-[#1A1D26] tracking-tight">
                 HSBC Capital
               </span>

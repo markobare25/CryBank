@@ -29,9 +29,9 @@ export const AppDownloadBanner: React.FC = () => {
       <div className="mx-auto max-w-7xl px-3 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-2.5 sm:gap-4">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <img
-            src="/pwa-192x192.png"
+            src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
             alt="HSBC App Icon"
-            className="w-8 h-8 rounded-xl object-cover shrink-0 ring-1 ring-black/5 bg-white"
+            className="w-9 h-9 rounded-xl object-contain shrink-0 ring-1 ring-black/5 bg-white"
           />
           <p className="text-xs sm:text-[13px] font-medium text-[#1A1D26] leading-snug">
             Install the HSBC mobile app for instant access and alerts
@@ -133,9 +133,9 @@ export const InstallAppModal: React.FC = () => {
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <img
-              src="/apple-touch-icon.png"
+              src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
               alt="HSBC App Icon"
-              className="w-11 h-11 shrink-0 rounded-2xl object-cover shadow-xs ring-1 ring-slate-100"
+              className="w-12 h-12 shrink-0 rounded-2xl object-contain bg-white shadow-xs ring-1 ring-slate-100"
             />
             <div className="min-w-0">
               <h3 id="install-modal-title" className="text-base font-bold text-[#1A1D26]">

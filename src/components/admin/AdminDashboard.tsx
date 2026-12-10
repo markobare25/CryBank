@@ -1515,9 +1515,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         <div className="p-5">
           <div className="aeth-gradient rounded-2xl p-4 text-white shadow-sm space-y-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-white text-[#D81B60] flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-5 h-5" />
-              </div>
+              <img
+                src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                alt="HSBC Capital Crypto Bank"
+                className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 shrink-0 shadow-xs"
+              />
               <div className="min-w-0">
                 <div className="text-xs font-extrabold tracking-tight truncate">
                   HSBC Capital
@@ -1586,9 +1588,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           <aside className="relative z-10 w-72 max-w-[85vw] bg-white h-full flex flex-col p-4 shadow-2xl">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">
               <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-xl aeth-gradient text-white flex items-center justify-center">
-                  <ShieldCheck className="w-4 h-4" />
-                </div>
+                <img
+                  src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                  alt="HSBC Capital Crypto Bank"
+                  className="w-8 h-8 rounded-xl object-contain shrink-0"
+                />
                 <span className="text-sm font-extrabold text-[#1A1D26]">Admin Panel</span>
               </div>
               <button

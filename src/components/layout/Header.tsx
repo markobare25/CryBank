@@ -80,9 +80,11 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => handleLinkClick(homeTarget)}
           className="text-left font-bold tracking-tight text-[#1A1D26] text-lg sm:text-xl whitespace-nowrap shrink-0 hover:opacity-90 transition-opacity flex items-center gap-2.5 cursor-pointer"
         >
-          <div className="w-8 h-8 rounded-xl aeth-gradient flex items-center justify-center text-white text-sm font-extrabold shadow-xs">
-            H
-          </div>
+          <img
+            src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+            alt="HSBC Capital Crypto Bank"
+            className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-xs"
+          />
           <span>HSBC CAPITAL</span>
         </button>
 

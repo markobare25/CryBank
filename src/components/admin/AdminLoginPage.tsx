@@ -12,7 +12,6 @@ import {
   AlertCircle,
   LogOut,
   ArrowLeft,
-  KeyRound,
 } from 'lucide-react';
 
 interface AdminLoginPageProps {
@@ -111,9 +110,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onExitToSite }) 
             >
               <circle cx="140" cy="60" r="56" stroke="white" strokeWidth="18" />
             </svg>
-            <div className="relative z-10 w-12 h-12 mx-auto rounded-2xl bg-white text-[#D81B60] flex items-center justify-center shadow-sm">
-              {needsInitialSetup ? <KeyRound className="w-6 h-6" /> : <ShieldCheck className="w-6 h-6" />}
-            </div>
+            <img
+              src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+              alt="HSBC Capital Crypto Bank"
+              className="relative z-10 w-14 h-14 mx-auto rounded-2xl object-contain bg-white p-0.5 shadow-sm"
+            />
             <div className="relative z-10 space-y-1">
               <div className="text-[11px] font-bold uppercase tracking-widest text-white/90">
                 HSBC Capital

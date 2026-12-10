@@ -14,7 +14,7 @@ export default defineConfig(() => {
         manifestFilename: 'manifest.json',
         filename: 'sw.js',
         includeAssets: [
-          'icon.svg',
+          'assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
