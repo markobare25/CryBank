@@ -177,7 +177,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [profileName, setProfileName] = useState<string>(user?.fullName || '');
   const [profilePhone, setProfilePhone] = useState<string>(user?.phone || '');
   const [profileCountry, setProfileCountry] = useState<string>(user?.country || 'Global');
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(Boolean(user?.twoFactorEnabled));
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Live Customer Support Chat state
@@ -201,7 +200,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setProfileName(user.fullName);
       setProfilePhone(user.phone || '');
       setProfileCountry(user.country || 'Global');
-      setTwoFactorEnabled(Boolean(user.twoFactorEnabled));
     }
   }, [user]);
 
@@ -410,7 +408,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         fullName: profileName,
         phone: profilePhone,
         country: profileCountry,
-        twoFactorEnabled,
       });
       await refreshUser();
       showToast(res.message);
@@ -706,19 +703,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         <div className="w-10 h-10 rounded-full bg-white text-[#6B7280] flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
                           <UserIcon className="w-5 h-5" />
                         </div>
-                        <div className="min-w-0 flex items-center gap-2 flex-wrap">
+                        <div className="min-w-0">
                           <div className="text-sm sm:text-base font-bold text-white truncate tracking-wide">
                             Welcome,{' '}
                             <span className="uppercase">
                               {(user.fullName || '').trim().split(/\s+/)[0]?.replace(/,+$/, '') || 'CLIENT'}
                             </span>
                           </div>
-                          {verified && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/25 border border-emerald-200/40 text-white text-[11px] font-bold shrink-0">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-200" />
-                              <span>Verified</span>
-                            </span>
-                          )}
                         </div>
                       </button>
 
@@ -1419,19 +1410,6 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           />
                         </div>
                       </div>
-
-                      <label className="flex items-center justify-between p-3.5 rounded-2xl bg-[#F3F2F8] cursor-pointer text-xs">
-                        <div>
-                          <div className="font-bold text-[#1A1D26]">Two-Factor Authentication</div>
-                          <div className="text-[#6B7280]">Extra verification for transfers</div>
-                        </div>
-                        <input
-                          type="checkbox"
-                          checked={twoFactorEnabled}
-                          onChange={(e) => setTwoFactorEnabled(e.target.checked)}
-                          className="w-4 h-4 accent-[#FA6800]"
-                        />
-                      </label>
 
                       <button
                         type="submit"
