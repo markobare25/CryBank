@@ -27,7 +27,6 @@ interface AuthContextType {
   }) => Promise<User>;
   forgotPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
-  quickLoginAs: () => Promise<User>;
   refreshUser: () => Promise<void>;
 }
 
@@ -268,26 +267,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
   };
 
-  const quickLoginAs = async (): Promise<User> => {
-    try {
-      return await login('janeatoni3@gmail.com', 'Password123!');
-    } catch (err: any) {
-      const msg = err?.message || '';
-      if (msg.includes('Incorrect email or password')) {
-        return await register({
-          fullName: 'Jane Toni',
-          email: 'janeatoni3@gmail.com',
-          password: 'Password123!',
-          confirmPassword: 'Password123!',
-          country: 'United States',
-          termsAccepted: true,
-          privacyAccepted: true,
-        });
-      }
-      throw err;
-    }
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -303,7 +282,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         register,
         forgotPassword,
         logout,
-        quickLoginAs,
         refreshUser,
       }}
     >

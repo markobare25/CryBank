@@ -131,12 +131,19 @@ async function loadDb(): Promise<LocalDbSchema> {
       localStorage.getItem('aethelgard_local_db_v1');
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
-        if (Array.isArray(parsed.users)) {
-        return {
-          users: parsed.users.map((u) => ({
+      if (Array.isArray(parsed.users)) {
+        const legacyDemoIds = new Set(['usr-client-01', 'usr-client-02']);
+        const filteredUsers = parsed.users
+          .filter((u) => !legacyDemoIds.has(u.id))
+          .map((u) => ({
             ...u,
             isVerified: Boolean(u.isVerified ?? u.kycStatus === 'VERIFIED'),
-          })),
+          }));
+        const filteredLedger = Array.isArray(parsed.ledger)
+          ? parsed.ledger.filter((l) => l.id !== 'led-seed-local-1' && !legacyDemoIds.has(l.userId))
+          : [];
+        const cleaned: LocalDbSchema = {
+          users: filteredUsers,
           deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
           investments: Array.isArray(parsed.investments) ? parsed.investments : [],
           withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
@@ -145,69 +152,23 @@ async function loadDb(): Promise<LocalDbSchema> {
           loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
           transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
           miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
-          ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+          ledger: filteredLedger,
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
           supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
           supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
         };
+        if (filteredUsers.length !== parsed.users.length) {
+          saveDb(cleaned);
+        }
+        return cleaned;
       }
     }
   } catch {
     // Fall through
   }
 
-  const demoSalt = 'aethelgard-demo-salt';
-  const demoHash = await hashPassword('Password123!', demoSalt);
-
   const initial: LocalDbSchema = {
-    users: [
-      {
-        id: 'usr-client-01',
-        customerId: 'CLT-8921',
-        fullName: 'Jane Toni',
-        email: 'janeatoni3@gmail.com',
-        phone: '+1 (555) 382-9104',
-        country: 'United States',
-        role: 'CLIENT',
-        kycStatus: 'VERIFIED',
-        isVerified: true,
-        status: 'ACTIVE',
-        twoFactorEnabled: false,
-        createdAt: '2026-02-01T10:15:00.000Z',
-        salt: demoSalt,
-        passwordHash: demoHash,
-        fintechState: {
-          ...getDefaultFintechState(),
-          sampleBalanceUSDT: 5150,
-          investedBalanceUSDT: 0,
-          aethelBalance: 4820,
-          referralsCount: 14,
-        },
-      },
-      {
-        id: 'usr-client-02',
-        customerId: 'CLT-8922',
-        fullName: 'Elena Rostova',
-        email: 'elena.rostova@hsbc-capital.com',
-        phone: '+41 44 580 2290',
-        country: 'Switzerland',
-        role: 'CLIENT',
-        kycStatus: 'VERIFIED',
-        isVerified: true,
-        status: 'ACTIVE',
-        twoFactorEnabled: false,
-        createdAt: '2026-02-15T11:00:00.000Z',
-        salt: demoSalt,
-        passwordHash: demoHash,
-        fintechState: {
-          ...getDefaultFintechState(),
-          sampleBalanceUSDT: 0,
-          investedBalanceUSDT: 0,
-          aethelBalance: 1200,
-          referralsCount: 3,
-        },
-      },
-    ],
+    users: [],
     deposits: [],
     investments: [],
     withdrawalMethods: [],
@@ -216,19 +177,7 @@ async function loadDb(): Promise<LocalDbSchema> {
     loanRepayments: [],
     transfers: [],
     miningLogs: [],
-    ledger: [
-      {
-        id: 'led-seed-local-1',
-        userId: 'usr-client-01',
-        customerId: 'CLT-8921',
-        type: 'DEPOSIT_CONFIRMED',
-        amountUSD: 5150,
-        referenceId: 'dep-seed-01',
-        description: 'Confirmed Account Capital Balance',
-        balanceAfterUSD: 5150,
-        timestamp: '2026-02-02T14:25:00.000Z',
-      },
-    ],
+    ledger: [],
     notifications: [],
     supportThreads: [],
     supportMessages: [],

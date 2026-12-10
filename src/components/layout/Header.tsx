@@ -83,7 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
           <div className="w-8 h-8 rounded-xl aeth-gradient flex items-center justify-center text-white text-sm font-extrabold shadow-xs">
             H
           </div>
-          <span>HSBC</span>
+          <span>HSBC CAPITAL</span>
         </button>
 
         {/* Public Desktop Nav */}

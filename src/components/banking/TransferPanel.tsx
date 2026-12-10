@@ -153,7 +153,7 @@ export const TransferPanel: React.FC<TransferPanelProps> = ({
                   setRecipient(null);
                   setConfirmStep(false);
                 }}
-                placeholder="e.g. CLT-8922 or email"
+                placeholder="Account ID or email"
                 className="flex-1 min-h-[44px] px-3.5 py-2 rounded-xl bg-[#F3F2F8] text-xs font-mono text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30"
               />
               <button

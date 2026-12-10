@@ -88,9 +88,6 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           </svg>
 
           <div className="relative z-10 max-w-3xl mx-auto text-center space-y-5">
-            <div className="text-xs font-semibold uppercase tracking-widest text-white/90">
-              HSBC Capital
-            </div>
             <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
               Simple Crypto Banking, Investments &amp; Mining
             </h1>

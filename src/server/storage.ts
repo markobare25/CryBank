@@ -361,34 +361,6 @@ class StorageEngine {
         migrated = true;
       }
 
-      // Ensure a secondary verified client account exists for transfer demos if absent
-      if (!cleanUsers.some((u) => u.customerId === 'CLT-8922')) {
-        const s2 = generateSalt();
-        cleanUsers.push({
-          id: 'usr-client-02',
-          customerId: 'CLT-8922',
-          fullName: 'Elena Rostova',
-          email: 'elena.rostova@hsbc-capital.com',
-          phone: '+41 44 580 2290',
-          country: 'Switzerland',
-          role: 'CLIENT',
-          kycStatus: 'VERIFIED',
-          isVerified: true,
-          status: 'ACTIVE',
-          twoFactorEnabled: false,
-          createdAt: '2026-02-15T11:00:00.000Z',
-          salt: s2,
-          passwordHash: hashPassword('Password123!', s2),
-          fintechState: {
-            sampleBalanceUSDT: 0,
-            investedBalanceUSDT: 0,
-            aethelBalance: 1200,
-            referralsCount: 3,
-          },
-        });
-        migrated = true;
-      }
-
       const rawOffers =
         Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
           ? parsed.loanOffers
@@ -509,10 +481,6 @@ class StorageEngine {
     }
 
     const superAdminEmail = getConfiguredSuperAdminEmail();
-    const clientSalt = generateSalt();
-    const clientHash = hashPassword('Password123!', clientSalt);
-    const secondSalt = generateSalt();
-    const secondHash = hashPassword('Password123!', secondSalt);
 
     const adminUser: StoredUserRecord = {
       id: 'usr-admin-01',
@@ -532,192 +500,6 @@ class StorageEngine {
       passwordUnclaimed: true,
     };
 
-    const clientUser: DatabaseSchema['users'][0] = {
-      id: 'usr-client-01',
-      customerId: 'CLT-8921',
-      fullName: 'Jane Toni',
-      email: 'janeatoni3@gmail.com',
-      phone: '+1 (555) 382-9104',
-      country: 'United States',
-      role: 'CLIENT',
-      kycStatus: 'VERIFIED',
-      isVerified: true,
-      status: 'ACTIVE',
-      twoFactorEnabled: false,
-      createdAt: '2026-02-01T10:15:00.000Z',
-      salt: clientSalt,
-      passwordHash: clientHash,
-      fintechState: {
-        sampleBalanceUSDT: 5150,
-        investedBalanceUSDT: 0,
-        aethelBalance: 4820,
-        referralsCount: 14,
-      },
-    };
-
-    const secondClient: DatabaseSchema['users'][0] = {
-      id: 'usr-client-02',
-      customerId: 'CLT-8922',
-      fullName: 'Elena Rostova',
-      email: 'elena.rostova@hsbc-capital.com',
-      phone: '+41 44 580 2290',
-      country: 'Switzerland',
-      role: 'CLIENT',
-      kycStatus: 'VERIFIED',
-      isVerified: true,
-      status: 'ACTIVE',
-      twoFactorEnabled: false,
-      createdAt: '2026-02-15T11:00:00.000Z',
-      salt: secondSalt,
-      passwordHash: secondHash,
-      fintechState: {
-        sampleBalanceUSDT: 0,
-        investedBalanceUSDT: 0,
-        aethelBalance: 1200,
-        referralsCount: 3,
-      },
-    };
-
-    const initialDepositId = 'dep-seed-01';
-    const initialInvId = 'inv-seed-01';
-
-    const seedDeposits: DepositRequest[] = [
-      {
-        id: initialDepositId,
-        referenceNumber: 'DEP-89210-SEED',
-        customerId: 'CLT-8921',
-        userEmail: 'janeatoni3@gmail.com',
-        method: 'CRYPTO',
-        currency: 'USDT',
-        network: 'Ethereum (USDT ERC-20)',
-        walletAddress: '0x71C8A60e42562476bDa912079f53e346513A1f34',
-        intendedAmountUSD: 5000,
-        cryptoAmount: '5,000.00 USDT',
-        txHash: '0x8f3c7e912ab45091823759238475293847589234857293845729348572938475',
-        status: 'CONFIRMED',
-        confirmations: 24,
-        requiredConfirmations: 12,
-        blockchainVerification: {
-          verified: true,
-          blockNumber: 21948291,
-          senderAddress: '0x9a3e2...41bc',
-          actualAmount: '5000.00 USDT',
-          verifiedAt: '2026-02-02T14:22:00.000Z',
-        },
-        createdAt: '2026-02-02T14:00:00.000Z',
-        updatedAt: '2026-02-02T14:25:00.000Z',
-      },
-    ];
-
-    const seedInvestments: Investment[] = [
-      {
-        id: initialInvId,
-        customerId: 'CLT-8921',
-        planId: 'plan-institutional-yield',
-        planName: 'HSBC Core Yield Term',
-        principalAmountUSD: 2500,
-        weeklyRate: 0.02,
-        durationWeeks: 12,
-        paymentFrequency: 'WEEKLY',
-        earlyWithdrawalAllowed: true,
-        earlyWithdrawalPenaltyPercent: 10,
-        startDate: '2026-02-05T00:00:00.000Z',
-        maturityDate: '2026-04-30T00:00:00.000Z',
-        accumulatedEarningsUSD: 150,
-        expectedTotalEarningsUSD: 600,
-        lastAccrualDate: '2026-11-15T17:45:34.383Z',
-        nextAccrualDate: '2026-02-26T00:00:00.000Z',
-        status: 'MATURED',
-        termsApproved: true,
-        termsVersion: 'v2.4-2026',
-        createdAt: '2026-02-05T09:30:00.000Z',
-      },
-    ];
-
-    const seedLedger: LedgerEntry[] = [
-      {
-        id: 'led-001',
-        customerId: 'CLT-8921',
-        type: 'DEPOSIT_CONFIRMED',
-        amountUSD: 5000,
-        referenceId: initialDepositId,
-        description: 'USDT (ERC-20) Deposit Confirmed on-chain (Tx 0x8f3c...8475)',
-        balanceAfterUSD: 5000,
-        timestamp: '2026-02-02T14:25:00.000Z',
-      },
-      {
-        id: 'led-002',
-        customerId: 'CLT-8921',
-        type: 'INVESTMENT_COMMITTED',
-        amountUSD: -2500,
-        referenceId: initialInvId,
-        description: 'Capital Allocated to 12-Week Weekly 2.0% Term (Principal Locked)',
-        balanceAfterUSD: 2500,
-        timestamp: '2026-02-05T09:30:00.000Z',
-      },
-      {
-        id: 'led-003',
-        customerId: 'CLT-8921',
-        type: 'INVESTMENT_EARNINGS',
-        amountUSD: 50,
-        referenceId: initialInvId,
-        description: 'Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 1',
-        balanceAfterUSD: 2550,
-        timestamp: '2026-02-12T00:00:00.000Z',
-      },
-      {
-        id: 'led-004',
-        customerId: 'CLT-8921',
-        type: 'INVESTMENT_EARNINGS',
-        amountUSD: 50,
-        referenceId: initialInvId,
-        description: 'Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 2',
-        balanceAfterUSD: 2600,
-        timestamp: '2026-02-19T00:00:00.000Z',
-      },
-      {
-        id: 'led-mwi4l033-lmvyd',
-        customerId: 'CLT-8921',
-        type: 'INVESTMENT_PRINCIPAL_RELEASE',
-        amountUSD: 2500,
-        referenceId: initialInvId,
-        description: 'Matured Principal Released: $2,500 USD returned to Available Balance.',
-        balanceAfterUSD: 5100,
-        timestamp: '2026-11-15T17:45:34.383Z',
-      },
-      {
-        id: 'led-mwi4l083-ee5i0',
-        customerId: 'CLT-8921',
-        type: 'INVESTMENT_EARNINGS',
-        amountUSD: 50,
-        referenceId: initialInvId,
-        description: 'Weekly Earnings Distribution: 2.0% on $2,500 USD Principal',
-        balanceAfterUSD: 5150,
-        timestamp: '2026-11-15T17:45:34.383Z',
-      },
-    ];
-
-    const seedNotifications: NotificationItem[] = [
-      {
-        id: 'notif-01',
-        customerId: 'CLT-8921',
-        title: 'Deposit Confirmed',
-        message: 'Your deposit of $5,000.00 USDT has completed verification and is credited to your available balance.',
-        type: 'DEPOSIT',
-        read: false,
-        timestamp: '2026-02-02T14:25:00.000Z',
-      },
-      {
-        id: 'notif-02',
-        customerId: 'CLT-8921',
-        title: 'Investment Term Matured',
-        message: 'Your investment #inv-seed-01 reached full term maturity. Principal of $2,500 USD returned to available balance.',
-        type: 'INVESTMENT',
-        read: false,
-        timestamp: '2026-11-15T17:45:34.563Z',
-      },
-    ];
-
     const seedAuditLogs: AuditLogItem[] = [
       {
         id: 'aud-001',
@@ -733,11 +515,11 @@ class StorageEngine {
     ];
 
     const initialDb: DatabaseSchema = {
-      users: [adminUser, clientUser, secondClient],
+      users: [adminUser],
       wallets: INITIAL_WALLETS,
-      deposits: seedDeposits,
+      deposits: [],
       investmentPlans: DEFAULT_INVESTMENT_PLANS,
-      investments: seedInvestments,
+      investments: [],
       withdrawalMethods: [],
       withdrawals: [],
       loanOffers: DEFAULT_LOAN_OFFERS,
@@ -746,9 +528,9 @@ class StorageEngine {
       transfers: [],
       miningPackages: DEFAULT_MINING_PACKAGES,
       miningLogs: [],
-      ledger: seedLedger,
+      ledger: [],
       settings: DEFAULT_SETTINGS,
-      notifications: seedNotifications,
+      notifications: [],
       auditLogs: seedAuditLogs,
       supportThreads: [],
       supportMessages: [],

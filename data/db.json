@@ -17,48 +17,6 @@
       "passwordUnclaimed": false,
       "passwordRotated": true,
       "isVerified": true
-    },
-    {
-      "id": "usr-client-01",
-      "customerId": "CLT-8921",
-      "fullName": "Jane Toni",
-      "email": "janeatoni3@gmail.com",
-      "phone": "+1 (555) 382-9104",
-      "country": "United States",
-      "role": "CLIENT",
-      "kycStatus": "VERIFIED",
-      "status": "ACTIVE",
-      "twoFactorEnabled": false,
-      "createdAt": "2026-02-01T10:15:00.000Z",
-      "salt": "be42f0492182e813ee725229ea9d60ac",
-      "passwordHash": "9951a6c89161c362c5cea4ac69a3d42da5d08227b000658f1169a68e8ec7bbf49e1885d6f2d87e565225377b1ddebe1b05151ddf6b9a7b30764eee25e7c39480",
-      "isVerified": true
-    },
-    {
-      "id": "usr-client-02",
-      "customerId": "CLT-8922",
-      "fullName": "Elena Rostova",
-      "email": "elena.rostova@hsbc-capital.com",
-      "phone": "+41 44 580 2290",
-      "country": "Switzerland",
-      "role": "CLIENT",
-      "kycStatus": "VERIFIED",
-      "status": "ACTIVE",
-      "twoFactorEnabled": false,
-      "createdAt": "2026-02-15T11:00:00.000Z",
-      "salt": "7080a3afd56b3ecfa62d8ddd5de60934",
-      "passwordHash": "ef963e531de12e61cbf0ae23a159b9503a53368a4508dce53aae66f20338d6df7d810b0d20d01b151d4bf0b43a8ea9bbbe724e5fe7006c5c8436a565d367a9b6",
-      "isVerified": true,
-      "fintechState": {
-        "sampleBalanceUSDT": 0,
-        "investedBalanceUSDT": 0,
-        "aethelBalance": 1200,
-        "referralsCount": 3,
-        "miningActive": false,
-        "miningStartedAt": null,
-        "miningLastCheckpointAt": null,
-        "miningPackageId": "mp-standard"
-      }
     }
   ],
   "wallets": [
@@ -129,31 +87,7 @@
       "updatedAt": "2026-12-09T10:40:00.000Z"
     }
   ],
-  "deposits": [
-    {
-      "id": "dep-seed-01",
-      "customerId": "CLT-8921",
-      "userEmail": "janeatoni3@gmail.com",
-      "currency": "USDT",
-      "network": "Ethereum (USDT ERC-20)",
-      "walletAddress": "0x71C8A60e42562476bDa912079f53e346513A1f34",
-      "intendedAmountUSD": 5000,
-      "cryptoAmount": "5,000.00 USDT",
-      "txHash": "0x8f3c7e912ab45091823759238475293847589234857293845729348572938475",
-      "status": "CONFIRMED",
-      "confirmations": 24,
-      "requiredConfirmations": 12,
-      "blockchainVerification": {
-        "verified": true,
-        "blockNumber": 21948291,
-        "senderAddress": "0x9a3e2...41bc",
-        "actualAmount": "5000.00 USDT",
-        "verifiedAt": "2026-02-02T14:22:00.000Z"
-      },
-      "createdAt": "2026-02-02T14:00:00.000Z",
-      "updatedAt": "2026-02-02T14:25:00.000Z"
-    }
-  ],
+  "deposits": [],
   "investmentPlans": [
     {
       "id": "plan-treasury-flex",
@@ -213,24 +147,7 @@
       "updatedAt": "2026-09-15T00:00:00.000Z"
     }
   ],
-  "investments": [
-    {
-      "id": "inv-seed-01",
-      "customerId": "CLT-8921",
-      "principalAmountUSD": 2500,
-      "weeklyRate": 0.02,
-      "durationWeeks": 12,
-      "startDate": "2026-02-05T00:00:00.000Z",
-      "maturityDate": "2026-04-30T00:00:00.000Z",
-      "accumulatedEarningsUSD": 150,
-      "lastAccrualDate": "2026-11-15T17:45:34.383Z",
-      "nextAccrualDate": "2026-02-26T00:00:00.000Z",
-      "status": "MATURED",
-      "termsApproved": true,
-      "termsVersion": "v2.4-2026",
-      "createdAt": "2026-02-05T09:30:00.000Z"
-    }
-  ],
+  "investments": [],
   "withdrawalMethods": [],
   "withdrawals": [],
   "loanOffers": [
@@ -325,68 +242,7 @@
     }
   ],
   "miningLogs": [],
-  "ledger": [
-    {
-      "id": "led-001",
-      "customerId": "CLT-8921",
-      "type": "DEPOSIT_CONFIRMED",
-      "amountUSD": 5000,
-      "referenceId": "dep-seed-01",
-      "description": "USDT (ERC-20) Deposit Confirmed on-chain (Tx 0x8f3c...8475)",
-      "balanceAfterUSD": 5000,
-      "timestamp": "2026-02-02T14:25:00.000Z"
-    },
-    {
-      "id": "led-002",
-      "customerId": "CLT-8921",
-      "type": "INVESTMENT_COMMITTED",
-      "amountUSD": -2500,
-      "referenceId": "inv-seed-01",
-      "description": "Capital Allocated to 12-Week Weekly 2.0% Term (Principal Locked)",
-      "balanceAfterUSD": 2500,
-      "timestamp": "2026-02-05T09:30:00.000Z"
-    },
-    {
-      "id": "led-003",
-      "customerId": "CLT-8921",
-      "type": "INVESTMENT_EARNINGS",
-      "amountUSD": 50,
-      "referenceId": "inv-seed-01",
-      "description": "Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 1",
-      "balanceAfterUSD": 2550,
-      "timestamp": "2026-02-12T00:00:00.000Z"
-    },
-    {
-      "id": "led-004",
-      "customerId": "CLT-8921",
-      "type": "INVESTMENT_EARNINGS",
-      "amountUSD": 50,
-      "referenceId": "inv-seed-01",
-      "description": "Weekly Yield Distribution (2.0% on $2,500 Principal) - Week 2",
-      "balanceAfterUSD": 2600,
-      "timestamp": "2026-02-19T00:00:00.000Z"
-    },
-    {
-      "id": "led-mwi4l033-lmvyd",
-      "customerId": "CLT-8921",
-      "type": "INVESTMENT_PRINCIPAL_RELEASE",
-      "amountUSD": 2500,
-      "referenceId": "inv-seed-01",
-      "description": "Matured Principal Released: $2,500 USD returned to Available Balance.",
-      "balanceAfterUSD": 5100,
-      "timestamp": "2026-11-15T17:45:34.383Z"
-    },
-    {
-      "id": "led-mwi4l083-ee5i0",
-      "customerId": "CLT-8921",
-      "type": "INVESTMENT_EARNINGS",
-      "amountUSD": 50,
-      "referenceId": "inv-seed-01",
-      "description": "Weekly Earnings Distribution: 2.0% on $2,500 USD Principal",
-      "balanceAfterUSD": 5150,
-      "timestamp": "2026-11-15T17:45:34.383Z"
-    }
-  ],
+  "ledger": [],
   "settings": {
     "weeklyReturnRate": 0.02,
     "isReturnGuaranteed": false,
@@ -418,53 +274,7 @@
     "supportEmail": "compliance@hsbc-capital.com",
     "regulatoryJurisdiction": "Institutional Digital Asset Registry, Entity #AC-8921-EU"
   },
-  "notifications": [
-    {
-      "id": "notif-01",
-      "customerId": "CLT-8921",
-      "title": "Deposit Confirmed",
-      "message": "Your deposit of $5,000.00 USDT has completed 24 blockchain confirmations and is credited to your available balance.",
-      "type": "DEPOSIT",
-      "read": false,
-      "timestamp": "2026-02-02T14:25:00.000Z"
-    },
-    {
-      "id": "notif-02",
-      "customerId": "CLT-8921",
-      "title": "Investment Activated",
-      "message": "Your $2,500.00 investment in the 2.0% Weekly Term has been activated. First distribution accrued.",
-      "type": "INVESTMENT",
-      "read": false,
-      "timestamp": "2026-02-05T09:30:00.000Z"
-    },
-    {
-      "id": "notif-03",
-      "customerId": "CLT-8921",
-      "title": "Weekly Earnings Credited",
-      "message": "$50.00 has been credited to your available balance from Investment #inv-seed-01.",
-      "type": "EARNINGS",
-      "read": true,
-      "timestamp": "2026-02-19T00:00:00.000Z"
-    },
-    {
-      "id": "notif-mwi4l083-yokpg",
-      "customerId": "CLT-8921",
-      "title": "Investment Term Matured",
-      "message": "Your investment #inv-seed-01 has reached full term maturity. Principal of $2,500 USD has been returned to your available balance.",
-      "type": "INVESTMENT",
-      "read": false,
-      "timestamp": "2026-11-15T17:45:34.563Z"
-    },
-    {
-      "id": "notif-mwi4l083-u8wu5",
-      "customerId": "CLT-8921",
-      "title": "Weekly Earnings Credited",
-      "message": "$50.00 USD credited to your available balance from Investment #inv-seed-01.",
-      "type": "EARNINGS",
-      "read": false,
-      "timestamp": "2026-11-15T17:45:34.563Z"
-    }
-  ],
+  "notifications": [],
   "auditLogs": [
     {
       "id": "aud-001",
@@ -487,6 +297,17 @@
       "targetId": "ADM-001",
       "details": "Super Administrator authenticated via /admin portal.",
       "timestamp": "2026-12-10T09:03:40.314Z"
+    },
+    {
+      "id": "aud-mxhdmqqi-br74t",
+      "actorId": "usr-admin-01",
+      "actorEmail": "markobare25@gmail.com",
+      "actorRole": "ADMIN",
+      "action": "ADMIN_LOGIN",
+      "targetType": "AUTH",
+      "targetId": "ADM-001",
+      "details": "Super Administrator authenticated via /admin portal.",
+      "timestamp": "2026-12-10T09:50:48.282Z"
     }
   ],
   "supportThreads": [],

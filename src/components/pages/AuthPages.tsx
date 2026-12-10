@@ -8,7 +8,6 @@ import {
   ArrowRight,
   CheckCircle2,
   AlertCircle,
-  ShieldCheck,
   Eye,
   EyeOff,
   Globe,
@@ -22,7 +21,7 @@ interface AuthPagesProps {
 }
 
 export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate }) => {
-  const { login, register, forgotPassword, quickLoginAs, blockedNotice, clearBlockedNotice } = useAuth();
+  const { login, register, forgotPassword, blockedNotice, clearBlockedNotice } = useAuth();
   const [currentMode, setCurrentMode] = useState<'sign-in' | 'sign-up' | 'forgot-password'>(initialView);
 
   const [loginEmail, setLoginEmail] = useState('');
@@ -138,19 +137,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       setResetMessage(msg);
     } catch (err: any) {
       setError(err?.message || 'Unable to send reset link.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleQuickClientLogin = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const u = await quickLoginAs();
-      onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
-    } catch (err: any) {
-      setError(err?.message || 'Login failed.');
     } finally {
       setLoading(false);
     }
@@ -584,18 +570,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               </button>
             </form>
           )}
-
-          <div className="pt-4 border-t border-slate-100 space-y-2">
-            <button
-              type="button"
-              disabled={loading}
-              onClick={handleQuickClientLogin}
-              className="w-full min-h-[44px] py-2.5 px-3 rounded-2xl bg-[#FFF0E5] hover:bg-[#FFE3CF] text-[#1A1D26] text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <ShieldCheck className="w-4 h-4 text-[#9B1C31]" />
-              <span>Demo Client Account</span>
-            </button>
-          </div>
         </div>
       </div>
     </div>
