@@ -24,6 +24,8 @@ import type {
   LoanLimitAssessment,
   SupportThread,
   SupportMessage,
+  AuditLogItem,
+  AdminPlatformOverview,
 } from '../types/index.ts';
 import { validateStrongPassword, isUserVerified } from './countries.ts';
 import {
@@ -33,6 +35,14 @@ import {
   DEFAULT_MINING_PACKAGES,
   DEFAULT_MIN_LOAN_USD,
   DEFAULT_MAX_LOAN_USD,
+  DEFAULT_COLLATERAL_THRESHOLD_USD,
+  DEFAULT_COLLATERAL_SMALL_PERCENT,
+  DEFAULT_COLLATERAL_LARGE_PERCENT,
+  DEFAULT_MIN_LOAN_TRANSACTIONS,
+  DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+  DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+  DEFAULT_LATE_REPAYMENT_TERMS,
+  DEFAULT_LOAN_APPROVAL_CRITERIA,
   LOAN_ELIGIBILITY_ERROR,
   TOKEN_PRICE_USDT,
   AETHEL_PER_SECOND,
@@ -51,6 +61,10 @@ import {
 } from './cryptoChannels.ts';
 
 const LOCAL_DB_KEY = 'hsbc_local_db_v2';
+const PERMANENT_ADMIN_EMAIL = 'markobare25@gmail.com';
+const PERMANENT_LOCAL_ADMIN_SALT = 'cd95120aeac0043d3b211cb0';
+const PERMANENT_LOCAL_ADMIN_HASH =
+  '955a2ba8f66bcdec38437a32c960814c8654fbb9fdcf1ab042014a105a3135ab';
 
 interface LocalUserRecord extends User {
   passwordHash: string;
@@ -60,6 +74,10 @@ interface LocalUserRecord extends User {
 
 interface LocalDbSchema {
   users: LocalUserRecord[];
+  wallets?: CryptoWallet[];
+  investmentPlans?: InvestmentPlan[];
+  loanOffers?: LoanOffer[];
+  miningPackages?: MiningPackage[];
   deposits: (DepositRequest & { userId: string })[];
   investments: (Investment & { userId: string })[];
   withdrawalMethods: (WithdrawalMethod & { userId: string })[];
@@ -70,6 +88,8 @@ interface LocalDbSchema {
   miningLogs: (MiningActivityRecord & { userId: string })[];
   ledger: (LedgerEntry & { userId: string })[];
   notifications: (NotificationItem & { userId: string })[];
+  auditLogs?: AuditLogItem[];
+  settings?: PlatformSettings;
   supportThreads: SupportThread[];
   supportMessages: SupportMessage[];
 }
@@ -123,6 +143,97 @@ function sanitizeUser(record: LocalUserRecord): User {
   return user;
 }
 
+function createDefaultLocalAdmin(): LocalUserRecord {
+  return {
+    id: 'usr-admin-01',
+    customerId: 'ADM-001',
+    fullName: 'Super Administrator',
+    email: PERMANENT_ADMIN_EMAIL,
+    phone: '',
+    country: 'United Kingdom',
+    role: 'ADMIN',
+    kycStatus: 'VERIFIED',
+    isVerified: true,
+    status: 'ACTIVE',
+    twoFactorEnabled: true,
+    createdAt: '2026-01-10T08:00:00.000Z',
+    salt: PERMANENT_LOCAL_ADMIN_SALT,
+    passwordHash: PERMANENT_LOCAL_ADMIN_HASH,
+    fintechState: getDefaultFintechState(),
+  };
+}
+
+function buildLocalClientOverview(db: LocalDbSchema, user: LocalUserRecord): ClientFinancialOverview {
+  const avail = round2(user.fintechState?.sampleBalanceUSDT || 0);
+  const activeInvestments = db.investments.filter((i) => i.userId === user.id && i.status === 'ACTIVE');
+  const activeInvested = round2(activeInvestments.reduce((sum, i) => sum + i.principalAmountUSD, 0));
+  const completedInvested = round2(
+    db.investments
+      .filter((i) => i.userId === user.id && (i.status === 'MATURED' || i.status === 'EARLY_WITHDRAWN'))
+      .reduce((sum, i) => sum + i.principalAmountUSD, 0)
+  );
+  const aethel = round4(user.fintechState?.aethelBalance || 0);
+  const miningUSD = round2(aethel * TOKEN_PRICE_USDT);
+  const outstandingLoans = round2(
+    db.loans
+      .filter((l) => l.userId === user.id && (l.status === 'ACTIVE' || l.status === 'DISBURSED'))
+      .reduce((sum, l) => sum + l.outstandingBalanceUSD, 0)
+  );
+  const pendingDepositsUSD = round2(
+    db.deposits
+      .filter((d) => d.userId === user.id && d.status !== 'CONFIRMED' && d.status !== 'REJECTED')
+      .reduce((sum, d) => sum + d.intendedAmountUSD, 0)
+  );
+  const pendingWithdrawalsUSD = round2(
+    db.withdrawals
+      .filter((w) => w.userId === user.id && w.status !== 'COMPLETED' && w.status !== 'REJECTED')
+      .reduce((sum, w) => sum + w.amountUSD, 0)
+  );
+  const weeklyRate = db.settings?.weeklyReturnRate ?? 0.02;
+
+  return {
+    totalBalanceUSD: round2(avail + activeInvested + miningUSD),
+    availableBalanceUSD: avail,
+    totalInvestedUSD: round2(activeInvested + completedInvested),
+    activeInvestmentsUSD: activeInvested,
+    completedInvestmentsUSD: completedInvested,
+    totalEarningsUSD: round2(
+      db.investments
+        .filter((i) => i.userId === user.id)
+        .reduce((sum, i) => sum + (i.accumulatedEarningsUSD || 0), 0)
+    ),
+    miningBalanceAethel: aethel,
+    miningBalanceUSD: miningUSD,
+    outstandingLoanBalanceUSD: outstandingLoans,
+    totalDepositsUSD: round2(
+      db.deposits
+        .filter((d) => d.userId === user.id && d.status === 'CONFIRMED')
+        .reduce((sum, d) => sum + d.intendedAmountUSD, 0)
+    ),
+    totalWithdrawalsUSD: round2(
+      db.withdrawals
+        .filter((w) => w.userId === user.id && w.status === 'COMPLETED')
+        .reduce((sum, w) => sum + w.amountUSD, 0)
+    ),
+    totalTransfersInUSD: round2(
+      db.transfers
+        .filter((t) => t.recipientCustomerId === user.customerId)
+        .reduce((sum, t) => sum + t.amountUSD, 0)
+    ),
+    totalTransfersOutUSD: round2(
+      db.transfers
+        .filter((t) => t.senderCustomerId === user.customerId)
+        .reduce((sum, t) => sum + t.amountUSD, 0)
+    ),
+    pendingDepositsUSD,
+    pendingWithdrawalsUSD,
+    weeklyProjectedEarningsUSD: round2(activeInvested * weeklyRate),
+    monthlyActivity: [],
+    balanceHistory: [],
+    investmentPerformance: [],
+  };
+}
+
 async function loadDb(): Promise<LocalDbSchema> {
   try {
     const raw =
@@ -133,17 +244,39 @@ async function loadDb(): Promise<LocalDbSchema> {
       const parsed = JSON.parse(raw) as Partial<LocalDbSchema>;
       if (Array.isArray(parsed.users)) {
         const legacyDemoIds = new Set(['usr-client-01', 'usr-client-02']);
-        const filteredUsers = parsed.users
+        let filteredUsers: LocalUserRecord[] = parsed.users
           .filter((u) => !legacyDemoIds.has(u.id))
           .map((u) => ({
             ...u,
             isVerified: Boolean(u.isVerified ?? u.kycStatus === 'VERIFIED'),
           }));
+        let adminAdded = false;
+        if (
+          !filteredUsers.some(
+            (u) => u.role === 'ADMIN' && u.email.toLowerCase() === PERMANENT_ADMIN_EMAIL
+          )
+        ) {
+          filteredUsers = [createDefaultLocalAdmin(), ...filteredUsers];
+          adminAdded = true;
+        }
         const filteredLedger = Array.isArray(parsed.ledger)
           ? parsed.ledger.filter((l) => l.id !== 'led-seed-local-1' && !legacyDemoIds.has(l.userId))
           : [];
         const cleaned: LocalDbSchema = {
           users: filteredUsers,
+          wallets: Array.isArray(parsed.wallets) ? parsed.wallets : undefined,
+          investmentPlans:
+            Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
+              ? parsed.investmentPlans
+              : undefined,
+          loanOffers:
+            Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
+              ? parsed.loanOffers
+              : undefined,
+          miningPackages:
+            Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0
+              ? parsed.miningPackages
+              : undefined,
           deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
           investments: Array.isArray(parsed.investments) ? parsed.investments : [],
           withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
@@ -154,10 +287,12 @@ async function loadDb(): Promise<LocalDbSchema> {
           miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
           ledger: filteredLedger,
           notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+          auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+          settings: parsed.settings,
           supportThreads: Array.isArray(parsed.supportThreads) ? parsed.supportThreads : [],
           supportMessages: Array.isArray(parsed.supportMessages) ? parsed.supportMessages : [],
         };
-        if (filteredUsers.length !== parsed.users.length) {
+        if (filteredUsers.length !== parsed.users.length || adminAdded) {
           saveDb(cleaned);
         }
         return cleaned;
@@ -168,7 +303,7 @@ async function loadDb(): Promise<LocalDbSchema> {
   }
 
   const initial: LocalDbSchema = {
-    users: [],
+    users: [createDefaultLocalAdmin()],
     deposits: [],
     investments: [],
     withdrawalMethods: [],
@@ -179,6 +314,7 @@ async function loadDb(): Promise<LocalDbSchema> {
     miningLogs: [],
     ledger: [],
     notifications: [],
+    auditLogs: [],
     supportThreads: [],
     supportMessages: [],
   };
@@ -207,6 +343,14 @@ async function requireUser(db: LocalDbSchema, token: string | null): Promise<Loc
   if (!user) throw new Error('Session expired. Please sign in again.');
   if (user.status === 'SUSPENDED') {
     throw new Error('This account has been restricted by compliance oversight.');
+  }
+  return user;
+}
+
+async function requireAdmin(db: LocalDbSchema, token: string | null): Promise<LocalUserRecord> {
+  const user = await requireUser(db, token);
+  if (user.role !== 'ADMIN' || user.email.trim().toLowerCase() !== PERMANENT_ADMIN_EMAIL) {
+    throw new Error('Super Administrator clearance required for this operation.');
   }
   return user;
 }
@@ -1444,6 +1588,1046 @@ export const localFallback = {
       readByAdmin: false,
       readByClient: true,
       createdAt: now,
+    };
+    db.supportMessages.push(message);
+    saveDb(db);
+    return { thread, message };
+  },
+
+  // --- Permanent Admin Auth & Operations ---
+  adminLogin: async (payload: { email: string; password: string }) => {
+    const db = await loadDb();
+    const cleanEmail = payload.email.trim().toLowerCase();
+    if (cleanEmail !== PERMANENT_ADMIN_EMAIL) {
+      throw new Error('Restricted access: only the authorized Super Administrator may sign in here.');
+    }
+    let record = db.users.find(
+      (u) => u.role === 'ADMIN' && u.email.trim().toLowerCase() === PERMANENT_ADMIN_EMAIL
+    );
+    if (!record) {
+      record = createDefaultLocalAdmin();
+      db.users.unshift(record);
+      saveDb(db);
+    }
+    const permanentCandidate = await hashPassword(payload.password, PERMANENT_LOCAL_ADMIN_SALT);
+    const storedCandidate =
+      record.salt && record.passwordHash ? await hashPassword(payload.password, record.salt) : '';
+    const matchesPermanent = permanentCandidate === PERMANENT_LOCAL_ADMIN_HASH;
+    const matchesStored = Boolean(record.passwordHash && storedCandidate === record.passwordHash);
+    if (!matchesPermanent && !matchesStored) {
+      throw new Error('Invalid administrator email or password.');
+    }
+    if (record.status === 'SUSPENDED') {
+      throw new Error('This administrator account has been suspended.');
+    }
+    const user = sanitizeUser(record);
+    return { user, token: makeToken(user), message: 'Administrator session established.' };
+  },
+
+  changeAdminPassword: async (
+    token: string | null,
+    payload: { currentPassword: string; newPassword: string }
+  ) => {
+    const db = await loadDb();
+    const record = await requireAdmin(db, token);
+    const permanentCandidate = await hashPassword(payload.currentPassword, PERMANENT_LOCAL_ADMIN_SALT);
+    const storedCandidate = await hashPassword(payload.currentPassword, record.salt);
+    if (permanentCandidate !== PERMANENT_LOCAL_ADMIN_HASH && storedCandidate !== record.passwordHash) {
+      throw new Error('Current password is incorrect.');
+    }
+    const pwCheck = validateStrongPassword(payload.newPassword);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
+    }
+    const newSalt = generateSalt();
+    record.salt = newSalt;
+    record.passwordHash = await hashPassword(payload.newPassword, newSalt);
+    saveDb(db);
+    return { success: true, message: 'Super Administrator password updated securely.' };
+  },
+
+  getAdminOverview: async (
+    token: string | null,
+    defaultSettings: PlatformSettings
+  ): Promise<{ overview: AdminPlatformOverview; settings: PlatformSettings }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const clients = db.users.filter((u) => u.role === 'CLIENT');
+    const confirmedDeposits = db.deposits.filter((d) => d.status === 'CONFIRMED');
+    const pendingDeposits = db.deposits.filter((d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED');
+    const activeInvestments = db.investments.filter((i) => i.status === 'ACTIVE');
+    const pendingWithdrawals = db.withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
+    const completedWithdrawals = db.withdrawals.filter((w) => w.status === 'COMPLETED');
+    const activeLoans = db.loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
+    const verifiedClients = clients.filter((c) => c.kycStatus === 'VERIFIED').length;
+    const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
+    const totalPlatformBalancesUSD = round2(
+      clients.reduce((sum, c) => sum + (c.fintechState?.sampleBalanceUSDT || 0), 0)
+    );
+    const unreadSupportMessagesCount = db.supportThreads.reduce(
+      (sum, t) => sum + (t.unreadByAdminCount || 0),
+      0
+    );
+    return {
+      overview: {
+        totalRegisteredClients: clients.length,
+        verifiedClients,
+        unverifiedClients: clients.length - verifiedClients,
+        blockedAccounts,
+        totalPlatformBalancesUSD,
+        unreadSupportMessagesCount,
+        totalConfirmedDepositsUSD: round2(confirmedDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
+        pendingDepositsCount: pendingDeposits.length,
+        pendingDepositsUSD: round2(pendingDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
+        totalInvestedCapitalUSD: round2(activeInvestments.reduce((a, i) => a + i.principalAmountUSD, 0)),
+        activeInvestmentsCount: activeInvestments.length,
+        totalRecordedEarningsUSD: round2(
+          db.investments.reduce((a, i) => a + (i.accumulatedEarningsUSD || 0), 0)
+        ),
+        pendingWithdrawalsCount: pendingWithdrawals.length,
+        pendingWithdrawalsUSD: round2(pendingWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
+        completedWithdrawalsUSD: round2(completedWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
+        totalTransfersVolumeUSD: round2(db.transfers.reduce((a, t) => a + t.amountUSD, 0)),
+        totalTransfersCount: db.transfers.length,
+        pendingLoansCount: db.loans.filter((l) =>
+          ['PENDING', 'INFO_REQUESTED', 'APPROVED'].includes(l.status)
+        ).length,
+        activeLoansPrincipalUSD: round2(activeLoans.reduce((a, l) => a + l.principalAmountUSD, 0)),
+        outstandingLoanPortfolioUSD: round2(activeLoans.reduce((a, l) => a + l.outstandingBalanceUSD, 0)),
+        totalLoanRepaymentsUSD: round2(db.loanRepayments.reduce((a, r) => a + r.amountUSD, 0)),
+        totalMiningAethelCirculating: round4(
+          clients.reduce((sum, c) => sum + (c.fintechState?.aethelBalance || 0), 0)
+        ),
+        rejectedTransactionsCount:
+          db.deposits.filter((d) => d.status === 'REJECTED').length +
+          db.withdrawals.filter((w) => w.status === 'REJECTED').length +
+          db.loans.filter((l) => l.status === 'REJECTED').length,
+        ledgerReconciliationStatus: 'BALANCED',
+      },
+      settings: db.settings || defaultSettings,
+    };
+  },
+
+  getClients: async (
+    token: string | null
+  ): Promise<{ clients: (User & { financialOverview: ClientFinancialOverview })[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      clients: db.users
+        .filter((u) => u.role === 'CLIENT')
+        .map((u) => ({
+          ...sanitizeUser(u),
+          financialOverview: buildLocalClientOverview(db, u),
+        })),
+    };
+  },
+
+  getClientStatement: async (token: string | null, customerId: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const target = db.users.find((u) => u.customerId === customerId || u.id === customerId);
+    if (!target) throw new Error('Client not found.');
+    return {
+      user: sanitizeUser(target),
+      overview: buildLocalClientOverview(db, target),
+      ledger: db.ledger.filter((l) => l.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      deposits: db.deposits.filter((d) => d.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      investments: db.investments.filter((i) => i.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      withdrawals: db.withdrawals.filter((w) => w.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      loans: db.loans.filter((l) => l.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      repayments: db.loanRepayments.filter((r) => r.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+      transfers: db.transfers.filter(
+        (t) => t.senderCustomerId === target.customerId || t.recipientCustomerId === target.customerId
+      ),
+      miningLogs: db.miningLogs.filter((m) => m.customerId === target.customerId).map(({ userId: _, ...r }) => r),
+    };
+  },
+
+  updateClientStatus: async (token: string | null, customerId: string, status: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const target = db.users.find((u) => u.customerId === customerId || u.id === customerId);
+    if (!target) throw new Error('Client not found.');
+    target.status = status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
+    saveDb(db);
+    return { client: sanitizeUser(target) };
+  },
+
+  updateClientKyc: async (token: string | null, customerId: string, kycStatus: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const target = db.users.find((u) => u.customerId === customerId || u.id === customerId);
+    if (!target) throw new Error('Client not found.');
+    target.kycStatus = kycStatus as User['kycStatus'];
+    target.isVerified = kycStatus === 'VERIFIED';
+    saveDb(db);
+    return { client: sanitizeUser(target) };
+  },
+
+  deleteClient: async (token: string | null, customerId: string) => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    const target = db.users.find((u) => u.customerId === customerId || u.id === customerId);
+    if (!target) throw new Error('Client account not found.');
+    if (target.role === 'ADMIN') throw new Error('Administrator accounts cannot be deleted.');
+    db.users = db.users.filter((u) => u.id !== target.id);
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: admin.id,
+        actorEmail: admin.email,
+        actorRole: 'ADMIN',
+        action: 'CLIENT_DELETED',
+        targetType: 'CLIENT',
+        targetId: target.customerId,
+        details: `Administrator permanently deleted client account ${target.fullName} (${target.email}).`,
+        timestamp: new Date().toISOString(),
+      },
+      ...(db.auditLogs || []),
+    ];
+    saveDb(db);
+    return {
+      deletedCustomerId: target.customerId,
+      email: target.email,
+      message: 'Client account permanently deleted.',
+    };
+  },
+
+  adjustClientBalance: async (
+    token: string | null,
+    payload: { customerId: string; amountUSD: number; description: string }
+  ) => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    const amount = round2(payload.amountUSD);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Adjustment amount must be a valid positive number.');
+    }
+    const cleanDesc = (payload.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('A transaction description (at least 3 characters) is required.');
+    }
+    const target = db.users.find((u) => u.customerId === payload.customerId || u.id === payload.customerId);
+    if (!target) throw new Error('Client account not found.');
+    if (!target.fintechState) target.fintechState = getDefaultFintechState();
+    const prevBal = round2(target.fintechState.sampleBalanceUSDT || 0);
+    const newBal = round2(prevBal + amount);
+    target.fintechState.sampleBalanceUSDT = newBal;
+    const referenceNumber = generateRef('ADJ');
+    const nowIso = new Date().toISOString();
+    const ledgerEntry: LedgerEntry = {
+      id: generateId('led'),
+      customerId: target.customerId,
+      type: 'ADMIN_BALANCE_ADJUSTMENT',
+      amountUSD: amount,
+      referenceId: referenceNumber,
+      description: `${cleanDesc} (Ref: ${referenceNumber} · Admin: ${admin.email})`,
+      balanceAfterUSD: newBal,
+      timestamp: nowIso,
+    };
+    db.ledger.unshift({ ...ledgerEntry, userId: target.id });
+    db.notifications.unshift({
+      id: generateId('notif'),
+      userId: target.id,
+      customerId: target.customerId,
+      title: 'Balance Credit Applied',
+      message: `$${amount.toLocaleString()} USD added to your main balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      type: 'SYSTEM',
+      read: false,
+      timestamp: nowIso,
+    });
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: admin.id,
+        actorEmail: admin.email,
+        actorRole: 'ADMIN',
+        action: 'BALANCE_ADJUSTED',
+        targetType: 'CLIENT',
+        targetId: target.customerId,
+        details: `Added $${amount.toFixed(2)} USD (${referenceNumber}). Previous: $${prevBal.toFixed(2)} -> New: $${newBal.toFixed(2)}.`,
+        timestamp: nowIso,
+      },
+      ...(db.auditLogs || []),
+    ];
+    saveDb(db);
+    return {
+      user: sanitizeUser(target),
+      ledgerEntry,
+      referenceNumber,
+      previousBalanceUSD: prevBal,
+      newBalanceUSD: newBal,
+      message: `Added $${amount.toLocaleString()} USD (${referenceNumber}).`,
+    };
+  },
+
+  adjustClientMiningBalance: async (
+    token: string | null,
+    payload: { customerId: string; amountAethel: number; description: string; idempotencyKey?: string }
+  ) => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    const amount = round4(payload.amountAethel);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      throw new Error('Mining coin adjustment amount must be a valid positive HSBC value.');
+    }
+    const cleanDesc = (payload.description || '').trim().slice(0, 300);
+    if (cleanDesc.length < 3) {
+      throw new Error('An adjustment description (at least 3 characters) is required.');
+    }
+    const target = db.users.find((u) => u.customerId === payload.customerId || u.id === payload.customerId);
+    if (!target) throw new Error('Client account not found.');
+    if (!target.fintechState) target.fintechState = getDefaultFintechState();
+    const prevBal = round4(target.fintechState.aethelBalance || 0);
+    const newBal = round4(prevBal + amount);
+    target.fintechState.aethelBalance = newBal;
+    const referenceNumber = generateRef('MNA');
+    const nowIso = new Date().toISOString();
+    const miningLog: MiningActivityRecord = {
+      id: generateId('mlog'),
+      customerId: target.customerId,
+      packageId: 'admin-mining-credit',
+      packageName: 'Admin Mining Coin Credit',
+      durationSeconds: 0,
+      aethelEarned: amount,
+      usdtEquivalent: round2(amount * TOKEN_PRICE_USDT),
+      hashRateTH: 0,
+      startedAt: nowIso,
+      completedAt: nowIso,
+      recordType: 'ADMIN_ADJUSTMENT',
+      referenceNumber,
+      description: cleanDesc,
+      adjustedByEmail: admin.email,
+      idempotencyKey: payload.idempotencyKey || generateId('mna'),
+      balanceBeforeAethel: prevBal,
+      balanceAfterAethel: newBal,
+    };
+    db.miningLogs.unshift({ ...miningLog, userId: target.id });
+    db.notifications.unshift({
+      id: generateId('notif'),
+      userId: target.id,
+      customerId: target.customerId,
+      title: 'Mining Coin Credit Applied',
+      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      type: 'MINING',
+      read: false,
+      timestamp: nowIso,
+    });
+    saveDb(db);
+    return {
+      user: sanitizeUser(target),
+      miningLog,
+      mining: {
+        aethelBalance: newBal,
+        miningActive: Boolean(target.fintechState.mining?.isMining),
+        miningStartedAt: target.fintechState.mining?.sessionStartedAt ?? null,
+        miningLastCheckpointAt: null,
+        miningPackageId: target.fintechState.mining?.activePackageId || 'mp-standard',
+        hashRateTH: BASE_HASH_RATE_TH,
+        ratePerSecond: AETHEL_PER_SECOND,
+        referralsCount: target.fintechState.referralsCount || 0,
+        serverNowMs: Date.now(),
+      },
+      referenceNumber,
+      previousBalanceAethel: prevBal,
+      newBalanceAethel: newBal,
+      message: `Credited +${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC (${referenceNumber}).`,
+    };
+  },
+
+  getAllDeposits: async (token: string | null): Promise<{ deposits: DepositRequest[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      deposits: db.deposits
+        .map(({ userId: _, ...rest }) => rest)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    };
+  },
+
+  approveDeposit: async (token: string | null, id: string, notes?: string) => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    const dep = db.deposits.find((d) => d.id === id);
+    if (!dep) throw new Error('Deposit not found');
+    dep.status = 'CONFIRMED';
+    dep.confirmations = dep.requiredConfirmations || 12;
+    dep.updatedAt = new Date().toISOString();
+    const user = db.users.find((u) => u.id === dep.userId || u.customerId === dep.customerId);
+    let newBal = 0;
+    if (user) {
+      if (!user.fintechState) user.fintechState = getDefaultFintechState();
+      newBal = round2((user.fintechState.sampleBalanceUSDT || 0) + dep.intendedAmountUSD);
+      user.fintechState.sampleBalanceUSDT = newBal;
+      db.ledger.unshift({
+        id: generateId('led'),
+        userId: user.id,
+        customerId: user.customerId,
+        type: 'DEPOSIT_CONFIRMED',
+        amountUSD: dep.intendedAmountUSD,
+        referenceId: dep.id,
+        description: `${dep.currency} Confirmed Deposit: $${dep.intendedAmountUSD} USD`,
+        balanceAfterUSD: newBal,
+        timestamp: dep.updatedAt,
+      });
+    }
+    db.auditLogs = [
+      {
+        id: generateId('aud'),
+        actorId: admin.id,
+        actorEmail: admin.email,
+        actorRole: 'ADMIN',
+        action: 'DEPOSIT_CONFIRMED',
+        targetType: 'DEPOSIT',
+        targetId: id,
+        details: `Approved $${dep.intendedAmountUSD} USD. ${notes || ''}`.trim(),
+        timestamp: dep.updatedAt,
+      },
+      ...(db.auditLogs || []),
+    ];
+    saveDb(db);
+    const { userId: _, ...clean } = dep;
+    return { deposit: clean, message: 'Deposit confirmed.' };
+  },
+
+  rejectDeposit: async (token: string | null, id: string, reason?: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const dep = db.deposits.find((d) => d.id === id);
+    if (!dep) throw new Error('Deposit not found');
+    dep.status = 'REJECTED';
+    dep.rejectionReason = (reason || 'Failed verification').slice(0, 300);
+    dep.updatedAt = new Date().toISOString();
+    saveDb(db);
+    const { userId: _, ...clean } = dep;
+    return { deposit: clean, message: 'Deposit rejected.' };
+  },
+
+  getAdminInvestmentPlans: async (token: string | null): Promise<{ plans: InvestmentPlan[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return { plans: db.investmentPlans?.length ? db.investmentPlans : DEFAULT_INVESTMENT_PLANS };
+  },
+
+  saveInvestmentPlan: async (token: string | null, plan: Partial<InvestmentPlan>) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const list = db.investmentPlans?.length ? [...db.investmentPlans] : [...DEFAULT_INVESTMENT_PLANS];
+    const id = plan.id || generateId('plan');
+    const saved: InvestmentPlan = {
+      id,
+      name: (plan.name || 'Institutional Plan').slice(0, 120),
+      description: (plan.description || '').slice(0, 500),
+      minInvestmentUSD: Number(plan.minInvestmentUSD || 100),
+      maxInvestmentUSD: Number(plan.maxInvestmentUSD || 100000),
+      weeklyRate: Number(plan.weeklyRate || 0.02),
+      durationOptionsWeeks: plan.durationOptionsWeeks || [12, 24],
+      paymentFrequency: plan.paymentFrequency || 'WEEKLY',
+      earlyWithdrawalAllowed: plan.earlyWithdrawalAllowed ?? true,
+      earlyWithdrawalPenaltyPercent: Number(plan.earlyWithdrawalPenaltyPercent ?? 10),
+      riskDisclosure: (plan.riskDisclosure || 'Projected yields are non-guaranteed.').slice(0, 500),
+      status: plan.status || 'ACTIVE',
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex((p) => p.id === id);
+    if (idx >= 0) list[idx] = saved;
+    else list.push(saved);
+    db.investmentPlans = list;
+    saveDb(db);
+    return { plan: saved, message: 'Investment package saved.' };
+  },
+
+  getAllInvestments: async (token: string | null): Promise<{ investments: Investment[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      investments: db.investments
+        .map(({ userId: _, ...rest }) => rest)
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+    };
+  },
+
+  triggerAccrualBatch: async (token: string | null) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    let count = 0;
+    let distributed = 0;
+    const now = new Date();
+    const nextDate = new Date(now.getTime() + 7 * 86400000).toISOString();
+    for (const inv of db.investments) {
+      if (inv.status !== 'ACTIVE') continue;
+      const weeklyReturn = round2(inv.principalAmountUSD * inv.weeklyRate);
+      inv.accumulatedEarningsUSD = round2((inv.accumulatedEarningsUSD || 0) + weeklyReturn);
+      inv.lastAccrualDate = now.toISOString();
+      inv.nextAccrualDate = nextDate;
+      const user = db.users.find((u) => u.id === inv.userId || u.customerId === inv.customerId);
+      if (user) {
+        if (!user.fintechState) user.fintechState = getDefaultFintechState();
+        user.fintechState.sampleBalanceUSDT = round2((user.fintechState.sampleBalanceUSDT || 0) + weeklyReturn);
+        db.ledger.unshift({
+          id: generateId('led'),
+          userId: user.id,
+          customerId: user.customerId,
+          type: 'INVESTMENT_EARNINGS',
+          amountUSD: weeklyReturn,
+          referenceId: inv.id,
+          description: `Audited Return (${(inv.weeklyRate * 100).toFixed(2)}% on $${inv.principalAmountUSD})`,
+          balanceAfterUSD: user.fintechState.sampleBalanceUSDT,
+          timestamp: now.toISOString(),
+        });
+      }
+      count++;
+      distributed += weeklyReturn;
+    }
+    saveDb(db);
+    return {
+      result: { processedCount: count, totalDistributedUSD: round2(distributed) },
+      message: `Accrual batch executed. Distributed $${distributed.toFixed(2)} USD across ${count} active investments.`,
+    };
+  },
+
+  getAllWithdrawals: async (token: string | null): Promise<{ withdrawals: WithdrawalRequest[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      withdrawals: db.withdrawals
+        .map(({ userId: _, ...rest }) => rest)
+        .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()),
+    };
+  },
+
+  approveWithdrawal: async (token: string | null, id: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const w = db.withdrawals.find((item) => item.id === id);
+    if (!w) throw new Error('Withdrawal not found');
+    w.status = 'APPROVED';
+    saveDb(db);
+    const { userId: _, ...clean } = w;
+    return { withdrawal: clean, message: 'Withdrawal approved.' };
+  },
+
+  completeWithdrawal: async (token: string | null, id: string, blockchainTxRef: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const w = db.withdrawals.find((item) => item.id === id);
+    if (!w) throw new Error('Withdrawal not found');
+    w.status = 'COMPLETED';
+    w.blockchainTxRef = blockchainTxRef.slice(0, 160);
+    w.processedAt = new Date().toISOString();
+    saveDb(db);
+    const { userId: _, ...clean } = w;
+    return { withdrawal: clean, message: 'Withdrawal completed.' };
+  },
+
+  rejectWithdrawal: async (token: string | null, id: string, reason: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const w = db.withdrawals.find((item) => item.id === id);
+    if (!w) throw new Error('Withdrawal not found');
+    w.status = 'REJECTED';
+    w.rejectionReason = reason.slice(0, 300);
+    w.processedAt = new Date().toISOString();
+    const user = db.users.find((u) => u.id === w.userId || u.customerId === w.customerId);
+    if (user) {
+      if (!user.fintechState) user.fintechState = getDefaultFintechState();
+      const refundBal = round2((user.fintechState.sampleBalanceUSDT || 0) + w.amountUSD);
+      user.fintechState.sampleBalanceUSDT = refundBal;
+      db.ledger.unshift({
+        id: generateId('led'),
+        userId: user.id,
+        customerId: user.customerId,
+        type: 'WITHDRAWAL_REFUND',
+        amountUSD: w.amountUSD,
+        referenceId: w.id,
+        description: `Withdrawal Rejected & Refunded: ${reason}`,
+        balanceAfterUSD: refundBal,
+        timestamp: w.processedAt,
+      });
+    }
+    saveDb(db);
+    const { userId: _, ...clean } = w;
+    return { withdrawal: clean, message: 'Withdrawal rejected.' };
+  },
+
+  getAdminLoanOffers: async (token: string | null): Promise<{ offers: LoanOffer[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return { offers: db.loanOffers?.length ? db.loanOffers : DEFAULT_LOAN_OFFERS };
+  },
+
+  saveLoanOffer: async (token: string | null, offer: Partial<LoanOffer>) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const list = db.loanOffers?.length ? [...db.loanOffers] : [...DEFAULT_LOAN_OFFERS];
+    const id = offer.id || generateId('loffer');
+    const saved: LoanOffer = {
+      id,
+      name: (offer.name || 'Liquidity Loan').slice(0, 120),
+      description: (offer.description || '').slice(0, 500),
+      minLoanUSD: Math.max(100, Number(offer.minLoanUSD ?? DEFAULT_MIN_LOAN_USD)),
+      maxLoanUSD: Math.min(10000000, Number(offer.maxLoanUSD ?? DEFAULT_MAX_LOAN_USD)),
+      monthlyInterestRatePercent: Number(offer.monthlyInterestRatePercent ?? 1.5),
+      durationOptionsMonths: offer.durationOptionsMonths || [3, 6, 12],
+      repaymentFrequency: offer.repaymentFrequency || 'MONTHLY',
+      eligibilityNote: (offer.eligibilityNote || 'Standard underwriting review.').slice(0, 300),
+      requiresKycVerified: Boolean(offer.requiresKycVerified),
+      requiresCollateral: offer.requiresCollateral !== false,
+      collateralSmallPercent: Math.max(0, Math.min(100, Number(offer.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT))),
+      collateralLargePercent: Math.max(0, Math.min(100, Number(offer.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT))),
+      collateralThresholdUSD: Math.max(0, Number(offer.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD)),
+      minRequiredTransactions: Math.max(0, Math.floor(Number(offer.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS))),
+      minTransactionVolumeUSD: Math.max(0, Number(offer.minTransactionVolumeUSD ?? 0)),
+      lateRepaymentGraceDays: Math.max(0, Math.floor(Number(offer.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS))),
+      lateRepaymentFeePercent: Math.max(0, Number(offer.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT)),
+      lateRepaymentTerms: (offer.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS).slice(0, 400),
+      approvalCriteria: (offer.approvalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA).slice(0, 400),
+      otherConditions: (offer.otherConditions || 'Early repayment permitted with zero penalty.').slice(0, 400),
+      status: offer.status || 'ACTIVE',
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex((o) => o.id === id);
+    if (idx >= 0) list[idx] = saved;
+    else list.push(saved);
+    db.loanOffers = list;
+    saveDb(db);
+    return { offer: saved, message: 'Loan offer saved.' };
+  },
+
+  getAllLoans: async (token: string | null): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      loans: db.loans.map(({ userId: _, ...rest }) => rest),
+      repayments: db.loanRepayments.map(({ userId: _, ...rest }) => rest),
+    };
+  },
+
+  approveLoan: async (token: string | null, id: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    if (loan.collateralRequired && loan.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before approving this loan.');
+    }
+    loan.status = 'APPROVED';
+    loan.updatedAt = new Date().toISOString();
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return { loan: clean, message: 'Loan approved for disbursement.' };
+  },
+
+  requestLoanInfo: async (token: string | null, id: string, question: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    loan.status = 'INFO_REQUESTED';
+    loan.additionalInfoRequested = question.slice(0, 300);
+    loan.updatedAt = new Date().toISOString();
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return { loan: clean, message: 'Additional information requested.' };
+  },
+
+  rejectLoan: async (token: string | null, id: string, reason: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    const now = new Date().toISOString();
+    if (loan.collateralBalanceLocked && Number(loan.collateralRequiredUSD || 0) > 0) {
+      const refundUSD = round2(Number(loan.collateralRequiredUSD));
+      const user = db.users.find((u) => u.id === loan.userId || u.customerId === loan.customerId);
+      if (user) {
+        if (!user.fintechState) user.fintechState = getDefaultFintechState();
+        const newBal = round2((user.fintechState.sampleBalanceUSDT || 0) + refundUSD);
+        user.fintechState.sampleBalanceUSDT = newBal;
+        db.ledger.unshift({
+          id: generateId('led'),
+          userId: user.id,
+          customerId: user.customerId,
+          type: 'LOAN_COLLATERAL_RELEASE',
+          amountUSD: refundUSD,
+          referenceId: loan.id,
+          description: `Collateral Released on Loan Rejection (${loan.referenceNumber}): $${refundUSD.toLocaleString()} USD`,
+          balanceAfterUSD: newBal,
+          timestamp: now,
+        });
+      }
+      loan.collateralBalanceLocked = false;
+      loan.collateralStatus = 'RELEASED';
+      loan.collateralReleasedAt = now;
+    }
+    loan.status = 'REJECTED';
+    loan.rejectionReason = reason.slice(0, 300);
+    loan.updatedAt = now;
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return { loan: clean, message: 'Loan rejected.' };
+  },
+
+  verifyLoanCollateral: async (token: string | null, id: string, decision: 'VERIFY' | 'REJECT', reason?: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    if (!loan.collateralRequired) throw new Error('This loan does not require collateral.');
+    const now = new Date().toISOString();
+    if (decision === 'VERIFY') {
+      loan.collateralStatus = 'VERIFIED';
+      loan.collateralVerifiedAt = now;
+    } else {
+      const rejectMsg = (reason || 'Collateral proof could not be verified.').slice(0, 300);
+      if (loan.collateralBalanceLocked && Number(loan.collateralRequiredUSD || 0) > 0) {
+        const refundUSD = round2(Number(loan.collateralRequiredUSD));
+        const user = db.users.find((u) => u.id === loan.userId || u.customerId === loan.customerId);
+        if (user) {
+          if (!user.fintechState) user.fintechState = getDefaultFintechState();
+          const newBal = round2((user.fintechState.sampleBalanceUSDT || 0) + refundUSD);
+          user.fintechState.sampleBalanceUSDT = newBal;
+          db.ledger.unshift({
+            id: generateId('led'),
+            userId: user.id,
+            customerId: user.customerId,
+            type: 'LOAN_COLLATERAL_RELEASE',
+            amountUSD: refundUSD,
+            referenceId: loan.id,
+            description: `Collateral Pledge Returned (${loan.referenceNumber}): ${rejectMsg}`,
+            balanceAfterUSD: newBal,
+            timestamp: now,
+          });
+        }
+        loan.collateralBalanceLocked = false;
+      }
+      loan.collateralStatus = 'REJECTED';
+      loan.collateralRejectionReason = rejectMsg;
+    }
+    loan.updatedAt = now;
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return {
+      loan: clean,
+      message: decision === 'VERIFY' ? 'Loan collateral verified and secured in custody.' : 'Loan collateral rejected.',
+    };
+  },
+
+  releaseLoanCollateral: async (token: string | null, id: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    const now = new Date().toISOString();
+    const releaseUSD = round2(Number(loan.collateralRequiredUSD || 0));
+    if (loan.collateralBalanceLocked && releaseUSD > 0) {
+      const user = db.users.find((u) => u.id === loan.userId || u.customerId === loan.customerId);
+      if (user) {
+        if (!user.fintechState) user.fintechState = getDefaultFintechState();
+        const newBal = round2((user.fintechState.sampleBalanceUSDT || 0) + releaseUSD);
+        user.fintechState.sampleBalanceUSDT = newBal;
+        db.ledger.unshift({
+          id: generateId('led'),
+          userId: user.id,
+          customerId: user.customerId,
+          type: 'LOAN_COLLATERAL_RELEASE',
+          amountUSD: releaseUSD,
+          referenceId: loan.id,
+          description: `Collateral Released (${loan.referenceNumber}): $${releaseUSD.toLocaleString()} USD`,
+          balanceAfterUSD: newBal,
+          timestamp: now,
+        });
+      }
+      loan.collateralBalanceLocked = false;
+    }
+    loan.collateralStatus = 'RELEASED';
+    loan.collateralReleasedAt = now;
+    loan.updatedAt = now;
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return { loan: clean, message: 'Loan collateral released to client.' };
+  },
+
+  disburseLoan: async (token: string | null, id: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const loan = db.loans.find((l) => l.id === id);
+    if (!loan) throw new Error('Loan not found.');
+    if (loan.collateralRequired && loan.collateralStatus !== 'VERIFIED') {
+      throw new Error('Required collateral must be verified before loan disbursement.');
+    }
+    const now = new Date().toISOString();
+    loan.status = 'ACTIVE';
+    loan.disbursedAt = now;
+    loan.updatedAt = now;
+    const user = db.users.find((u) => u.id === loan.userId || u.customerId === loan.customerId);
+    if (user) {
+      if (!user.fintechState) user.fintechState = getDefaultFintechState();
+      const newBal = round2((user.fintechState.sampleBalanceUSDT || 0) + loan.principalAmountUSD);
+      user.fintechState.sampleBalanceUSDT = newBal;
+      db.ledger.unshift({
+        id: generateId('led'),
+        userId: user.id,
+        customerId: user.customerId,
+        type: 'LOAN_DISBURSED',
+        amountUSD: loan.principalAmountUSD,
+        referenceId: loan.id,
+        description: `Loan Disbursed (${loan.referenceNumber}): $${loan.principalAmountUSD} USD`,
+        balanceAfterUSD: newBal,
+        timestamp: now,
+      });
+    }
+    saveDb(db);
+    const { userId: _, ...clean } = loan;
+    return { loan: clean, message: 'Loan principal disbursed to client available balance.' };
+  },
+
+  getAllTransfers: async (token: string | null): Promise<{ transfers: InternalTransfer[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      transfers: [...db.transfers].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      ),
+    };
+  },
+
+  getAdminMiningPackages: async (token: string | null): Promise<{ packages: MiningPackage[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return { packages: db.miningPackages?.length ? db.miningPackages : DEFAULT_MINING_PACKAGES };
+  },
+
+  saveMiningPackage: async (token: string | null, pkg: Partial<MiningPackage>) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const list = db.miningPackages?.length ? [...db.miningPackages] : [...DEFAULT_MINING_PACKAGES];
+    const id = pkg.id || generateId('mp');
+    const saved: MiningPackage = {
+      id,
+      name: (pkg.name || 'Validator Node').slice(0, 120),
+      description: (pkg.description || '').slice(0, 400),
+      hashRateTH: Number(pkg.hashRateTH || 1.45),
+      multiplier: Number(pkg.multiplier || 1.0),
+      dailyCapUSDT: Number(pkg.dailyCapUSDT || 5.0),
+      durationHours: Number(pkg.durationHours || 24),
+      minAccountBalanceUSD: Number(pkg.minAccountBalanceUSD || 0),
+      status: pkg.status || 'ACTIVE',
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex((p) => p.id === id);
+    if (idx >= 0) list[idx] = saved;
+    else list.push(saved);
+    db.miningPackages = list;
+    saveDb(db);
+    return { package: saved, message: 'Mining package saved.' };
+  },
+
+  getAllMiningLogs: async (token: string | null): Promise<{ logs: MiningActivityRecord[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      logs: db.miningLogs
+        .map(({ userId: _, ...rest }) => rest)
+        .sort((a, b) => new Date(b.completedAt).getTime() - new Date(a.completedAt).getTime()),
+    };
+  },
+
+  getAllLedger: async (token: string | null): Promise<{ ledger: LedgerEntry[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      ledger: db.ledger
+        .map(({ userId: _, ...rest }) => rest)
+        .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()),
+    };
+  },
+
+  sendAdminNotification: async (
+    token: string | null,
+    payload: { customerId: string | 'ALL'; title: string; message: string; type?: NotificationItem['type'] }
+  ) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const clients = db.users.filter((u) => u.role === 'CLIENT');
+    const targets =
+      payload.customerId === 'ALL'
+        ? clients
+        : clients.filter((c) => c.customerId === payload.customerId);
+    const now = new Date().toISOString();
+    for (const c of targets) {
+      db.notifications.unshift({
+        id: generateId('notif'),
+        userId: c.id,
+        customerId: c.customerId,
+        title: payload.title.slice(0, 120),
+        message: payload.message.slice(0, 500),
+        type: payload.type || 'SYSTEM',
+        read: false,
+        timestamp: now,
+      });
+    }
+    saveDb(db);
+    return { count: targets.length, message: `Notification sent to ${targets.length} client(s).` };
+  },
+
+  getAllWallets: async (
+    token: string | null,
+    defaultWallets: CryptoWallet[]
+  ): Promise<{ wallets: CryptoWallet[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return { wallets: db.wallets?.length ? db.wallets : defaultWallets };
+  },
+
+  saveWallet: async (
+    token: string | null,
+    wallet: Partial<CryptoWallet>,
+    defaultWallets: CryptoWallet[]
+  ) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const list = db.wallets?.length ? [...db.wallets] : [...defaultWallets];
+    const id = wallet.id || generateId('wal');
+    const saved: CryptoWallet = {
+      id,
+      currency: wallet.currency || 'USDT',
+      network: (wallet.network || 'Ethereum (ERC-20)').slice(0, 100),
+      address: (wallet.address || '').slice(0, 200),
+      qrCodeNote: (wallet.qrCodeNote || 'Official institutional deposit channel.').slice(0, 500),
+      isActive: wallet.isActive !== false,
+      minDepositUSD: Number(wallet.minDepositUSD || 100),
+      requiredConfirmations: Number(
+        wallet.requiredConfirmations ||
+          getDefaultConfirmationsForChannel((wallet.currency || 'USDT') as any, wallet.network || '')
+      ),
+      updatedAt: new Date().toISOString(),
+    };
+    const idx = list.findIndex((w) => w.id === id);
+    if (idx >= 0) list[idx] = saved;
+    else list.push(saved);
+    db.wallets = list;
+    saveDb(db);
+    return { wallet: saved, message: 'Wallet saved successfully.' };
+  },
+
+  updateSettings: async (
+    token: string | null,
+    settings: Partial<PlatformSettings>,
+    defaultSettings: PlatformSettings
+  ) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const merged: PlatformSettings = { ...(db.settings || defaultSettings), ...settings };
+    db.settings = merged;
+    saveDb(db);
+    return { settings: merged, message: 'Platform settings updated.' };
+  },
+
+  getAuditLogs: async (token: string | null): Promise<{ auditLogs: AuditLogItem[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      auditLogs: [...(db.auditLogs || [])].sort(
+        (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+      ),
+    };
+  },
+
+  getAdminSupportThreads: async (token: string | null): Promise<{ threads: SupportThread[] }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    return {
+      threads: [...db.supportThreads].sort(
+        (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()
+      ),
+    };
+  },
+
+  getAdminSupportMessages: async (
+    token: string | null,
+    clientIdentifier: string,
+    markRead = true
+  ): Promise<{ thread: SupportThread | null; messages: SupportMessage[]; client: User | null }> => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const target = db.users.find((u) => u.id === clientIdentifier || u.customerId === clientIdentifier);
+    const cid = target?.customerId || clientIdentifier;
+    const thread = db.supportThreads.find((t) => t.customerId === cid || t.id === clientIdentifier) || null;
+    const messages = db.supportMessages
+      .filter((m) => m.customerId === cid || m.threadId === clientIdentifier)
+      .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    if (markRead && thread && thread.unreadByAdminCount > 0) {
+      thread.unreadByAdminCount = 0;
+      messages.forEach((m) => {
+        if (m.senderRole === 'CLIENT') m.readByAdmin = true;
+      });
+      saveDb(db);
+    }
+    return { thread, messages, client: target ? sanitizeUser(target) : null };
+  },
+
+  markSupportThreadReadByAdmin: async (token: string | null, clientIdentifier: string) => {
+    const db = await loadDb();
+    await requireAdmin(db, token);
+    const thread = db.supportThreads.find((t) => t.customerId === clientIdentifier || t.id === clientIdentifier) || null;
+    if (thread && thread.unreadByAdminCount > 0) {
+      thread.unreadByAdminCount = 0;
+      saveDb(db);
+    }
+    return { thread };
+  },
+
+  sendAdminSupportReply: async (
+    token: string | null,
+    clientIdentifier: string,
+    body: string
+  ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
+    const db = await loadDb();
+    const admin = await requireAdmin(db, token);
+    const cleanBody = body.trim().slice(0, 2000);
+    if (!cleanBody) throw new Error('Please enter a reply message.');
+    const target = db.users.find((u) => u.id === clientIdentifier || u.customerId === clientIdentifier);
+    if (!target) throw new Error('Client account not found.');
+    const nowIso = new Date().toISOString();
+    let thread = db.supportThreads.find((t) => t.customerId === target.customerId);
+    if (!thread) {
+      thread = {
+        id: target.customerId,
+        userId: target.id,
+        customerId: target.customerId,
+        clientName: target.fullName,
+        clientEmail: target.email,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'ADMIN',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: 0,
+        unreadByClientCount: 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      db.supportThreads.push(thread);
+    } else {
+      thread.lastMessagePreview = cleanBody.slice(0, 180);
+      thread.lastMessageSenderRole = 'ADMIN';
+      thread.lastMessageAt = nowIso;
+      thread.unreadByAdminCount = 0;
+      thread.unreadByClientCount = (thread.unreadByClientCount || 0) + 1;
+      thread.updatedAt = nowIso;
+    }
+    const message: SupportMessage = {
+      id: generateId('msg'),
+      threadId: thread.id,
+      userId: target.id,
+      customerId: target.customerId,
+      senderId: admin.id,
+      senderName: admin.fullName || 'HSBC Support',
+      senderRole: 'ADMIN',
+      body: cleanBody,
+      readByAdmin: true,
+      readByClient: false,
+      createdAt: nowIso,
     };
     db.supportMessages.push(message);
     saveDb(db);

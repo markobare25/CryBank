@@ -12,10 +12,10 @@
       "status": "ACTIVE",
       "twoFactorEnabled": true,
       "createdAt": "2026-01-10T08:00:00.000Z",
-      "salt": "6613962d94a4f1e366b16a5eaf413192",
-      "passwordHash": "ca8a7bec921d5ab9bcd493478411424d314a96b87f699ee9a433c5729c56ecf160ff8915ca8afa194b0f12431940ebf5b06d4861cdc877024915f2c411310326",
+      "salt": "8bec6d00579df649a1fb7f5b3bdcb0e3",
+      "passwordHash": "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b",
       "passwordUnclaimed": false,
-      "passwordRotated": true,
+      "passwordRotated": false,
       "isVerified": true
     }
   ],
@@ -374,6 +374,17 @@
       "targetId": "CLT-8921",
       "details": "Administrator permanently deleted client account Test Client Legal (kyc_verify_tmp_1796905826247@example.com).",
       "timestamp": "2026-12-10T12:30:35.939Z"
+    },
+    {
+      "id": "aud-mxhkjk27-33jcw",
+      "actorId": "usr-admin-01",
+      "actorEmail": "markobare25@gmail.com",
+      "actorRole": "ADMIN",
+      "action": "ADMIN_LOGIN",
+      "targetType": "AUTH",
+      "targetId": "ADM-001",
+      "details": "Super Administrator authenticated via /admin portal.",
+      "timestamp": "2026-12-10T13:04:16.975Z"
     }
   ],
   "supportThreads": [],
