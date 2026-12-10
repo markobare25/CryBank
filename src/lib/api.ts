@@ -31,6 +31,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { auth, db, authPersistenceReady, handleFirestoreError, OperationType } from './firebase.ts';
+import { localFallback } from './localFallback.ts';
 import type {
   User,
   KycVerificationData,
@@ -124,7 +125,7 @@ function notifySessionRevoked(reason: string) {
   });
 }
 
-export type AuthSessionMode = 'firebase' | 'server';
+export type AuthSessionMode = 'firebase' | 'server' | 'local';
 
 const memoryAuthStorage: Record<string, string> = {};
 
@@ -177,6 +178,9 @@ class BackendUnavailableError extends Error {
 const isServerSession = () =>
   !auth.currentUser && authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
 
+const isLocalSession = () =>
+  !auth.currentUser && authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
+
 const UNAUTHENTICATED_API_PATHS = new Set([
   '/api/auth/login',
   '/api/auth/register',
@@ -204,7 +208,7 @@ async function serverFetch<T>(path: string, init: RequestInit = {}): Promise<T> 
   }
   const contentType = res.headers.get('content-type') || '';
   const isJson = contentType.includes('application/json');
-  if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 502)) {
+  if (!isJson && (res.ok || res.status === 404 || res.status === 405 || res.status >= 500)) {
     throw new BackendUnavailableError(res.status);
   }
   const data = isJson ? await res.json().catch(() => ({})) : {};
@@ -430,7 +434,7 @@ export function mapFirebaseAuthError(err: any): string {
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Incorrect email or password.';
+      return 'Invalid email or password.';
     case 'auth/weak-password':
       return 'Password must be at least 6 characters.';
     case 'auth/invalid-email':
@@ -1314,7 +1318,7 @@ export const api = {
 
     try {
       await authPersistenceReady;
-      const cred = await createUserWithEmailAndPassword(auth, trimmedEmail, payload.password);
+      const cred = await createUserWithEmailAndPassword(auth, emailKey, payload.password);
       if (cleanName) {
         await updateProfile(cred.user, { displayName: cleanName });
       }
@@ -1333,7 +1337,8 @@ export const api = {
       if (
         err?.code === 'auth/operation-not-allowed' ||
         err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error'
+        err?.code === 'auth/internal-error' ||
+        err?.code === 'auth/configuration-not-found'
       ) {
         try {
           const res = await serverFetch<{ user: User; token: string; message: string }>(
@@ -1342,7 +1347,7 @@ export const api = {
               method: 'POST',
               body: JSON.stringify({
                 fullName: cleanName,
-                email: trimmedEmail,
+                email: emailKey,
                 phone: payload.phone,
                 country: payload.country,
                 password: payload.password,
@@ -1353,12 +1358,26 @@ export const api = {
               }),
             }
           );
+          if (auth.currentUser) {
+            await signOut(auth).catch(() => {});
+          }
           authStorage.setMode('server');
           authStorage.setToken(res.token);
           return res;
         } catch (serverErr: any) {
           if (serverErr instanceof BackendUnavailableError) {
-            throw new Error('Unable to connect to the central server. Please try again.');
+            const localRes = await localFallback.register({
+              ...payload,
+              fullName: cleanName,
+              email: emailKey,
+              referralCode: cleanReferral,
+            });
+            if (auth.currentUser) {
+              await signOut(auth).catch(() => {});
+            }
+            authStorage.setMode('local');
+            authStorage.setToken(localRes.token);
+            return localRes;
           }
           throw serverErr;
         }
@@ -1371,9 +1390,61 @@ export const api = {
   },
 
   login: async (payload: { email: string; password: string }) => {
+    const cleanEmail = payload.email.trim().toLowerCase();
+    if (!cleanEmail || !payload.password) {
+      throw new Error('Invalid email or password.');
+    }
+
+    const tryServerOrLocalLogin = async (): Promise<{ user: User; token: string; message: string }> => {
+      try {
+        const res = await serverFetch<{ user: User; token: string; message: string }>(
+          '/api/auth/login',
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              email: cleanEmail,
+              password: payload.password,
+            }),
+          }
+        );
+        if (auth.currentUser) {
+          await signOut(auth).catch(() => {});
+        }
+        authStorage.setMode('server');
+        authStorage.setToken(res.token);
+        return res;
+      } catch (serverErr: any) {
+        const msg = String(serverErr?.message || '');
+        if (
+          !(serverErr instanceof BackendUnavailableError) &&
+          (msg.toLowerCase().includes('suspended') || msg.toLowerCase().includes('restricted'))
+        ) {
+          throw serverErr;
+        }
+        try {
+          const localRes = await localFallback.login({
+            email: cleanEmail,
+            password: payload.password,
+          });
+          if (auth.currentUser) {
+            await signOut(auth).catch(() => {});
+          }
+          authStorage.setMode('local');
+          authStorage.setToken(localRes.token);
+          return localRes;
+        } catch (localErr: any) {
+          const localMsg = String(localErr?.message || '');
+          if (localMsg.toLowerCase().includes('suspended') || localMsg.toLowerCase().includes('restricted')) {
+            throw localErr;
+          }
+          throw new Error('Invalid email or password.');
+        }
+      }
+    };
+
     try {
       await authPersistenceReady;
-      const cred = await signInWithEmailAndPassword(auth, payload.email.trim(), payload.password);
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
       const { user } = await ensureUserProfile(cred.user);
       if (user.status === 'SUSPENDED') {
         await signOut(auth);
@@ -1384,33 +1455,29 @@ export const api = {
       authStorage.setToken(token);
       return { user, token, message: 'Authenticated successfully.' };
     } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/invalid-email') {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (code === 'auth/too-many-requests') {
+        throw new Error('Too many attempts. Please wait a moment and try again.');
+      }
+      if (code === 'auth/user-disabled') {
+        throw new Error('This account has been disabled.');
+      }
       if (
-        err?.code === 'auth/operation-not-allowed' ||
-        err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error'
+        code === 'auth/operation-not-allowed' ||
+        code === 'auth/network-request-failed' ||
+        code === 'auth/internal-error' ||
+        code === 'auth/configuration-not-found' ||
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found'
       ) {
-        try {
-          const res = await serverFetch<{ user: User; token: string; message: string }>(
-            '/api/auth/login',
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                email: payload.email.trim(),
-                password: payload.password,
-              }),
-            }
-          );
-          authStorage.setMode('server');
-          authStorage.setToken(res.token);
-          return res;
-        } catch (serverErr: any) {
-          if (serverErr instanceof BackendUnavailableError) {
-            throw new Error('Unable to connect to the central server. Please try again.');
-          }
-          throw serverErr;
-        }
+        return await tryServerOrLocalLogin();
       }
       if (err?.message?.startsWith('{')) throw err;
+      if (err instanceof Error && !code) throw err;
       throw new Error(mapFirebaseAuthError(err));
     }
   },
@@ -1580,6 +1647,9 @@ export const api = {
     if (isServerSession()) {
       return await serverFetch<{ user: User }>('/api/auth/me');
     }
+    if (isLocalSession()) {
+      return await localFallback.getMe(authStorage.getToken());
+    }
     throw new Error('Not authenticated');
   },
 
@@ -1594,6 +1664,9 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify(updates),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.updateProfile(authStorage.getToken(), updates);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const cleanUpdates = stripUndefined({
@@ -1628,6 +1701,9 @@ export const api = {
       const res = await serverFetch<{ state: Partial<UserFintechState> }>('/api/client/fintech-state');
       return res.state;
     }
+    if (isLocalSession()) {
+      return await localFallback.getFintechState(authStorage.getToken());
+    }
     return null;
   },
 
@@ -1638,29 +1714,36 @@ export const api = {
         method: 'PUT',
         body: JSON.stringify({ referralsCount: state.referralsCount }),
       });
+      return;
+    }
+    if (!fbUser && isLocalSession()) {
+      await localFallback.saveFintechState(authStorage.getToken(), state);
     }
   },
 
   forgotPassword: async (email: string) => {
+    const cleanEmail = email.trim().toLowerCase();
     try {
-      await sendPasswordResetEmail(auth, email.trim());
+      await sendPasswordResetEmail(auth, cleanEmail);
       return {
-        message: `Password recovery link sent to ${email.trim()}. Please check your inbox and spam folder.`,
+        message: `Password recovery link sent to ${cleanEmail}. Please check your inbox and spam folder.`,
       };
     } catch (err: any) {
       if (
         err?.code === 'auth/operation-not-allowed' ||
         err?.code === 'auth/network-request-failed' ||
-        err?.code === 'auth/internal-error'
+        err?.code === 'auth/internal-error' ||
+        err?.code === 'auth/configuration-not-found' ||
+        err?.code === 'auth/user-not-found'
       ) {
         try {
           return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
             method: 'POST',
-            body: JSON.stringify({ email: email.trim() }),
+            body: JSON.stringify({ email: cleanEmail }),
           });
         } catch (serverErr) {
           if (serverErr instanceof BackendUnavailableError) {
-            throw new Error('Unable to connect to the central server. Please try again.');
+            return await localFallback.forgotPassword(cleanEmail);
           }
           throw serverErr;
         }
@@ -1672,6 +1755,9 @@ export const api = {
   submitKyc: async () => {
     if (isServerSession()) {
       return await serverFetch<{ user: User; message: string }>('/api/auth/kyc/submit', { method: 'POST' });
+    }
+    if (isLocalSession()) {
+      return await localFallback.submitKyc(authStorage.getToken());
     }
     const { fbUser, user } = await getCurrentUserProfile();
     await updateDoc(doc(db, 'users', fbUser.uid), {
@@ -1690,6 +1776,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(details),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.completeIdentityVerification(authStorage.getToken(), details);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const verifiedAt = new Date().toISOString();
@@ -1752,6 +1841,7 @@ export const api = {
   // --- Client Wallets & Deposits ---
   getWallets: async (): Promise<{ wallets: CryptoWallet[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/wallets');
+    if (isLocalSession()) return { wallets: DEFAULT_WALLETS.filter((w) => w.isActive) };
     try {
       const snap = await getDocs(query(collection(db, 'wallets'), where('isActive', '==', true), limit(25)));
       if (snap.empty) return { wallets: DEFAULT_WALLETS };
@@ -1779,6 +1869,7 @@ export const api = {
 
   getDeposits: async (): Promise<{ deposits: DepositRequest[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/deposits');
+    if (isLocalSession()) return await localFallback.getDeposits(authStorage.getToken());
     const fbUser = requireCurrentUser();
     try {
       const snap = await getDocs(
@@ -1813,6 +1904,10 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      const { settings } = await api.getSettings();
+      return await localFallback.submitDeposit(authStorage.getToken(), payload as any, settings);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     if (!isUserVerified(user)) {
@@ -1949,6 +2044,9 @@ export const api = {
         { method: 'PUT', body: JSON.stringify(payload) }
       );
     }
+    if (isLocalSession()) {
+      return await localFallback.updateDepositTxHash(authStorage.getToken(), id, payload);
+    }
     requireCurrentUser();
     const cleanTx = payload.txHash.trim().slice(0, 160);
     const updates = stripUndefined({
@@ -1983,6 +2081,7 @@ export const api = {
   // --- Client Investment Plans & Investments ---
   getInvestmentPlans: async (): Promise<{ plans: InvestmentPlan[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/investment-plans');
+    if (isLocalSession()) return await localFallback.getInvestmentPlans();
     try {
       const snap = await getDocs(
         query(collection(db, 'investmentPlans'), where('status', '==', 'ACTIVE'), limit(30))
@@ -2002,6 +2101,7 @@ export const api = {
 
   getInvestments: async (): Promise<{ investments: Investment[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/investments');
+    if (isLocalSession()) return await localFallback.getInvestments(authStorage.getToken());
     const fbUser = requireCurrentUser();
     try {
       const snap = await getDocs(
@@ -2028,6 +2128,10 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      const { settings } = await api.getSettings();
+      return await localFallback.activateInvestment(authStorage.getToken(), payload, settings);
     }
     if (!payload.termsAccepted) throw new Error('You must review and accept the HSBC Investment Agreement.');
 
@@ -2163,6 +2267,9 @@ export const api = {
         body: JSON.stringify({ mode }),
       });
     }
+    if (isLocalSession()) {
+      return await localFallback.withdrawInvestment(authStorage.getToken(), investmentId, mode);
+    }
     const { fbUser, user, raw } = await getCurrentUserProfile();
     const invRef = doc(db, 'investments', investmentId);
     const invSnap = await getDoc(invRef);
@@ -2226,6 +2333,7 @@ export const api = {
   // --- Withdrawal Methods & Withdrawals ---
   getWithdrawalMethods: async (): Promise<{ methods: WithdrawalMethod[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/withdrawal-methods');
+    if (isLocalSession()) return await localFallback.getWithdrawalMethods(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'withdrawalMethods'), where('userId', '==', fbUser.uid), limit(25))
@@ -2252,6 +2360,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.saveWithdrawalMethod(authStorage.getToken(), payload);
     }
     const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
     if (!addrCheck.valid) {
@@ -2286,6 +2397,9 @@ export const api = {
     if (isServerSession()) {
       return await serverFetch<{ success: boolean }>(`/api/client/withdrawal-methods/${id}`, { method: 'DELETE' });
     }
+    if (isLocalSession()) {
+      return await localFallback.deleteWithdrawalMethod(authStorage.getToken(), id);
+    }
     requireCurrentUser();
     await deleteDoc(doc(db, 'withdrawalMethods', id));
     return { success: true };
@@ -2293,6 +2407,7 @@ export const api = {
 
   getWithdrawals: async (): Promise<{ withdrawals: WithdrawalRequest[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/withdrawals');
+    if (isLocalSession()) return await localFallback.getWithdrawals(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'withdrawals'), where('userId', '==', fbUser.uid), limit(100))
@@ -2316,6 +2431,10 @@ export const api = {
         '/api/client/withdrawals',
         { method: 'POST', body: JSON.stringify(payload) }
       );
+    }
+    if (isLocalSession()) {
+      const { settings } = await api.getSettings();
+      return await localFallback.submitWithdrawal(authStorage.getToken(), payload, settings);
     }
     const addrCheck = validateCryptoAddress(payload.currency, payload.network, payload.destinationAddress);
     if (!addrCheck.valid) {
@@ -2409,6 +2528,7 @@ export const api = {
   // --- Client Loans ---
   getLoanOffers: async (): Promise<{ offers: LoanOffer[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/loan-offers');
+    if (isLocalSession()) return await localFallback.getLoanOffers();
     try {
       const snap = await getDocs(
         query(collection(db, 'loanOffers'), where('status', '==', 'ACTIVE'), limit(20))
@@ -2424,6 +2544,7 @@ export const api = {
 
   getLoans: async (): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/loans');
+    if (isLocalSession()) return await localFallback.getLoans(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const [loansSnap, repSnap] = await Promise.all([
       getDocs(query(collection(db, 'loans'), where('userId', '==', fbUser.uid), limit(50))),
@@ -2449,6 +2570,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ offerId }),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.assessLoanLimit(authStorage.getToken(), offerId);
     }
     const { user } = await getCurrentUserProfile();
     const [{ offers }, { ledger }, { overview }, { repayments }, settings] = await Promise.all([
@@ -2483,6 +2607,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.applyForLoan(authStorage.getToken(), payload);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const [{ offers }, { ledger }, { overview }, { repayments }, settings] = await Promise.all([
@@ -2646,6 +2773,9 @@ export const api = {
         { method: 'POST', body: JSON.stringify(payload) }
       );
     }
+    if (isLocalSession()) {
+      return await localFallback.submitLoanCollateral(authStorage.getToken(), loanId, payload);
+    }
     const { fbUser, user } = await getCurrentUserProfile();
     const loanRef = doc(db, 'loans', loanId);
     const loanSnap = await getDoc(loanRef);
@@ -2733,6 +2863,9 @@ export const api = {
         { method: 'POST', body: JSON.stringify({ response }) }
       );
     }
+    if (isLocalSession()) {
+      return await localFallback.respondLoanInfo(authStorage.getToken(), loanId, response);
+    }
     requireCurrentUser();
     const loanRef = doc(db, 'loans', loanId);
     await updateDoc(loanRef, {
@@ -2750,6 +2883,9 @@ export const api = {
         `/api/client/loans/${loanId}/repay`,
         { method: 'POST', body: JSON.stringify({ amountUSD, note }) }
       );
+    }
+    if (isLocalSession()) {
+      return await localFallback.repayLoan(authStorage.getToken(), loanId, amountUSD, note);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const loanRef = doc(db, 'loans', loanId);
@@ -2828,6 +2964,9 @@ export const api = {
     if (isServerSession()) {
       return await serverFetch(`/api/client/transfers/lookup?identifier=${encodeURIComponent(identifier)}`);
     }
+    if (isLocalSession()) {
+      return await localFallback.lookupTransferRecipient(authStorage.getToken(), identifier);
+    }
     const { fbUser } = await getCurrentUserProfile();
     const clean = identifier.trim();
     const lookupId = clean.includes('@') ? emailToDirectoryKey(clean) : clean.toUpperCase();
@@ -2847,6 +2986,7 @@ export const api = {
 
   getTransfers: async (): Promise<{ transfers: InternalTransfer[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/transfers');
+    if (isLocalSession()) return await localFallback.getTransfers(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const [sentSnap, recvSnap] = await Promise.all([
       getDocs(query(collection(db, 'transfers'), where('senderUserId', '==', fbUser.uid), limit(50))),
@@ -2872,6 +3012,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.executeTransfer(authStorage.getToken(), payload);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const clean = payload.recipientIdentifier.trim();
@@ -2964,6 +3107,9 @@ export const api = {
   getMiningState: async (): Promise<{ mining: PersistentMiningStatus }> => {
     if (isServerSession()) {
       return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state');
+    }
+    if (isLocalSession()) {
+      return await localFallback.getMiningState(authStorage.getToken());
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const [{ packages }, serverNowMs] = await Promise.all([
@@ -3103,6 +3249,9 @@ export const api = {
         body: JSON.stringify({ packageId }),
       });
     }
+    if (isLocalSession()) {
+      return await localFallback.startMining(authStorage.getToken(), packageId);
+    }
     const { fbUser, raw } = await getCurrentUserProfile();
     if (raw.miningActive) {
       const settled = await api.getMiningState();
@@ -3188,6 +3337,9 @@ export const api = {
         method: 'POST',
       });
     }
+    if (isLocalSession()) {
+      return await localFallback.syncMining(authStorage.getToken());
+    }
     return await api.getMiningState();
   },
 
@@ -3196,6 +3348,9 @@ export const api = {
       return await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/stop', {
         method: 'POST',
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.stopMining(authStorage.getToken());
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const [{ packages }, serverNowMs] = await Promise.all([
@@ -3289,6 +3444,7 @@ export const api = {
 
   getMiningPackages: async (): Promise<{ packages: MiningPackage[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/mining/packages');
+    if (isLocalSession()) return await localFallback.getMiningPackages();
     try {
       const snap = await getDocs(
         query(collection(db, 'miningPackages'), where('status', '==', 'ACTIVE'), limit(20))
@@ -3308,6 +3464,7 @@ export const api = {
 
   getMiningLogs: async (): Promise<{ logs: MiningActivityRecord[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/mining/logs');
+    if (isLocalSession()) return await localFallback.getMiningLogs(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'miningLogs'), where('userId', '==', fbUser.uid), limit(50))
@@ -3336,6 +3493,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.recordMiningLog(authStorage.getToken(), payload);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const id = generateId('mlog');
@@ -3366,6 +3526,7 @@ export const api = {
   // --- Ledger, Notifications & Overview ---
   getLedger: async (): Promise<{ ledger: LedgerEntry[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/ledger');
+    if (isLocalSession()) return await localFallback.getLedger(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'ledger'), where('userId', '==', fbUser.uid), limit(200))
@@ -3379,6 +3540,7 @@ export const api = {
 
   getNotifications: async (): Promise<{ notifications: NotificationItem[] }> => {
     if (isServerSession()) return await serverFetch('/api/client/notifications');
+    if (isLocalSession()) return await localFallback.getNotifications(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'notifications'), where('userId', '==', fbUser.uid), limit(100))
@@ -3403,6 +3565,7 @@ export const api = {
 
   markNotificationRead: async (id: string) => {
     if (isServerSession()) return await serverFetch(`/api/client/notifications/${id}/read`, { method: 'PUT' });
+    if (isLocalSession()) return await localFallback.markNotificationRead(authStorage.getToken(), id);
     requireCurrentUser();
     await updateDoc(doc(db, 'notifications', id), { read: true, updatedAt: serverTimestamp() });
     return { success: true };
@@ -3410,6 +3573,7 @@ export const api = {
 
   markAllNotificationsRead: async () => {
     if (isServerSession()) return await serverFetch('/api/client/notifications/read-all', { method: 'PUT' });
+    if (isLocalSession()) return await localFallback.markAllNotificationsRead(authStorage.getToken());
     const fbUser = requireCurrentUser();
     const snap = await getDocs(
       query(collection(db, 'notifications'), where('userId', '==', fbUser.uid), limit(100))
@@ -3427,6 +3591,10 @@ export const api = {
       return await serverFetch<{ overview: ClientFinancialOverview; settings: PlatformSettings }>(
         '/api/client/overview'
       );
+    }
+    if (isLocalSession()) {
+      const { settings } = await api.getSettings();
+      return await localFallback.getOverview(authStorage.getToken(), settings);
     }
     const { fbUser, raw } = await getCurrentUserProfile();
     const [{ deposits }, { investments }, { withdrawals }, { loans }, { transfers }, { ledger }, settings] =
@@ -3456,6 +3624,9 @@ export const api = {
   getReferrals: async (): Promise<ReferralSummary> => {
     if (isServerSession()) {
       return await serverFetch<ReferralSummary>('/api/client/referrals');
+    }
+    if (isLocalSession()) {
+      return await localFallback.getReferrals(authStorage.getToken());
     }
     const { fbUser, user } = await getCurrentUserProfile();
     const ownReferralCode = user.ownReferralCode || generateOwnReferralCode(user.customerId, fbUser.uid);
@@ -3504,6 +3675,9 @@ export const api = {
     if (isServerSession()) {
       return await serverFetch(`/api/client/support/messages?markRead=${markRead ? 'true' : 'false'}`);
     }
+    if (isLocalSession()) {
+      return await localFallback.getClientSupportMessages(authStorage.getToken(), markRead);
+    }
     const fbUser = requireCurrentUser();
     const threadRef = doc(db, 'supportThreads', fbUser.uid);
     const [threadSnap, msgSnap] = await Promise.all([
@@ -3536,6 +3710,9 @@ export const api = {
         method: 'POST',
         body: JSON.stringify({ body, subject }),
       });
+    }
+    if (isLocalSession()) {
+      return await localFallback.sendClientSupportMessage(authStorage.getToken(), body, subject);
     }
     const { fbUser, user } = await getCurrentUserProfile();
     if (user.status === 'SUSPENDED') {

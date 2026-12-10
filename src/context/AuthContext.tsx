@@ -43,7 +43,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshUser = useCallback(async () => {
     const mode = authStorage.getMode();
-    const hasTokenSession = mode === 'server' && Boolean(authStorage.getToken());
+    const hasTokenSession =
+      (mode === 'server' || mode === 'local') && Boolean(authStorage.getToken());
     if (!auth.currentUser && !hasTokenSession) {
       setUser(null);
       setIsLoading(false);
@@ -90,11 +91,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
         if (!fbUser) {
           const mode = authStorage.getMode();
-          if (mode === 'server' && authStorage.getToken()) {
+          if ((mode === 'server' || mode === 'local') && authStorage.getToken()) {
             try {
               const res = await api.getMe();
               const activeMode = authStorage.getMode();
-              if (!mounted || activeMode !== 'server' || !authStorage.getToken()) {
+              if (
+                !mounted ||
+                (activeMode !== 'server' && activeMode !== 'local') ||
+                !authStorage.getToken()
+              ) {
                 return;
               }
               if (res.user.status === 'SUSPENDED') {

@@ -775,7 +775,8 @@ class StorageEngine {
   // --- Auth & Users ---
 
   public findUserByEmail(email: string) {
-    return this.data.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+    const clean = email.trim().toLowerCase();
+    return this.data.users.find((u) => u.email.trim().toLowerCase() === clean);
   }
 
   public findUserByCustomerId(customerId: string) {
@@ -1175,9 +1176,9 @@ class StorageEngine {
   }
 
   public loginUser(email: string, password: string): { user: User; token: string } {
-    const userRecord = this.findUserByEmail(email.trim());
+    const userRecord = this.findUserByEmail(email.trim().toLowerCase());
     if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash || !userRecord.salt) {
-      throw new Error('Incorrect email or password.');
+      throw new Error('Invalid email or password.');
     }
     if (userRecord.status === 'SUSPENDED') {
       throw new Error('This account has been suspended by compliance oversight. Please contact support.');
@@ -1185,7 +1186,7 @@ class StorageEngine {
 
     const computed = hashPassword(password, userRecord.salt);
     if (!timingSafeTextEqual(computed, userRecord.passwordHash)) {
-      throw new Error('Incorrect email or password.');
+      throw new Error('Invalid email or password.');
     }
 
     this.logAudit({

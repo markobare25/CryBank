@@ -78,10 +78,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     setLoading(true);
     setError(null);
     try {
-      const u = await login(loginEmail.trim(), loginPassword);
+      const u = await login(loginEmail.trim().toLowerCase(), loginPassword);
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
-      setError(err?.message || 'Incorrect email or password.');
+      setError(err?.message || 'Invalid email or password.');
     } finally {
       setLoading(false);
     }
@@ -118,7 +118,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       const fullPhone = `${selectedCountry.dialCode} ${cleanLocalPhone || phoneNumber.trim()}`;
       const u = await register({
         fullName: fullName.trim(),
-        email: email.trim(),
+        email: email.trim().toLowerCase(),
         phone: fullPhone,
         country: selectedCountry.name,
         password,

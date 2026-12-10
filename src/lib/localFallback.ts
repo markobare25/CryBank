@@ -232,7 +232,7 @@ async function loadDb(): Promise<LocalDbSchema> {
           .filter((u) => !legacyDemoIds.has(u.id))
           .map((u) => ({
             ...u,
-            isVerified: Boolean(u.isVerified ?? u.kycStatus === 'VERIFIED'),
+            isVerified: Boolean(u.isVerified || u.kycStatus === 'VERIFIED'),
           }));
         const adminAdded = false;
         const filteredLedger = Array.isArray(parsed.ledger)
@@ -394,7 +394,7 @@ export const localFallback = {
     if (payload.termsAccepted === false || payload.privacyAccepted === false) {
       throw new Error('You must accept both the Terms & Conditions and Privacy Policy.');
     }
-    if (db.users.some((u) => u.email.toLowerCase() === cleanEmail)) {
+    if (db.users.some((u) => u.email.trim().toLowerCase() === cleanEmail)) {
       throw new Error('Email already in use. Please sign in instead.');
     }
 
@@ -493,13 +493,13 @@ export const localFallback = {
   login: async (payload: { email: string; password: string }) => {
     const db = await loadDb();
     const cleanEmail = payload.email.trim().toLowerCase();
-    const record = db.users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (!record) throw new Error('Incorrect email or password.');
+    const record = db.users.find((u) => u.email.trim().toLowerCase() === cleanEmail);
+    if (!record) throw new Error('Invalid email or password.');
     if (record.status === 'SUSPENDED') {
       throw new Error('This account has been suspended by compliance oversight.');
     }
     const candidateHash = await hashPassword(payload.password, record.salt);
-    if (candidateHash !== record.passwordHash) throw new Error('Incorrect email or password.');
+    if (candidateHash !== record.passwordHash) throw new Error('Invalid email or password.');
     const user = sanitizeUser(record);
     return { user, token: makeToken(user), message: 'Authenticated successfully.' };
   },
