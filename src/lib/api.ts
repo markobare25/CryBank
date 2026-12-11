@@ -9,6 +9,7 @@ import {
 import {
   collection,
   doc,
+  documentId,
   getDoc,
   getDocs,
   setDoc,
@@ -17,12 +18,17 @@ import {
   query,
   where,
   limit,
+  startAfter,
   serverTimestamp,
   writeBatch,
   runTransaction,
   onSnapshot,
   orderBy,
   Timestamp,
+  type Query,
+  type QuerySnapshot,
+  type QueryDocumentSnapshot,
+  type DocumentData,
 } from 'firebase/firestore';
 import { auth, db, authPersistenceReady, handleFirestoreError, OperationType } from './firebase.ts';
 import { localFallback } from './localFallback.ts';
@@ -215,6 +221,44 @@ async function fetchPlatformSettings(): Promise<PlatformSettings> {
     // Fallback gracefully
   }
   return DEFAULT_PLATFORM_SETTINGS;
+}
+
+async function fetchAllCollectionDocs(
+  collectionName: string,
+  pageSize = 500,
+  maxPages = 10
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+  let cursor: QueryDocumentSnapshot<DocumentData> | null = null;
+  for (let page = 0; page < maxPages; page++) {
+    const q: Query<DocumentData> = cursor
+      ? query(collection(db, collectionName), orderBy(documentId()), startAfter(cursor), limit(pageSize))
+      : query(collection(db, collectionName), orderBy(documentId()), limit(pageSize));
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    allDocs.push(...snap.docs);
+    if (snap.docs.length < pageSize) break;
+    cursor = snap.docs[snap.docs.length - 1];
+  }
+  return allDocs;
+}
+
+async function resolveUserDocByIdentifier(
+  clientIdentifier: string
+): Promise<{ uid: string; data: Record<string, any> } | null> {
+  const cleanId = clientIdentifier.trim();
+  if (!cleanId) return null;
+  const directSnap = await getDoc(doc(db, 'users', cleanId));
+  if (directSnap.exists()) {
+    return { uid: directSnap.id, data: directSnap.data() };
+  }
+  const byCustomerSnap = await getDocs(
+    query(collection(db, 'users'), where('customerId', '==', cleanId), limit(1))
+  );
+  if (!byCustomerSnap.empty) {
+    const found = byCustomerSnap.docs[0];
+    return { uid: found.id, data: found.data() };
+  }
+  return null;
 }
 
 function mapDeposit(id: string, d: Record<string, any>): DepositRequest {
@@ -2626,20 +2670,20 @@ export const api = {
   getClientSupportMessages: async (
     markRead = true
   ): Promise<{ thread: SupportThread | null; messages: SupportMessage[] }> => {
-    if (isServerSession()) {
-      return await serverFetch(`/api/client/support/messages?markRead=${markRead ? 'true' : 'false'}`);
-    }
-    if (isLocalSession()) {
-      return await localFallback.getClientSupportMessages(authStorage.getToken(), markRead);
-    }
     const fbUser = requireCurrentUser();
     const threadRef = doc(db, 'supportThreads', fbUser.uid);
-    const [threadSnap, msgSnap] = await Promise.all([
-      getDoc(threadRef),
-      getDocs(
-        query(collection(db, 'supportThreads', fbUser.uid, 'messages'), orderBy('createdAt', 'asc'), limit(200))
-      ),
-    ]);
+    let threadSnap;
+    let msgSnap;
+    try {
+      [threadSnap, msgSnap] = await Promise.all([
+        getDoc(threadRef),
+        getDocs(
+          query(collection(db, 'supportThreads', fbUser.uid, 'messages'), orderBy('createdAt', 'asc'), limit(500))
+        ),
+      ]);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `supportThreads/${fbUser.uid}`);
+    }
     const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
     const messages = msgSnap.docs.map((d) => mapSupportMessage(d.id, d.data()));
     if (markRead && thread && thread.unreadByClientCount > 0) {
@@ -2659,15 +2703,6 @@ export const api = {
     body: string,
     subject?: string
   ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
-    if (isServerSession()) {
-      return await serverFetch('/api/client/support/messages', {
-        method: 'POST',
-        body: JSON.stringify({ body, subject }),
-      });
-    }
-    if (isLocalSession()) {
-      return await localFallback.sendClientSupportMessage(authStorage.getToken(), body, subject);
-    }
     const { fbUser, user } = await getCurrentUserProfile();
     if (user.status === 'SUSPENDED') {
       throw new Error('This account has been restricted by compliance oversight.');
@@ -2675,40 +2710,65 @@ export const api = {
     const cleanBody = body.trim().slice(0, 2000);
     if (!cleanBody) throw new Error('Please enter a message.');
     const cleanSubject = subject?.trim().slice(0, 160);
+    const clientName = (user.fullName || 'Client Account').trim().slice(0, 120) || 'Client Account';
+    const rawEmail = (user.email || fbUser.email || '').trim().toLowerCase().slice(0, 200);
+    const clientEmail = rawEmail.length >= 3 ? rawEmail : 'client@hsbc-capital.com';
     const nowIso = new Date().toISOString();
     const threadRef = doc(db, 'supportThreads', fbUser.uid);
-    const existingSnap = await getDoc(threadRef);
-    const prevUnreadAdmin = existingSnap.exists() ? Number(existingSnap.data()?.unreadByAdminCount || 0) : 0;
 
-    await setDoc(
-      threadRef,
-      {
-        userId: fbUser.uid,
-        customerId: user.customerId,
-        clientName: user.fullName,
-        clientEmail: user.email,
+    let existingSnap;
+    try {
+      existingSnap = await getDoc(threadRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `supportThreads/${fbUser.uid}`);
+    }
+
+    const existingCustomerId =
+      existingSnap.exists() && typeof existingSnap.data()?.customerId === 'string' && existingSnap.data()?.customerId
+        ? String(existingSnap.data()?.customerId)
+        : user.customerId;
+    const prevUnreadAdmin = existingSnap.exists() ? Number(existingSnap.data()?.unreadByAdminCount || 0) : 0;
+    const msgId = generateId('msg');
+    const msgRef = doc(db, 'supportThreads', fbUser.uid, 'messages', msgId);
+    const batch = writeBatch(db);
+
+    if (existingSnap.exists()) {
+      batch.update(threadRef, {
+        clientName,
+        clientEmail,
         lastMessagePreview: cleanBody.slice(0, 180),
         lastMessageSenderRole: 'CLIENT',
         lastMessageAt: nowIso,
         unreadByAdminCount: prevUnreadAdmin + 1,
         unreadByClientCount: 0,
-        createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      });
+    } else {
+      batch.set(threadRef, {
+        userId: fbUser.uid,
+        customerId: existingCustomerId,
+        clientName,
+        clientEmail,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'CLIENT',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: 1,
+        unreadByClientCount: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-    const msgId = generateId('msg');
-    await setDoc(
-      doc(db, 'supportThreads', fbUser.uid, 'messages', msgId),
+    batch.set(
+      msgRef,
       stripUndefined({
         threadId: fbUser.uid,
         userId: fbUser.uid,
-        customerId: user.customerId,
+        customerId: existingCustomerId,
         senderId: fbUser.uid,
-        senderName: user.fullName,
+        senderName: clientName,
         senderRole: 'CLIENT' as const,
-        subject: cleanSubject,
+        subject: cleanSubject || undefined,
         body: cleanBody,
         readByAdmin: false,
         readByClient: true,
@@ -2716,12 +2776,18 @@ export const api = {
       })
     );
 
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `supportThreads/${fbUser.uid}/messages/${msgId}`);
+    }
+
     const thread: SupportThread = {
       id: fbUser.uid,
       userId: fbUser.uid,
-      customerId: user.customerId,
-      clientName: user.fullName,
-      clientEmail: user.email,
+      customerId: existingCustomerId,
+      clientName,
+      clientEmail,
       lastMessagePreview: cleanBody.slice(0, 180),
       lastMessageSenderRole: 'CLIENT',
       lastMessageAt: nowIso,
@@ -2734,11 +2800,11 @@ export const api = {
       id: msgId,
       threadId: fbUser.uid,
       userId: fbUser.uid,
-      customerId: user.customerId,
+      customerId: existingCustomerId,
       senderId: fbUser.uid,
-      senderName: user.fullName,
+      senderName: clientName,
       senderRole: 'CLIENT',
-      subject: cleanSubject,
+      subject: cleanSubject || undefined,
       body: cleanBody,
       readByAdmin: false,
       readByClient: true,
@@ -2748,28 +2814,15 @@ export const api = {
   },
 
   subscribeClientSupport: (
-    onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void
+    onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void,
+    onError?: (err: Error) => void
   ): (() => void) => {
-    if (isServerSession() || isLocalSession() || !auth.currentUser) {
-      let stopped = false;
-      const run = () => {
-        if (stopped) return;
-        api
-          .getClientSupportMessages(true)
-          .then((res) => {
-            if (!stopped) onUpdate(res);
-          })
-          .catch(() => {});
-      };
-      run();
-      const timer = setInterval(run, 3000);
-      return () => {
-        stopped = true;
-        clearInterval(timer);
-      };
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      return () => {};
     }
 
-    const uid = auth.currentUser.uid;
+    const uid = fbUser.uid;
     let latestThread: SupportThread | null = null;
     let latestMessages: SupportMessage[] = [];
     const emit = () => onUpdate({ thread: latestThread, messages: latestMessages });
@@ -2780,15 +2833,29 @@ export const api = {
         latestThread = snap.exists() ? mapSupportThread(snap.id, snap.data()) : null;
         emit();
       },
-      () => {}
+      (err) => {
+        console.error('[Support][client-thread] listener error:', {
+          code: (err as { code?: string })?.code || 'unknown',
+          message: err?.message,
+          uid,
+        });
+        onError?.(err);
+      }
     );
     const unsubMsgs = onSnapshot(
-      query(collection(db, 'supportThreads', uid, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
+      query(collection(db, 'supportThreads', uid, 'messages'), orderBy('createdAt', 'asc'), limit(500)),
       (snap) => {
         latestMessages = snap.docs.map((d) => mapSupportMessage(d.id, d.data()));
         emit();
       },
-      () => {}
+      (err) => {
+        console.error('[Support][client-messages] listener error:', {
+          code: (err as { code?: string })?.code || 'unknown',
+          message: err?.message,
+          uid,
+        });
+        onError?.(err);
+      }
     );
     return () => {
       unsubThread();
@@ -2891,11 +2958,9 @@ export const api = {
   },
 
   getClients: async (): Promise<{ clients: (User & { financialOverview: ClientFinancialOverview })[] }> => {
-    if (isAdminServerSession()) return await serverFetch('/api/admin/clients');
-    if (isAdminLocalSession()) return await localFallback.getClients(adminAuthStorage.getToken());
     requireCurrentUser();
     const [
-      snap,
+      userDocs,
       { deposits },
       { investments },
       { withdrawals },
@@ -2904,7 +2969,7 @@ export const api = {
       { ledger },
       settings,
     ] = await Promise.all([
-      getDocs(query(collection(db, 'users'), limit(500))),
+      fetchAllCollectionDocs('users'),
       api.getAllDeposits().catch(() => ({ deposits: [] as DepositRequest[] })),
       api.getAllInvestments().catch(() => ({ investments: [] as Investment[] })),
       api.getAllWithdrawals().catch(() => ({ withdrawals: [] as WithdrawalRequest[] })),
@@ -2915,7 +2980,7 @@ export const api = {
     ]);
 
     return {
-      clients: snap.docs
+      clients: userDocs
         .map((docSnap) => {
           const d = docSnap.data();
           const user = mapDocToUser(docSnap.id, d, d.role === 'ADMIN');
@@ -2942,8 +3007,34 @@ export const api = {
             financialOverview,
           };
         })
-        .filter((u) => u.role === 'CLIENT'),
+        .filter((u) => u.role === 'CLIENT')
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     };
+  },
+
+  subscribeAdminClients: (
+    onChange: () => void,
+    onError?: (err: Error) => void
+  ): (() => void) => {
+    if (!auth.currentUser) return () => {};
+    let firstSnapshot = true;
+    return onSnapshot(
+      query(collection(db, 'users'), limit(500)),
+      () => {
+        if (firstSnapshot) {
+          firstSnapshot = false;
+          return;
+        }
+        onChange();
+      },
+      (err) => {
+        console.error('[Admin][users] listener error:', {
+          code: (err as { code?: string })?.code || 'unknown',
+          message: err?.message,
+        });
+        onError?.(err);
+      }
+    );
   },
 
   getClientStatement: async (customerId: string) => {
@@ -4332,12 +4423,10 @@ export const api = {
   },
 
   getAdminSupportThreads: async (): Promise<{ threads: SupportThread[] }> => {
-    if (isAdminServerSession()) return await serverFetch('/api/admin/support/threads');
-    if (isAdminLocalSession()) return await localFallback.getAdminSupportThreads(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'supportThreads'), limit(200)));
+    const threadDocs = await fetchAllCollectionDocs('supportThreads');
     return {
-      threads: snap.docs
+      threads: threadDocs
         .map((d) => mapSupportThread(d.id, d.data()))
         .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime()),
     };
@@ -4347,29 +4436,14 @@ export const api = {
     clientIdentifier: string,
     markRead = true
   ): Promise<{ thread: SupportThread | null; messages: SupportMessage[]; client: User | null }> => {
-    if (isAdminServerSession()) {
-      return await serverFetch(
-        `/api/admin/support/threads/${clientIdentifier}/messages?markRead=${markRead ? 'true' : 'false'}`
-      );
-    }
-    if (isAdminLocalSession()) {
-      return await localFallback.getAdminSupportMessages(
-        adminAuthStorage.getToken(),
-        clientIdentifier,
-        markRead
-      );
-    }
     requireCurrentUser();
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targetDoc = usersSnap.docs.find(
-      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
-    );
-    const threadUid = targetDoc ? targetDoc.id : clientIdentifier;
+    const resolved = await resolveUserDocByIdentifier(clientIdentifier);
+    const threadUid = resolved ? resolved.uid : clientIdentifier.trim();
     const threadRef = doc(db, 'supportThreads', threadUid);
     const [threadSnap, msgSnap] = await Promise.all([
       getDoc(threadRef),
       getDocs(
-        query(collection(db, 'supportThreads', threadUid, 'messages'), orderBy('createdAt', 'asc'), limit(200))
+        query(collection(db, 'supportThreads', threadUid, 'messages'), orderBy('createdAt', 'asc'), limit(500))
       ),
     ]);
     const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
@@ -4387,26 +4461,14 @@ export const api = {
     return {
       thread,
       messages,
-      client: targetDoc ? mapDocToUser(targetDoc.id, targetDoc.data(), false) : null,
+      client: resolved ? mapDocToUser(resolved.uid, resolved.data, false) : null,
     };
   },
 
   markSupportThreadReadByAdmin: async (clientIdentifier: string) => {
-    if (isAdminServerSession()) {
-      return await serverFetch<{ thread: SupportThread | null }>(
-        `/api/admin/support/threads/${clientIdentifier}/read`,
-        { method: 'POST' }
-      );
-    }
-    if (isAdminLocalSession()) {
-      return await localFallback.markSupportThreadReadByAdmin(adminAuthStorage.getToken(), clientIdentifier);
-    }
     requireCurrentUser();
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targetDoc = usersSnap.docs.find(
-      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
-    );
-    const threadUid = targetDoc ? targetDoc.id : clientIdentifier;
+    const resolved = await resolveUserDocByIdentifier(clientIdentifier);
+    const threadUid = resolved ? resolved.uid : clientIdentifier.trim();
     const threadRef = doc(db, 'supportThreads', threadUid);
     await updateDoc(threadRef, { unreadByAdminCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
     const snap = await getDoc(threadRef);
@@ -4417,55 +4479,69 @@ export const api = {
     clientIdentifier: string,
     body: string
   ): Promise<{ thread: SupportThread; message: SupportMessage }> => {
-    if (isAdminServerSession()) {
-      return await serverFetch(`/api/admin/support/threads/${clientIdentifier}/messages`, {
-        method: 'POST',
-        body: JSON.stringify({ body }),
-      });
-    }
-    if (isAdminLocalSession()) {
-      return await localFallback.sendAdminSupportReply(adminAuthStorage.getToken(), clientIdentifier, body);
-    }
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
+    if (adminUser.role !== 'ADMIN') {
+      throw new Error('Administrator clearance required to send support replies.');
+    }
     const cleanBody = body.trim().slice(0, 2000);
     if (!cleanBody) throw new Error('Please enter a reply message.');
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targetDoc = usersSnap.docs.find(
-      (d) => d.id === clientIdentifier || d.data().customerId === clientIdentifier
-    );
-    if (!targetDoc) throw new Error('Client account not found.');
-    const targetData = targetDoc.data();
-    const threadUid = targetDoc.id;
+    const resolved = await resolveUserDocByIdentifier(clientIdentifier);
+    if (!resolved) throw new Error('Client account not found.');
+    const targetData = resolved.data;
+    const threadUid = resolved.uid;
+    const customerId = String(targetData.customerId || '').trim() || threadUid;
+    const clientName = String(targetData.fullName || 'Client Account').trim().slice(0, 120) || 'Client Account';
+    const rawClientEmail = String(targetData.email || '').trim().toLowerCase().slice(0, 200);
+    const clientEmail = rawClientEmail.length >= 3 ? rawClientEmail : 'client@hsbc-capital.com';
+    const senderName = (adminUser.fullName || 'HSBC Support').trim().slice(0, 120) || 'HSBC Support';
     const nowIso = new Date().toISOString();
     const threadRef = doc(db, 'supportThreads', threadUid);
-    const existingSnap = await getDoc(threadRef);
-    const prevUnreadClient = existingSnap.exists() ? Number(existingSnap.data()?.unreadByClientCount || 0) : 0;
 
-    await setDoc(
-      threadRef,
-      {
-        userId: threadUid,
-        customerId: targetData.customerId,
-        clientName: targetData.fullName || 'Client Account',
-        clientEmail: targetData.email || '',
+    let existingSnap;
+    try {
+      existingSnap = await getDoc(threadRef);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `supportThreads/${threadUid}`);
+    }
+
+    const prevUnreadClient = existingSnap.exists() ? Number(existingSnap.data()?.unreadByClientCount || 0) : 0;
+    const msgId = generateId('msg');
+    const msgRef = doc(db, 'supportThreads', threadUid, 'messages', msgId);
+    const batch = writeBatch(db);
+
+    if (existingSnap.exists()) {
+      batch.update(threadRef, {
+        clientName,
+        clientEmail,
         lastMessagePreview: cleanBody.slice(0, 180),
         lastMessageSenderRole: 'ADMIN',
         lastMessageAt: nowIso,
         unreadByAdminCount: 0,
         unreadByClientCount: prevUnreadClient + 1,
-        createdAt: existingSnap.exists() ? existingSnap.data()?.createdAt || serverTimestamp() : serverTimestamp(),
         updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
+      });
+    } else {
+      batch.set(threadRef, {
+        userId: threadUid,
+        customerId,
+        clientName,
+        clientEmail,
+        lastMessagePreview: cleanBody.slice(0, 180),
+        lastMessageSenderRole: 'ADMIN',
+        lastMessageAt: nowIso,
+        unreadByAdminCount: 0,
+        unreadByClientCount: 1,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
 
-    const msgId = generateId('msg');
-    await setDoc(doc(db, 'supportThreads', threadUid, 'messages', msgId), {
+    batch.set(msgRef, {
       threadId: threadUid,
       userId: threadUid,
-      customerId: targetData.customerId,
+      customerId,
       senderId: fbUser.uid,
-      senderName: adminUser.fullName || 'HSBC Support',
+      senderName,
       senderRole: 'ADMIN',
       body: cleanBody,
       readByAdmin: true,
@@ -4473,9 +4549,15 @@ export const api = {
       createdAt: serverTimestamp(),
     });
 
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `supportThreads/${threadUid}/messages/${msgId}`);
+    }
+
     await setDoc(doc(db, 'notifications', generateId('notif')), {
       userId: threadUid,
-      customerId: targetData.customerId,
+      customerId,
       title: 'Support Desk Reply',
       message: `HSBC Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
       type: 'SYSTEM',
@@ -4488,9 +4570,9 @@ export const api = {
       thread: {
         id: threadUid,
         userId: threadUid,
-        customerId: targetData.customerId,
-        clientName: targetData.fullName || 'Client Account',
-        clientEmail: targetData.email || '',
+        customerId,
+        clientName,
+        clientEmail,
         lastMessagePreview: cleanBody.slice(0, 180),
         lastMessageSenderRole: 'ADMIN',
         lastMessageAt: nowIso,
@@ -4503,9 +4585,9 @@ export const api = {
         id: msgId,
         threadId: threadUid,
         userId: threadUid,
-        customerId: targetData.customerId,
+        customerId,
         senderId: fbUser.uid,
-        senderName: adminUser.fullName || 'HSBC Support',
+        senderName,
         senderRole: 'ADMIN',
         body: cleanBody,
         readByAdmin: true,
@@ -4518,35 +4600,14 @@ export const api = {
   subscribeAdminSupport: (
     selectedThreadId: string | null,
     onThreads: (threads: SupportThread[]) => void,
-    onMessages: (messages: SupportMessage[]) => void
+    onMessages: (messages: SupportMessage[]) => void,
+    onError?: (err: Error) => void
   ): (() => void) => {
-    if (isAdminServerSession() || isAdminLocalSession() || !auth.currentUser) {
-      let stopped = false;
-      const poll = () => {
-        if (stopped) return;
-        api
-          .getAdminSupportThreads()
-          .then((res) => {
-            if (!stopped) onThreads(res.threads);
-          })
-          .catch(() => {});
-        if (selectedThreadId) {
-          api
-            .getAdminSupportMessages(selectedThreadId, true)
-            .then((res) => {
-              if (!stopped) onMessages(res.messages);
-            })
-            .catch(() => {});
-        }
-      };
-      poll();
-      const timer = setInterval(poll, 3000);
-      return () => {
-        stopped = true;
-        clearInterval(timer);
-      };
+    if (!auth.currentUser) {
+      return () => {};
     }
 
+    let cancelled = false;
     let unsubMsgs = () => {};
     let activeResolvedId = '';
 
@@ -4555,16 +4616,23 @@ export const api = {
       activeResolvedId = docId;
       unsubMsgs();
       unsubMsgs = onSnapshot(
-        query(collection(db, 'supportThreads', docId, 'messages'), orderBy('createdAt', 'asc'), limit(200)),
+        query(collection(db, 'supportThreads', docId, 'messages'), orderBy('createdAt', 'asc'), limit(500)),
         (snap) => {
           onMessages(snap.docs.map((d) => mapSupportMessage(d.id, d.data())));
         },
-        () => {}
+        (err) => {
+          console.error('[Support][admin-messages] listener error:', {
+            code: (err as { code?: string })?.code || 'unknown',
+            message: err?.message,
+            docId,
+          });
+          onError?.(err);
+        }
       );
     };
 
     const unsubThreads = onSnapshot(
-      query(collection(db, 'supportThreads'), limit(200)),
+      query(collection(db, 'supportThreads'), limit(500)),
       (snap) => {
         const list = snap.docs
           .map((d) => mapSupportThread(d.id, d.data()))
@@ -4582,14 +4650,31 @@ export const api = {
           }
         }
       },
-      () => {}
+      (err) => {
+        console.error('[Support][admin-threads] listener error:', {
+          code: (err as { code?: string })?.code || 'unknown',
+          message: err?.message,
+        });
+        onError?.(err);
+      }
     );
 
     if (selectedThreadId) {
-      subscribeMessagesForDoc(selectedThreadId);
+      resolveUserDocByIdentifier(selectedThreadId)
+        .then((resolved) => {
+          if (!cancelled) {
+            subscribeMessagesForDoc(resolved ? resolved.uid : selectedThreadId);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            subscribeMessagesForDoc(selectedThreadId);
+          }
+        });
     }
 
     return () => {
+      cancelled = true;
       unsubThreads();
       unsubMsgs();
     };

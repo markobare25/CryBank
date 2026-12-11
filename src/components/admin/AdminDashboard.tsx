@@ -153,6 +153,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
   const [supportSearch, setSupportSearch] = useState('');
   const [supportReply, setSupportReply] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportReplyError, setSupportReplyError] = useState<string | null>(null);
   const supportEndRef = useRef<HTMLDivElement | null>(null);
 
   // Balance Management State
@@ -472,17 +474,64 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     };
   }, [loadAdminData]);
 
+  // Real-time client registration synchronization (updates client roster immediately on new signup)
+  useEffect(() => {
+    if (!adminUser?.id) return;
+    let debounceTimer: number | undefined;
+    const unsub = api.subscribeAdminClients(
+      () => {
+        if (debounceTimer) window.clearTimeout(debounceTimer);
+        debounceTimer = window.setTimeout(() => {
+          void loadAdminData(true);
+        }, 300);
+      },
+      (err) => {
+        notify(err?.message || 'Unable to listen for new client registrations.', 'error');
+      }
+    );
+    return () => {
+      if (debounceTimer) window.clearTimeout(debounceTimer);
+      unsub();
+    };
+  }, [adminUser?.id, loadAdminData, notify]);
+
   // Real-time customer support subscription
   useEffect(() => {
     const targetThreadId = activeSection === 'messages' ? selectedThreadId : null;
+    if (!targetThreadId) {
+      setSupportMessages([]);
+    }
+    let markingRead = false;
     const unsub = api.subscribeAdminSupport(
       targetThreadId,
       (threads) => {
+        setSupportError(null);
         setSupportThreads(threads);
         setHasLoadedSupportThreads(true);
+        if (activeSection === 'messages' && targetThreadId && !markingRead) {
+          const active = threads.find(
+            (t) =>
+              t.id === targetThreadId ||
+              t.userId === targetThreadId ||
+              t.customerId === targetThreadId
+          );
+          if (active && active.unreadByAdminCount > 0) {
+            markingRead = true;
+            api
+              .markSupportThreadReadByAdmin(active.userId || active.id)
+              .catch(() => {})
+              .finally(() => {
+                markingRead = false;
+              });
+          }
+        }
       },
       (messages) => {
+        setSupportError(null);
         setSupportMessages(messages);
+      },
+      (err) => {
+        setSupportError(err?.message || 'Unable to sync support messages.');
       }
     );
     return unsub;
@@ -843,22 +892,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
   const handleOpenSupportConversation = async (identifier: string) => {
     setSelectedThreadId(identifier);
+    setSupportError(null);
+    setSupportReplyError(null);
     try {
       const res = await api.getAdminSupportMessages(identifier, true);
+      const canonicalId = res.thread?.userId || res.client?.id || identifier;
+      if (canonicalId && canonicalId !== identifier) {
+        setSelectedThreadId(canonicalId);
+      }
       setSupportMessages(res.messages);
       if (res.thread) {
         setSupportThreads((prev) => {
           const exists = prev.some(
-            (t) => t.id === res.thread!.id || t.customerId === res.thread!.customerId
+            (t) =>
+              t.id === res.thread!.id ||
+              t.userId === res.thread!.userId ||
+              t.customerId === res.thread!.customerId
           );
           if (!exists) return [res.thread!, ...prev];
           return prev.map((t) =>
-            t.id === res.thread!.id || t.customerId === res.thread!.customerId ? res.thread! : t
+            t.id === res.thread!.id ||
+            t.userId === res.thread!.userId ||
+            t.customerId === res.thread!.customerId
+              ? res.thread!
+              : t
           );
         });
       }
     } catch (err: any) {
-      notify(err?.message || 'Unable to load conversation.', 'error');
+      const msg = err?.message || 'Unable to load conversation.';
+      setSupportError(msg);
+      notify(msg, 'error');
     }
   };
 
@@ -866,6 +930,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     e.preventDefault();
     if (!selectedThreadId || !supportReply.trim() || sendingReply) return;
     setSendingReply(true);
+    setSupportReplyError(null);
     try {
       const res = await api.sendAdminSupportReply(selectedThreadId, supportReply.trim());
       setSupportMessages((prev) =>
@@ -873,13 +938,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
       );
       setSupportThreads((prev) => {
         const filtered = prev.filter(
-          (t) => t.id !== res.thread.id && t.customerId !== res.thread.customerId
+          (t) =>
+            t.id !== res.thread.id &&
+            t.userId !== res.thread.userId &&
+            t.customerId !== res.thread.customerId
         );
         return [res.thread, ...filtered];
       });
       setSupportReply('');
     } catch (err: any) {
-      notify(err?.message || 'Failed sending reply.', 'error');
+      const msg = err?.message || 'Failed sending reply. Please retry.';
+      setSupportReplyError(msg);
+      notify(msg, 'error');
     } finally {
       setSendingReply(false);
     }
@@ -1556,7 +1626,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         (c) =>
           c.id === selectedThreadId ||
           c.customerId === selectedThreadId ||
-          (activeSupportThread && c.customerId === activeSupportThread.customerId)
+          (activeSupportThread &&
+            (c.id === activeSupportThread.userId || c.customerId === activeSupportThread.customerId))
       ) || null,
     [clients, selectedThreadId, activeSupportThread]
   );
@@ -1573,10 +1644,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
   }, [supportThreads, supportSearch]);
 
   const clientsWithoutThread = useMemo(() => {
-    const existingIds = new Set(supportThreads.map((t) => t.customerId));
+    const existingIds = new Set<string>();
+    supportThreads.forEach((t) => {
+      if (t.userId) existingIds.add(t.userId);
+      if (t.id) existingIds.add(t.id);
+      if (t.customerId) existingIds.add(t.customerId);
+    });
     const q = supportSearch.trim().toLowerCase();
     return clients.filter((c) => {
-      if (existingIds.has(c.customerId)) return false;
+      if (existingIds.has(c.id) || existingIds.has(c.customerId)) return false;
       if (!q) return true;
       return (
         c.fullName.toLowerCase().includes(q) ||
@@ -2043,13 +2119,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
                 <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
                   {filteredThreads.map((t) => {
+                    const canonicalThreadId = t.userId || t.id;
                     const isSelected =
-                      selectedThreadId === t.id || selectedThreadId === t.customerId;
+                      selectedThreadId === t.id ||
+                      selectedThreadId === t.userId ||
+                      selectedThreadId === t.customerId;
                     return (
                       <button
                         key={t.id}
                         type="button"
-                        onClick={() => handleOpenSupportConversation(t.customerId)}
+                        onClick={() => handleOpenSupportConversation(canonicalThreadId)}
                         className={`w-full text-left p-4 transition-colors cursor-pointer ${
                           isSelected ? 'bg-[#FFF0E5]/70' : 'hover:bg-[#F3F2F8]/60'
                         }`}
@@ -2090,16 +2169,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   {clientsWithoutThread.length > 0 && (
                     <div className="p-3 bg-[#F3F2F8]/50">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] px-1 mb-2">
-                        Message Client Directly
+                        Message Client Directly ({clientsWithoutThread.length})
                       </div>
                       <div className="space-y-1">
-                        {clientsWithoutThread.slice(0, 8).map((c) => (
+                        {clientsWithoutThread.map((c) => (
                           <button
                             key={c.id}
                             type="button"
-                            onClick={() => handleOpenSupportConversation(c.customerId)}
+                            onClick={() => handleOpenSupportConversation(c.id)}
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs flex items-center justify-between cursor-pointer ${
-                              selectedThreadId === c.customerId
+                              selectedThreadId === c.id || selectedThreadId === c.customerId
                                 ? 'bg-[#FFF0E5] text-[#D95800] font-bold'
                                 : 'hover:bg-white text-[#1A1D26]'
                             }`}
@@ -2156,6 +2235,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     </div>
 
                     <div className="flex-1 overflow-y-auto p-5 space-y-3">
+                      {supportError && (
+                        <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                          <span className="font-medium">{supportError}</span>
+                          <button
+                            type="button"
+                            onClick={() => selectedThreadId && handleOpenSupportConversation(selectedThreadId)}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 shrink-0 cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      )}
                       {supportMessages.length === 0 ? (
                         <div className="h-full min-h-[240px] flex flex-col items-center justify-center text-center text-xs text-[#6B7280]">
                           <p className="font-semibold text-[#1A1D26]">No messages yet</p>
@@ -2213,30 +2304,47 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
                     <form
                       onSubmit={handleSendAdminReply}
-                      className="p-4 bg-white border-t border-slate-100 flex items-end gap-2"
+                      className="p-4 bg-white border-t border-slate-100 space-y-2.5"
                     >
-                      <textarea
-                        rows={2}
-                        required
-                        value={supportReply}
-                        onChange={(e) => setSupportReply(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            e.currentTarget.form?.requestSubmit();
-                          }
-                        }}
-                        placeholder="Write reply to client..."
-                        className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#D81B60]/25 resize-none"
-                      />
-                      <button
-                        type="submit"
-                        disabled={sendingReply || !supportReply.trim()}
-                        className="min-h-[44px] px-5 py-2.5 rounded-xl aeth-gradient hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                      >
-                        <Send className="w-3.5 h-3.5" />
-                        <span>{sendingReply ? 'Sending...' : 'Reply'}</span>
-                      </button>
+                      {supportReplyError && (
+                        <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                          <span>{supportReplyError}</span>
+                          <button
+                            type="submit"
+                            disabled={sendingReply || !supportReply.trim()}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 shrink-0 cursor-pointer"
+                          >
+                            Retry Reply
+                          </button>
+                        </div>
+                      )}
+                      <div className="flex items-end gap-2">
+                        <textarea
+                          rows={2}
+                          required
+                          value={supportReply}
+                          onChange={(e) => {
+                            setSupportReply(e.target.value);
+                            if (supportReplyError) setSupportReplyError(null);
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              e.currentTarget.form?.requestSubmit();
+                            }
+                          }}
+                          placeholder="Write reply to client..."
+                          className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] focus:outline-none focus:ring-2 focus:ring-[#D81B60]/25 resize-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={sendingReply || !supportReply.trim()}
+                          className="min-h-[44px] px-5 py-2.5 rounded-xl aeth-gradient hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{sendingReply ? 'Sending...' : 'Reply'}</span>
+                        </button>
+                      </div>
                     </form>
                   </>
                 ) : (
@@ -4779,7 +4887,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const id = inspectedClient.customerId;
+                        const id = inspectedClient.id || inspectedClient.customerId;
                         setInspectedClient(null);
                         setActiveSection('messages');
                         handleOpenSupportConversation(id);

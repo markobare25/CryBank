@@ -492,21 +492,26 @@ export async function ensureUserProfile(
       let resolvedOwnCode = data.ownReferralCode;
       const existingCustomerId = data.customerId || generateCustomerId(fbUser.uid);
 
-      const pendingUpdates: Record<string, any> = {};
       if (mergedExtra?.fullName && mergedExtra.fullName.trim() && data.fullName !== mergedExtra.fullName.trim()) {
         const cleanName = mergedExtra.fullName.trim().slice(0, 120);
-        pendingUpdates.fullName = cleanName;
         resolvedFullName = cleanName;
+        try {
+          await updateDoc(doc(db, 'users', fbUser.uid), {
+            fullName: cleanName,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking
+        }
       }
       const neededReferralBackfill = !resolvedOwnCode;
       if (neededReferralBackfill) {
         resolvedOwnCode = generateOwnReferralCode(existingCustomerId, fbUser.uid);
-        pendingUpdates.ownReferralCode = resolvedOwnCode;
-      }
-      if (Object.keys(pendingUpdates).length > 0) {
-        pendingUpdates.updatedAt = serverTimestamp();
         try {
-          await updateDoc(doc(db, 'users', fbUser.uid), pendingUpdates);
+          await updateDoc(doc(db, 'users', fbUser.uid), {
+            ownReferralCode: resolvedOwnCode,
+            updatedAt: serverTimestamp(),
+          });
         } catch {
           // Non-blocking
         }
@@ -557,16 +562,18 @@ export async function ensureUserProfile(
         const codeSnap = await getDoc(doc(db, 'referralCodes', requestedReferralCode));
         if (codeSnap.exists()) {
           const codeData = codeSnap.data();
+          const candidateUserId = typeof codeData.userId === 'string' ? codeData.userId.trim() : '';
           const candidateCustomerId = typeof codeData.customerId === 'string' ? codeData.customerId.trim() : '';
+          const validIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
           if (
-            codeData.userId &&
-            codeData.userId !== fbUser.uid &&
+            validIdPattern.test(candidateUserId) &&
+            candidateUserId !== fbUser.uid &&
             codeData.status !== 'SUSPENDED' &&
-            candidateCustomerId.length > 0
+            validIdPattern.test(candidateCustomerId)
           ) {
-            referredByUserId = String(codeData.userId);
+            referredByUserId = candidateUserId;
             referredByCustomerId = candidateCustomerId;
-            referredByCode = String(codeData.ownReferralCode || requestedReferralCode);
+            referredByCode = String(codeData.ownReferralCode || requestedReferralCode).slice(0, 40);
           }
         }
       } catch {

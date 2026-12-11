@@ -186,10 +186,14 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
   const [supportSubject, setSupportSubject] = useState('');
   const [supportInput, setSupportInput] = useState('');
   const [sendingSupport, setSendingSupport] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [supportSendError, setSupportSendError] = useState<string | null>(null);
   const [showVerificationModal, setShowVerificationModal] = useState(false);
 
   const prevNotifIdsRef = useRef<Set<string>>(new Set());
   const supportListEndRef = useRef<HTMLDivElement | null>(null);
+  const activeTabRef = useRef<string>(activeTab);
+  activeTabRef.current = activeTab;
 
   useEffect(() => {
     setActiveTab(normalizeTab(initialTab));
@@ -332,45 +336,60 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
     };
   }, [user?.id, fetchAllData]);
 
-  // Real-time 2-way customer support chat subscription
+  // Real-time 2-way customer support chat subscription (active across all tabs so unread badge stays live)
   useEffect(() => {
-    if (!user) return;
-    if (activeTab === 'support') {
-      const unsub = api.subscribeClientSupport(({ thread, messages }) => {
+    if (!user?.id) return;
+    let markingRead = false;
+    setSupportError(null);
+
+    const unsub = api.subscribeClientSupport(
+      ({ thread, messages }) => {
+        setSupportError(null);
         setSupportThread(thread);
         setSupportMessages(messages);
-        if (thread && thread.unreadByClientCount > 0) {
-          api.getClientSupportMessages(true).then((res) => {
-            setSupportThread(res.thread);
-            setSupportMessages(res.messages);
+        if (activeTabRef.current === 'support') {
+          if (thread && thread.unreadByClientCount > 0 && !markingRead) {
+            markingRead = true;
+            api
+              .getClientSupportMessages(true)
+              .then((res) => {
+                setSupportThread(res.thread);
+                setSupportMessages(res.messages);
+                setSupportUnreadCount(0);
+              })
+              .catch(() => {})
+              .finally(() => {
+                markingRead = false;
+              });
+          } else {
             setSupportUnreadCount(0);
-          }).catch(() => {});
+          }
         } else {
-          setSupportUnreadCount(0);
+          setSupportUnreadCount(thread?.unreadByClientCount || 0);
         }
-      });
-      return unsub;
-    }
+      },
+      (err) => {
+        setSupportError(err?.message || 'Unable to connect to live support feed.');
+      }
+    );
 
-    let cancelled = false;
-    const pollUnread = () => {
+    return unsub;
+  }, [user?.id]);
+
+  // Mark support thread as read immediately when opening the Support tab
+  useEffect(() => {
+    if (!user?.id || activeTab !== 'support') return;
+    if ((supportThread?.unreadByClientCount || 0) > 0 || supportUnreadCount > 0) {
       api
-        .getClientSupportMessages(false)
+        .getClientSupportMessages(true)
         .then((res) => {
-          if (cancelled) return;
           setSupportThread(res.thread);
           setSupportMessages(res.messages);
-          setSupportUnreadCount(res.thread?.unreadByClientCount || 0);
+          setSupportUnreadCount(0);
         })
         .catch(() => {});
-    };
-    pollUnread();
-    const timer = setInterval(pollUnread, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  }, [user?.id, activeTab]);
+    }
+  }, [user?.id, activeTab, supportThread?.unreadByClientCount, supportUnreadCount]);
 
   useEffect(() => {
     if (activeTab === 'support') {
@@ -1525,6 +1544,30 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       </div>
 
                       <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3 bg-[#F3F2F8]/60">
+                        {supportError && (
+                          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                            <span className="font-medium">{supportError}</span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSupportError(null);
+                                api
+                                  .getClientSupportMessages(true)
+                                  .then((res) => {
+                                    setSupportThread(res.thread);
+                                    setSupportMessages(res.messages);
+                                    setSupportUnreadCount(0);
+                                  })
+                                  .catch((err: any) =>
+                                    setSupportError(err?.message || 'Unable to load support messages.')
+                                  );
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 shrink-0 cursor-pointer"
+                            >
+                              Retry
+                            </button>
+                          </div>
+                        )}
                         {supportMessages.length === 0 ? (
                           <div className="h-full min-h-[260px] flex flex-col items-center justify-center text-center px-4 space-y-2">
                             <div className="w-12 h-12 rounded-2xl bg-white text-[#D81B60] flex items-center justify-center shadow-xs">
@@ -1587,6 +1630,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                           const clean = supportInput.trim();
                           if (!clean || sendingSupport) return;
                           setSendingSupport(true);
+                          setSupportSendError(null);
                           try {
                             const res = await api.sendClientSupportMessage(
                               clean,
@@ -1599,13 +1643,27 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             setSupportInput('');
                             setSupportSubject('');
                           } catch (err: any) {
-                            showToast(err?.message || 'Unable to send message.', 'error');
+                            const msg = err?.message || 'Unable to send message. Please retry.';
+                            setSupportSendError(msg);
+                            showToast(msg, 'error');
                           } finally {
                             setSendingSupport(false);
                           }
                         }}
                         className="p-4 bg-white border-t border-slate-100 space-y-2.5"
                       >
+                        {supportSendError && (
+                          <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between gap-2">
+                            <span>{supportSendError}</span>
+                            <button
+                              type="submit"
+                              disabled={sendingSupport || !supportInput.trim()}
+                              className="px-2.5 py-1 rounded-lg bg-white border border-rose-200 text-rose-700 font-bold hover:bg-rose-100 shrink-0 cursor-pointer"
+                            >
+                              Retry Send
+                            </button>
+                          </div>
+                        )}
                         {supportMessages.length === 0 && (
                           <input
                             type="text"
@@ -1620,7 +1678,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                             rows={2}
                             required
                             value={supportInput}
-                            onChange={(e) => setSupportInput(e.target.value)}
+                            onChange={(e) => {
+                              setSupportInput(e.target.value);
+                              if (supportSendError) setSupportSendError(null);
+                            }}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault();
