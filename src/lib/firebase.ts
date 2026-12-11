@@ -1,5 +1,11 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, setPersistence, browserLocalPersistence } from 'firebase/auth';
+import {
+  getAuth,
+  setPersistence,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  inMemoryPersistence,
+} from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
@@ -9,9 +15,12 @@ export const auth = getAuth(app);
 
 export const authPersistenceReady: Promise<void> =
   typeof window !== 'undefined'
-    ? setPersistence(auth, browserLocalPersistence).catch((error) => {
-        console.error('Failed to configure Firebase auth persistence:', error);
-      })
+    ? setPersistence(auth, indexedDBLocalPersistence)
+        .catch(() => setPersistence(auth, browserLocalPersistence))
+        .catch(() => setPersistence(auth, inMemoryPersistence))
+        .catch((error) => {
+          console.error('Failed to configure Firebase auth persistence:', error);
+        })
     : Promise.resolve();
 
 export enum OperationType {

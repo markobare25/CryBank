@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { api } from '../../lib/api.ts';
+import { api, computeAdminPlatformOverview } from '../../lib/api.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { isUserVerified } from '../../lib/countries.ts';
 import {
@@ -315,8 +315,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     async (silentOrEvent?: boolean | React.SyntheticEvent) => {
       const silent = silentOrEvent === true;
       const results = await Promise.allSettled([
-        api.getAdminOverview(),
-        api.getClients(),
+        api.getSettings(),
         api.getAllDeposits(),
         api.getAdminInvestmentPlans(),
         api.getAllInvestments(),
@@ -333,8 +332,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
       ]);
 
       const [
-        ovRes,
-        clRes,
+        setRes,
         depRes,
         planRes,
         invRes,
@@ -350,88 +348,130 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         supRes,
       ] = results;
 
-      if (ovRes.status === 'fulfilled') {
-        const ovData = ovRes.value;
-        setOverview(ovData.overview);
-        setSettings(ovData.settings);
+      const resolvedSettings = setRes.status === 'fulfilled' ? setRes.value.settings : null;
+      const resolvedDeposits = depRes.status === 'fulfilled' ? depRes.value.deposits : [];
+      const resolvedInvestments = invRes.status === 'fulfilled' ? invRes.value.investments : [];
+      const resolvedWithdrawals = withRes.status === 'fulfilled' ? withRes.value.withdrawals : [];
+      const resolvedLoans = loanRes.status === 'fulfilled' ? loanRes.value.loans : [];
+      const resolvedRepayments = loanRes.status === 'fulfilled' ? loanRes.value.repayments : [];
+      const resolvedTransfers = trfRes.status === 'fulfilled' ? trfRes.value.transfers : [];
+      const resolvedLedger = ledRes.status === 'fulfilled' ? ledRes.value.ledger : [];
+      const resolvedThreads = supRes.status === 'fulfilled' ? supRes.value.threads : [];
+
+      if (resolvedSettings) {
+        setSettings(resolvedSettings);
         if (!silent) {
           setSettingsForm({
-            weeklyReturnRate: String(ovData.settings.weeklyReturnRate ?? 0.02),
-            isReturnGuaranteed: Boolean(ovData.settings.isReturnGuaranteed),
-            minDepositUSD: String(ovData.settings.minDepositUSD ?? 100),
-            minWithdrawalUSD: String(ovData.settings.minWithdrawalUSD ?? 50),
-            withdrawalFeePercentage: String(ovData.settings.withdrawalFeePercentage ?? 0.01),
-            defaultLoanMonthlyRatePercent: String(ovData.settings.defaultLoanMonthlyRatePercent ?? 1.5),
-            minLoanAmountUSD: String(ovData.settings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD),
-            maxLoanAmountUSD: String(ovData.settings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD),
+            weeklyReturnRate: String(resolvedSettings.weeklyReturnRate ?? 0.02),
+            isReturnGuaranteed: Boolean(resolvedSettings.isReturnGuaranteed),
+            minDepositUSD: String(resolvedSettings.minDepositUSD ?? 100),
+            minWithdrawalUSD: String(resolvedSettings.minWithdrawalUSD ?? 50),
+            withdrawalFeePercentage: String(resolvedSettings.withdrawalFeePercentage ?? 0.01),
+            defaultLoanMonthlyRatePercent: String(resolvedSettings.defaultLoanMonthlyRatePercent ?? 1.5),
+            minLoanAmountUSD: String(resolvedSettings.minLoanAmountUSD ?? DEFAULT_MIN_LOAN_USD),
+            maxLoanAmountUSD: String(resolvedSettings.maxLoanAmountUSD ?? DEFAULT_MAX_LOAN_USD),
             defaultCollateralSmallPercent: String(
-              ovData.settings.defaultCollateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT
+              resolvedSettings.defaultCollateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT
             ),
             defaultCollateralLargePercent: String(
-              ovData.settings.defaultCollateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT
+              resolvedSettings.defaultCollateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT
             ),
             collateralThresholdUSD: String(
-              ovData.settings.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD
+              resolvedSettings.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD
             ),
             minLoanTransactionsRequired: String(
-              ovData.settings.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS
+              resolvedSettings.minLoanTransactionsRequired ?? DEFAULT_MIN_LOAN_TRANSACTIONS
             ),
-            minLoanTransactionVolumeUSD: String(ovData.settings.minLoanTransactionVolumeUSD ?? 0),
-            loanRequiresKycVerified: Boolean(ovData.settings.loanRequiresKycVerified),
+            minLoanTransactionVolumeUSD: String(resolvedSettings.minLoanTransactionVolumeUSD ?? 0),
+            loanRequiresKycVerified: Boolean(resolvedSettings.loanRequiresKycVerified),
             lateRepaymentGraceDays: String(
-              ovData.settings.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS
+              resolvedSettings.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS
             ),
             lateRepaymentFeePercent: String(
-              ovData.settings.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT
+              resolvedSettings.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT
             ),
-            lateRepaymentTerms: ovData.settings.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS,
-            loanApprovalCriteria: ovData.settings.loanApprovalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA,
-            internalTransferFeePercent: String(ovData.settings.internalTransferFeePercent ?? 0),
-            internalTransferDailyLimitUSD: String(ovData.settings.internalTransferDailyLimitUSD ?? 25000),
-            miningTokenPriceUSDT: String(ovData.settings.miningTokenPriceUSDT ?? 0.056),
-            bankingNotice: ovData.settings.bankingNotice || '',
-            legalTermsApproved: Boolean(ovData.settings.legalTermsApproved),
+            lateRepaymentTerms: resolvedSettings.lateRepaymentTerms || DEFAULT_LATE_REPAYMENT_TERMS,
+            loanApprovalCriteria: resolvedSettings.loanApprovalCriteria || DEFAULT_LOAN_APPROVAL_CRITERIA,
+            internalTransferFeePercent: String(resolvedSettings.internalTransferFeePercent ?? 0),
+            internalTransferDailyLimitUSD: String(resolvedSettings.internalTransferDailyLimitUSD ?? 25000),
+            miningTokenPriceUSDT: String(resolvedSettings.miningTokenPriceUSDT ?? 0.056),
+            bankingNotice: resolvedSettings.bankingNotice || '',
+            legalTermsApproved: Boolean(resolvedSettings.legalTermsApproved),
           });
         }
       }
 
-      if (clRes.status === 'fulfilled') {
-        setClients(clRes.value.clients);
-        setHasLoadedClients(true);
-      }
-      if (depRes.status === 'fulfilled') setDeposits(depRes.value.deposits);
+      if (depRes.status === 'fulfilled') setDeposits(resolvedDeposits);
       if (planRes.status === 'fulfilled') setInvestmentPlans(planRes.value.plans);
-      if (invRes.status === 'fulfilled') setInvestments(invRes.value.investments);
-      if (withRes.status === 'fulfilled') setWithdrawals(withRes.value.withdrawals);
+      if (invRes.status === 'fulfilled') setInvestments(resolvedInvestments);
+      if (withRes.status === 'fulfilled') setWithdrawals(resolvedWithdrawals);
       if (loRes.status === 'fulfilled') setLoanOffers(loRes.value.offers);
       if (loanRes.status === 'fulfilled') {
-        setLoans(loanRes.value.loans);
-        setRepayments(loanRes.value.repayments);
+        setLoans(resolvedLoans);
+        setRepayments(resolvedRepayments);
       }
-      if (trfRes.status === 'fulfilled') setTransfers(trfRes.value.transfers);
+      if (trfRes.status === 'fulfilled') setTransfers(resolvedTransfers);
       if (mpRes.status === 'fulfilled') setMiningPackages(mpRes.value.packages);
       if (mlRes.status === 'fulfilled') setMiningLogs(mlRes.value.logs);
-      if (ledRes.status === 'fulfilled') setLedger(ledRes.value.ledger);
+      if (ledRes.status === 'fulfilled') setLedger(resolvedLedger);
       if (walRes.status === 'fulfilled') setWallets(walRes.value.wallets);
       if (audRes.status === 'fulfilled') setAuditLogs(audRes.value.auditLogs);
       if (supRes.status === 'fulfilled') {
-        setSupportThreads(supRes.value.threads);
+        setSupportThreads(resolvedThreads);
         setHasLoadedSupportThreads(true);
+        setSupportError(null);
+      } else {
+        setSupportError(
+          (supRes.reason as { message?: string })?.message || 'Unable to load support threads.'
+        );
       }
 
-      if (!silent) {
-        const coreFailure =
-          clRes.status === 'rejected'
-            ? clRes.reason
-            : ovRes.status === 'rejected'
-            ? ovRes.reason
-            : null;
-        if (coreFailure) {
-          notify(
-            (coreFailure as { message?: string })?.message || 'Unable to refresh all admin records.',
-            'error'
-          );
+      let clientsFailure: unknown = null;
+      let loadedClientsList: ClientWithOverview[] | null = null;
+      try {
+        const clientsRes = await api.getClients({
+          deposits: resolvedDeposits,
+          investments: resolvedInvestments,
+          withdrawals: resolvedWithdrawals,
+          loans: resolvedLoans,
+          transfers: resolvedTransfers,
+          ledger: resolvedLedger,
+          settings: resolvedSettings || undefined,
+        });
+        loadedClientsList = clientsRes.clients;
+        setClients(clientsRes.clients);
+        setHasLoadedClients(true);
+      } catch (err) {
+        clientsFailure = err;
+      }
+
+      if (loadedClientsList) {
+        setOverview(
+          computeAdminPlatformOverview({
+            clients: loadedClientsList,
+            deposits: resolvedDeposits,
+            investments: resolvedInvestments,
+            withdrawals: resolvedWithdrawals,
+            loans: resolvedLoans,
+            repayments: resolvedRepayments,
+            transfers: resolvedTransfers,
+            threads: resolvedThreads,
+          })
+        );
+      } else if (!silent) {
+        try {
+          const ovData = await api.getAdminOverview();
+          setOverview(ovData.overview);
+        } catch (err) {
+          if (!clientsFailure) clientsFailure = err;
         }
+      }
+
+      if (!silent && clientsFailure) {
+        notify(
+          (clientsFailure as { message?: string })?.message || 'Unable to refresh all admin records.',
+          'error'
+        );
       }
     },
     [notify]
@@ -451,25 +491,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         syncSilently();
       }
     };
-    const handleStorage = (e: StorageEvent) => {
-      if (!e.key || e.key.includes('db') || e.key.includes('auth')) {
-        syncSilently();
-      }
-    };
 
     window.addEventListener('focus', syncSilently);
     document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('storage', handleStorage);
     const interval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         syncSilently();
       }
-    }, 10000);
+    }, 30000);
 
     return () => {
       window.removeEventListener('focus', syncSilently);
       document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('storage', handleStorage);
       window.clearInterval(interval);
     };
   }, [loadAdminData]);
@@ -495,8 +528,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     };
   }, [adminUser?.id, loadAdminData, notify]);
 
-  // Real-time customer support subscription
+  // Real-time customer support subscription (attached once authenticated adminUser is active)
   useEffect(() => {
+    if (!adminUser?.id) return;
     const targetThreadId = activeSection === 'messages' ? selectedThreadId : null;
     if (!targetThreadId) {
       setSupportMessages([]);
@@ -535,7 +569,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
       }
     );
     return unsub;
-  }, [activeSection, selectedThreadId]);
+  }, [adminUser?.id, activeSection, selectedThreadId]);
 
   useEffect(() => {
     if (activeSection === 'messages' && selectedThreadId) {

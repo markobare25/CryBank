@@ -228,21 +228,23 @@ export function mapFirebaseAuthError(err: any): string {
       return 'Sign-in popup was blocked by your browser. Allow popups for this site and try again.';
     case 'auth/popup-closed-by-user':
       return 'Sign-in window was closed before completing authentication.';
+    case 'auth/cancelled-popup-request':
+      return 'Previous sign-in request was cancelled. Please try again.';
+    case 'auth/operation-not-supported-in-this-environment':
+      return 'Popup sign-in is not supported in this browser environment. Try again or allow redirects.';
     default:
       return err?.message || 'Authentication failed. Please try again.';
   }
 }
 
 export async function resolveAdminFlag(fbUser: FirebaseUser): Promise<boolean> {
+  const cleanEmail = (fbUser.email || '').trim().toLowerCase();
+  if (cleanEmail === 'markobare25@gmail.com' && fbUser.emailVerified) {
+    return true;
+  }
   try {
     const adminDoc = await getDoc(doc(db, 'admins', fbUser.uid));
     if (adminDoc.exists()) return true;
-  } catch {
-    // ignore read failure
-  }
-  try {
-    const userDoc = await getDoc(doc(db, 'users', fbUser.uid));
-    if (userDoc.exists() && userDoc.data()?.role === 'ADMIN') return true;
   } catch {
     // ignore read failure
   }
@@ -250,24 +252,35 @@ export async function resolveAdminFlag(fbUser: FirebaseUser): Promise<boolean> {
 }
 
 export async function verifyOrProvisionFirebaseAdmin(fbUser: FirebaseUser): Promise<boolean> {
-  if (await resolveAdminFlag(fbUser)) return true;
+  const cleanEmail = (fbUser.email || '').trim().toLowerCase();
   try {
-    await setDoc(doc(db, 'admins', fbUser.uid), {
-      uid: fbUser.uid,
-      email: (fbUser.email || '').toLowerCase(),
-      createdAt: serverTimestamp(),
-    });
-    return true;
+    const adminDoc = await getDoc(doc(db, 'admins', fbUser.uid));
+    if (adminDoc.exists()) return true;
   } catch {
-    return false;
+    // continue to bootstrapped check
   }
+
+  if (cleanEmail === 'markobare25@gmail.com' && fbUser.emailVerified) {
+    try {
+      await setDoc(doc(db, 'admins', fbUser.uid), {
+        uid: fbUser.uid,
+        email: cleanEmail,
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Bootstrapped admin token claim still authorizes Firestore access
+    }
+    return true;
+  }
+
+  return false;
 }
 
 export function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag: boolean): User {
   const kycStatus: User['kycStatus'] =
     data.kycStatus === 'VERIFIED' ? 'VERIFIED' : data.kycStatus || 'UNVERIFIED';
   const isVerified = Boolean(data.isVerified || kycStatus === 'VERIFIED');
-  const isAdminAccount = Boolean(isAdminFlag || data.role === 'ADMIN');
+  const isAdminAccount = Boolean(isAdminFlag);
   const customerId = data.customerId || generateCustomerId(id);
   const ownReferralCode = data.ownReferralCode || generateOwnReferralCode(customerId, id);
   return {
@@ -489,21 +502,38 @@ export async function ensureUserProfile(
     if (snap.exists()) {
       const data = snap.data();
       let resolvedFullName = data.fullName;
+      let resolvedPhone = data.phone;
+      let resolvedCountry = data.country;
       let resolvedOwnCode = data.ownReferralCode;
       const existingCustomerId = data.customerId || generateCustomerId(fbUser.uid);
 
+      const profileFixes: Record<string, any> = {};
       if (mergedExtra?.fullName && mergedExtra.fullName.trim() && data.fullName !== mergedExtra.fullName.trim()) {
         const cleanName = mergedExtra.fullName.trim().slice(0, 120);
         resolvedFullName = cleanName;
+        profileFixes.fullName = cleanName;
+      }
+      if (mergedExtra?.phone && mergedExtra.phone.trim() && !data.phone) {
+        const cleanPhone = mergedExtra.phone.trim().slice(0, 40);
+        resolvedPhone = cleanPhone;
+        profileFixes.phone = cleanPhone;
+      }
+      if (mergedExtra?.country && mergedExtra.country.trim() && data.country !== mergedExtra.country.trim() && (!data.country || data.country === 'United Kingdom')) {
+        const cleanCountry = mergedExtra.country.trim().slice(0, 80);
+        resolvedCountry = cleanCountry;
+        profileFixes.country = cleanCountry;
+      }
+      if (Object.keys(profileFixes).length > 0) {
         try {
           await updateDoc(doc(db, 'users', fbUser.uid), {
-            fullName: cleanName,
+            ...profileFixes,
             updatedAt: serverTimestamp(),
           });
         } catch {
           // Non-blocking
         }
       }
+
       const neededReferralBackfill = !resolvedOwnCode;
       if (neededReferralBackfill) {
         resolvedOwnCode = generateOwnReferralCode(existingCustomerId, fbUser.uid);
@@ -517,16 +547,47 @@ export async function ensureUserProfile(
         }
       }
 
+      if (adminFlag && data.role !== 'ADMIN') {
+        try {
+          await updateDoc(doc(db, 'users', fbUser.uid), {
+            role: 'ADMIN',
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Non-blocking
+        }
+      }
+
       const user = mapDocToUser(
         fbUser.uid,
-        { ...data, fullName: resolvedFullName, ownReferralCode: resolvedOwnCode },
+        {
+          ...data,
+          fullName: resolvedFullName,
+          phone: resolvedPhone,
+          country: resolvedCountry,
+          ownReferralCode: resolvedOwnCode,
+        },
         adminFlag
       );
-      if (neededReferralBackfill) {
-        syncAccountDirectory(fbUser.uid, user.customerId, user.fullName, user.email, user.status).catch(() => {});
-        syncReferralCodeLookup(fbUser.uid, user.customerId, user.ownReferralCode || resolvedOwnCode, user.status).catch(
-          () => {}
+      if (neededReferralBackfill || Boolean(mergedExtra)) {
+        const dirTask = syncAccountDirectory(
+          fbUser.uid,
+          user.customerId,
+          user.fullName,
+          user.email,
+          user.status
         );
+        const refTask = syncReferralCodeLookup(
+          fbUser.uid,
+          user.customerId,
+          user.ownReferralCode || resolvedOwnCode,
+          user.status
+        );
+        if (mergedExtra) {
+          await Promise.allSettled([dirTask, refTask]);
+        } else {
+          void Promise.allSettled([dirTask, refTask]);
+        }
       }
       if (user.kycStatus === 'VERIFIED' || user.isVerified) {
         syncFirebaseReferralVerification(fbUser.uid, true).catch(() => {});
@@ -547,10 +608,13 @@ export async function ensureUserProfile(
 
     const customerId = generateCustomerId(fbUser.uid);
     const ownReferralCode = generateOwnReferralCode(customerId, fbUser.uid);
-    const fullName =
+    const rawFullName =
       mergedExtra?.fullName?.trim() ||
       fbUser.displayName?.trim() ||
-      (fbUser.email ? fbUser.email.split('@')[0] : 'Client User');
+      (emailKey ? emailKey.split('@')[0] : '') ||
+      'Client User';
+    const fullName = rawFullName.slice(0, 120) || 'Client User';
+    const safeEmail = (emailKey.length >= 3 ? emailKey : `${fbUser.uid.slice(0, 12).toLowerCase()}@hsbc-client.local`).slice(0, 200);
 
     const requestedReferralCode = normalizeReferralCodeInput(mergedExtra?.referralCode);
     let referredByUserId: string | undefined;
@@ -584,10 +648,10 @@ export async function ensureUserProfile(
     const profilePayload = stripUndefined({
       uid: fbUser.uid,
       customerId,
-      fullName: fullName.slice(0, 120),
-      email: emailKey.slice(0, 200),
-      phone: mergedExtra?.phone ? mergedExtra.phone.slice(0, 40) : undefined,
-      country: mergedExtra?.country ? mergedExtra.country.slice(0, 80) : 'United Kingdom',
+      fullName,
+      email: safeEmail,
+      phone: mergedExtra?.phone ? mergedExtra.phone.trim().slice(0, 40) : undefined,
+      country: mergedExtra?.country ? mergedExtra.country.trim().slice(0, 80) : 'United Kingdom',
       role: 'CLIENT' as const,
       kycStatus: 'UNVERIFIED' as const,
       isVerified: false,
@@ -617,10 +681,10 @@ export async function ensureUserProfile(
       handleFirestoreError(err, OperationType.CREATE, userPath);
     }
 
-    syncAccountDirectory(fbUser.uid, customerId, profilePayload.fullName, profilePayload.email, 'ACTIVE').catch(
-      () => {}
-    );
-    syncReferralCodeLookup(fbUser.uid, customerId, ownReferralCode, 'ACTIVE').catch(() => {});
+    await Promise.allSettled([
+      syncAccountDirectory(fbUser.uid, customerId, profilePayload.fullName, profilePayload.email, 'ACTIVE'),
+      syncReferralCodeLookup(fbUser.uid, customerId, ownReferralCode, 'ACTIVE'),
+    ]);
 
     if (referredByUserId && referredByCustomerId && referredByCode) {
       const nowIso = new Date().toISOString();
@@ -665,6 +729,10 @@ export async function ensureUserProfile(
     }
 
     if (adminFlag) {
+      await updateDoc(doc(db, 'users', fbUser.uid), {
+        role: 'ADMIN',
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
       await ensureAdminDefaults(fbUser);
     }
 

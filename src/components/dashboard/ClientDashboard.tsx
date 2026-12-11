@@ -279,11 +279,13 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       setNotifications(notifRes.notifications);
 
       api
-        .getClientSupportMessages(false)
+        .getClientSupportMessages(activeTabRef.current === 'support')
         .then((supRes) => {
           if (supRes.thread) {
             setSupportThread(supRes.thread);
-            setSupportUnreadCount(supRes.thread.unreadByClientCount || 0);
+            setSupportUnreadCount(
+              activeTabRef.current === 'support' ? 0 : supRes.thread.unreadByClientCount || 0
+            );
           }
           if (supRes.messages.length > 0) {
             setSupportMessages(supRes.messages);

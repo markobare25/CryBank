@@ -2,6 +2,8 @@ import {
   signOut,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
@@ -583,6 +585,63 @@ function computeOverviewFromRecords(
   };
 }
 
+export function computeAdminPlatformOverview(params: {
+  clients: (User & { financialOverview?: ClientFinancialOverview })[];
+  deposits: DepositRequest[];
+  investments: Investment[];
+  withdrawals: WithdrawalRequest[];
+  loans: LoanApplication[];
+  repayments: LoanRepayment[];
+  transfers: InternalTransfer[];
+  threads: SupportThread[];
+}): AdminPlatformOverview {
+  const { clients, deposits, investments, withdrawals, loans, repayments, transfers, threads } = params;
+  const confirmedDeposits = deposits.filter((d) => d.status === 'CONFIRMED');
+  const pendingDeposits = deposits.filter((d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED');
+  const activeInvestments = investments.filter((i) => i.status === 'ACTIVE');
+  const pendingWithdrawals = withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
+  const completedWithdrawals = withdrawals.filter((w) => w.status === 'COMPLETED');
+  const activeLoans = loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
+  const verifiedClients = clients.filter((c) => isUserVerified(c)).length;
+  const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
+  const totalPlatformBalancesUSD = round2(
+    clients.reduce((sum, c) => sum + (c.financialOverview?.availableBalanceUSD || 0), 0)
+  );
+  const unreadSupportMessagesCount = threads.reduce((sum, t) => sum + (t.unreadByAdminCount || 0), 0);
+
+  return {
+    totalRegisteredClients: clients.length,
+    verifiedClients,
+    unverifiedClients: clients.length - verifiedClients,
+    blockedAccounts,
+    totalPlatformBalancesUSD,
+    unreadSupportMessagesCount,
+    totalConfirmedDepositsUSD: round2(confirmedDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
+    pendingDepositsCount: pendingDeposits.length,
+    pendingDepositsUSD: round2(pendingDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
+    totalInvestedCapitalUSD: round2(activeInvestments.reduce((a, i) => a + i.principalAmountUSD, 0)),
+    activeInvestmentsCount: activeInvestments.length,
+    totalRecordedEarningsUSD: round2(investments.reduce((a, i) => a + (i.accumulatedEarningsUSD || 0), 0)),
+    pendingWithdrawalsCount: pendingWithdrawals.length,
+    pendingWithdrawalsUSD: round2(pendingWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
+    completedWithdrawalsUSD: round2(completedWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
+    totalTransfersVolumeUSD: round2(transfers.reduce((a, t) => a + t.amountUSD, 0)),
+    totalTransfersCount: transfers.length,
+    pendingLoansCount: loans.filter((l) => ['PENDING', 'INFO_REQUESTED', 'APPROVED'].includes(l.status)).length,
+    activeLoansPrincipalUSD: round2(activeLoans.reduce((a, l) => a + l.principalAmountUSD, 0)),
+    outstandingLoanPortfolioUSD: round2(activeLoans.reduce((a, l) => a + l.outstandingBalanceUSD, 0)),
+    totalLoanRepaymentsUSD: round2(repayments.reduce((a, r) => a + r.amountUSD, 0)),
+    totalMiningAethelCirculating: round4(
+      clients.reduce((sum, c) => sum + (c.financialOverview?.miningBalanceAethel || 0), 0)
+    ),
+    rejectedTransactionsCount:
+      deposits.filter((d) => d.status === 'REJECTED').length +
+      withdrawals.filter((w) => w.status === 'REJECTED').length +
+      loans.filter((l) => l.status === 'REJECTED').length,
+    ledgerReconciliationStatus: 'BALANCED',
+  };
+}
+
 export const api = {
   // --- Auth ---
   register: async (payload: {
@@ -654,20 +713,40 @@ export const api = {
 
   adminLoginWithGoogle: async () => {
     await authPersistenceReady;
+    authStorage.clearToken();
+    authStorage.clearMode();
+    inFlightProfileSync.clear();
+    adminAuthStorage.setMode('firebase');
+
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     let cred;
     try {
       cred = await signInWithPopup(auth, provider);
     } catch (err: any) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(auth, provider);
+        throw new Error('Redirecting to Google Sign-In...');
+      }
+      adminAuthStorage.clearAll();
       throw new Error(mapFirebaseAuthError(err));
     }
+
     const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
-    const { user } = await ensureUserProfile(cred.user);
-    if (!isFbAdmin && user.role !== 'ADMIN') {
-      await signOut(auth);
+    if (!isFbAdmin) {
+      await signOut(auth).catch(() => {});
+      adminAuthStorage.clearAll();
       throw new Error('Administrator clearance required. This Google account is not authorized as an administrator.');
     }
+
+    const { user } = await ensureUserProfile(cred.user);
+    if (user.status === 'SUSPENDED') {
+      await signOut(auth).catch(() => {});
+      adminAuthStorage.clearAll();
+      throw new Error('This administrator account has been suspended.');
+    }
+
     const token = await cred.user.getIdToken();
     adminAuthStorage.setMode('firebase');
     adminAuthStorage.setToken(token);
@@ -677,6 +756,28 @@ export const api = {
       token,
       message: 'Administrator session established.',
     };
+  },
+
+  consumeAdminGoogleRedirect: async (): Promise<{ user: User } | null> => {
+    await authPersistenceReady;
+    const result = await getRedirectResult(auth);
+    if (!result?.user) return null;
+
+    authStorage.clearToken();
+    authStorage.clearMode();
+    adminAuthStorage.setMode('firebase');
+    const isFbAdmin = await verifyOrProvisionFirebaseAdmin(result.user);
+    if (!isFbAdmin) {
+      await signOut(auth).catch(() => {});
+      adminAuthStorage.clearAll();
+      throw new Error('Administrator clearance required. This Google account is not authorized as an administrator.');
+    }
+    const { user } = await ensureUserProfile(result.user);
+    const token = await result.user.getIdToken();
+    adminAuthStorage.setMode('firebase');
+    adminAuthStorage.setToken(token);
+    adminAuthStorage.setAuthenticated(true);
+    return { user: { ...user, role: 'ADMIN' as const } };
   },
 
   getAdminMe: async (): Promise<{ user: User }> => {
@@ -692,9 +793,9 @@ export const api = {
     }
     const fbUser = auth.currentUser;
     if (fbUser && (adminAuthStorage.getMode() === 'firebase' || !adminAuthStorage.getMode())) {
-      const isFbAdmin = await resolveAdminFlag(fbUser);
-      const { user } = await ensureUserProfile(fbUser);
-      if (isFbAdmin || user.role === 'ADMIN') {
+      const isFbAdmin = await verifyOrProvisionFirebaseAdmin(fbUser);
+      if (isFbAdmin) {
+        const { user } = await ensureUserProfile(fbUser);
         const token = await fbUser.getIdToken();
         adminAuthStorage.setMode('firebase');
         adminAuthStorage.setToken(token);
@@ -707,6 +808,7 @@ export const api = {
 
   adminLogout: async () => {
     adminAuthStorage.clearAll();
+    inFlightProfileSync.clear();
     if (authStorage.getMode() !== 'firebase' && auth.currentUser) {
       await signOut(auth).catch(() => {});
     }
@@ -2686,14 +2788,17 @@ export const api = {
     }
     const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
     const messages = msgSnap.docs.map((d) => mapSupportMessage(d.id, d.data()));
-    if (markRead && thread && thread.unreadByClientCount > 0) {
-      await updateDoc(threadRef, { unreadByClientCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
-      messages.forEach((m) => {
-        if (m.senderRole === 'ADMIN' && !m.readByClient) {
-          updateDoc(doc(db, 'supportThreads', fbUser.uid, 'messages', m.id), { readByClient: true }).catch(() => {});
-          m.readByClient = true;
-        }
-      });
+    if (markRead && thread && (thread.unreadByClientCount > 0 || messages.some((m) => m.senderRole === 'ADMIN' && !m.readByClient))) {
+      const unreadMsgs = messages.filter((m) => m.senderRole === 'ADMIN' && !m.readByClient).slice(0, 450);
+      const batch = writeBatch(db);
+      if (thread.unreadByClientCount > 0) {
+        batch.update(threadRef, { unreadByClientCount: 0, updatedAt: serverTimestamp() });
+      }
+      for (const m of unreadMsgs) {
+        batch.update(doc(db, 'supportThreads', fbUser.uid, 'messages', m.id), { readByClient: true });
+        m.readByClient = true;
+      }
+      await batch.commit().catch(() => {});
       thread.unreadByClientCount = 0;
     }
     return { thread, messages };
@@ -2896,9 +3001,8 @@ export const api = {
       return await localFallback.getAdminOverview(adminAuthStorage.getToken(), DEFAULT_PLATFORM_SETTINGS);
     }
     requireCurrentUser();
-    const [{ clients }, { deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, { threads }, settings] =
+    const [{ deposits }, { investments }, { withdrawals }, { loans, repayments }, { transfers }, { threads }, settings] =
       await Promise.all([
-        api.getClients(),
         api.getAllDeposits(),
         api.getAllInvestments(),
         api.getAllWithdrawals(),
@@ -2907,83 +3011,89 @@ export const api = {
         api.getAdminSupportThreads().catch(() => ({ threads: [] as SupportThread[] })),
         fetchPlatformSettings(),
       ]);
-
-    const confirmedDeposits = deposits.filter((d) => d.status === 'CONFIRMED');
-    const pendingDeposits = deposits.filter((d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED');
-    const activeInvestments = investments.filter((i) => i.status === 'ACTIVE');
-    const pendingWithdrawals = withdrawals.filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED');
-    const completedWithdrawals = withdrawals.filter((w) => w.status === 'COMPLETED');
-    const activeLoans = loans.filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED');
-    const verifiedClients = clients.filter((c) => isUserVerified(c)).length;
-    const blockedAccounts = clients.filter((c) => c.status === 'SUSPENDED').length;
-    const totalPlatformBalancesUSD = round2(
-      clients.reduce((sum, c) => sum + (c.financialOverview?.availableBalanceUSD || 0), 0)
-    );
-    const unreadSupportMessagesCount = threads.reduce((sum, t) => sum + (t.unreadByAdminCount || 0), 0);
+    const { clients } = await api.getClients({
+      deposits,
+      investments,
+      withdrawals,
+      loans,
+      transfers,
+      settings,
+    });
 
     return {
-      overview: {
-        totalRegisteredClients: clients.length,
-        verifiedClients,
-        unverifiedClients: clients.length - verifiedClients,
-        blockedAccounts,
-        totalPlatformBalancesUSD,
-        unreadSupportMessagesCount,
-        totalConfirmedDepositsUSD: round2(confirmedDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
-        pendingDepositsCount: pendingDeposits.length,
-        pendingDepositsUSD: round2(pendingDeposits.reduce((a, d) => a + d.intendedAmountUSD, 0)),
-        totalInvestedCapitalUSD: round2(activeInvestments.reduce((a, i) => a + i.principalAmountUSD, 0)),
-        activeInvestmentsCount: activeInvestments.length,
-        totalRecordedEarningsUSD: round2(investments.reduce((a, i) => a + (i.accumulatedEarningsUSD || 0), 0)),
-        pendingWithdrawalsCount: pendingWithdrawals.length,
-        pendingWithdrawalsUSD: round2(pendingWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
-        completedWithdrawalsUSD: round2(completedWithdrawals.reduce((a, w) => a + w.amountUSD, 0)),
-        totalTransfersVolumeUSD: round2(transfers.reduce((a, t) => a + t.amountUSD, 0)),
-        totalTransfersCount: transfers.length,
-        pendingLoansCount: loans.filter((l) => ['PENDING', 'INFO_REQUESTED', 'APPROVED'].includes(l.status)).length,
-        activeLoansPrincipalUSD: round2(activeLoans.reduce((a, l) => a + l.principalAmountUSD, 0)),
-        outstandingLoanPortfolioUSD: round2(activeLoans.reduce((a, l) => a + l.outstandingBalanceUSD, 0)),
-        totalLoanRepaymentsUSD: round2(repayments.reduce((a, r) => a + r.amountUSD, 0)),
-        totalMiningAethelCirculating: round4(
-          clients.reduce((sum, c) => sum + (c.financialOverview?.miningBalanceAethel || 0), 0)
-        ),
-        rejectedTransactionsCount:
-          deposits.filter((d) => d.status === 'REJECTED').length +
-          withdrawals.filter((w) => w.status === 'REJECTED').length +
-          loans.filter((l) => l.status === 'REJECTED').length,
-        ledgerReconciliationStatus: 'BALANCED',
-      },
+      overview: computeAdminPlatformOverview({
+        clients,
+        deposits,
+        investments,
+        withdrawals,
+        loans,
+        repayments,
+        transfers,
+        threads,
+      }),
       settings,
     };
   },
 
-  getClients: async (): Promise<{ clients: (User & { financialOverview: ClientFinancialOverview })[] }> => {
+  getClients: async (preloaded?: {
+    deposits?: DepositRequest[];
+    investments?: Investment[];
+    withdrawals?: WithdrawalRequest[];
+    loans?: LoanApplication[];
+    transfers?: InternalTransfer[];
+    ledger?: LedgerEntry[];
+    settings?: PlatformSettings;
+  }): Promise<{ clients: (User & { financialOverview: ClientFinancialOverview })[] }> => {
     requireCurrentUser();
     const [
       userDocs,
-      { deposits },
-      { investments },
-      { withdrawals },
-      { loans },
-      { transfers },
-      { ledger },
+      depRes,
+      invRes,
+      wthRes,
+      loanRes,
+      trfRes,
+      ledRes,
       settings,
     ] = await Promise.all([
       fetchAllCollectionDocs('users'),
-      api.getAllDeposits().catch(() => ({ deposits: [] as DepositRequest[] })),
-      api.getAllInvestments().catch(() => ({ investments: [] as Investment[] })),
-      api.getAllWithdrawals().catch(() => ({ withdrawals: [] as WithdrawalRequest[] })),
-      api.getAllLoans().catch(() => ({ loans: [] as LoanApplication[], repayments: [] as LoanRepayment[] })),
-      api.getAllTransfers().catch(() => ({ transfers: [] as InternalTransfer[] })),
-      api.getAllLedger().catch(() => ({ ledger: [] as LedgerEntry[] })),
-      fetchPlatformSettings(),
+      preloaded?.deposits
+        ? Promise.resolve({ deposits: preloaded.deposits })
+        : api.getAllDeposits().catch(() => ({ deposits: [] as DepositRequest[] })),
+      preloaded?.investments
+        ? Promise.resolve({ investments: preloaded.investments })
+        : api.getAllInvestments().catch(() => ({ investments: [] as Investment[] })),
+      preloaded?.withdrawals
+        ? Promise.resolve({ withdrawals: preloaded.withdrawals })
+        : api.getAllWithdrawals().catch(() => ({ withdrawals: [] as WithdrawalRequest[] })),
+      preloaded?.loans
+        ? Promise.resolve({ loans: preloaded.loans, repayments: [] as LoanRepayment[] })
+        : api.getAllLoans().catch(() => ({ loans: [] as LoanApplication[], repayments: [] as LoanRepayment[] })),
+      preloaded?.transfers
+        ? Promise.resolve({ transfers: preloaded.transfers })
+        : api.getAllTransfers().catch(() => ({ transfers: [] as InternalTransfer[] })),
+      preloaded?.ledger
+        ? Promise.resolve({ ledger: preloaded.ledger })
+        : api.getAllLedger().catch(() => ({ ledger: [] as LedgerEntry[] })),
+      preloaded?.settings ? Promise.resolve(preloaded.settings) : fetchPlatformSettings(),
     ]);
+
+    const deposits = depRes.deposits;
+    const investments = invRes.investments;
+    const withdrawals = wthRes.withdrawals;
+    const loans = loanRes.loans;
+    const transfers = trfRes.transfers;
+    const ledger = ledRes.ledger;
 
     return {
       clients: userDocs
         .map((docSnap) => {
           const d = docSnap.data();
-          const user = mapDocToUser(docSnap.id, d, d.role === 'ADMIN');
+          const emailLower = String(d.email || '').trim().toLowerCase();
+          const isAdminRecord =
+            d.role === 'ADMIN' ||
+            emailLower === 'markobare25@gmail.com' ||
+            docSnap.id === auth.currentUser?.uid;
+          const user = mapDocToUser(docSnap.id, d, isAdminRecord);
           const cid = user.customerId;
           const financialOverview = computeOverviewFromRecords(
             docSnap.id,
@@ -3099,11 +3209,10 @@ export const api = {
       return await localFallback.updateClientStatus(adminAuthStorage.getToken(), customerId, status);
     }
     requireCurrentUser();
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(500)));
-    const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
-    if (!target) throw new Error('Client not found');
-    await updateDoc(target.ref, { status, updatedAt: serverTimestamp() });
-    return { client: mapDocToUser(target.id, { ...target.data(), status }, false) };
+    const resolved = await resolveUserDocByIdentifier(customerId);
+    if (!resolved) throw new Error('Client not found');
+    await updateDoc(doc(db, 'users', resolved.uid), { status, updatedAt: serverTimestamp() });
+    return { client: mapDocToUser(resolved.uid, { ...resolved.data, status }, false) };
   },
 
   updateClientKyc: async (customerId: string, kycStatus: string) => {
@@ -3117,22 +3226,27 @@ export const api = {
       return await localFallback.updateClientKyc(adminAuthStorage.getToken(), customerId, kycStatus);
     }
     requireCurrentUser();
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
-    if (!target) throw new Error('Client not found');
+    const resolved = await resolveUserDocByIdentifier(customerId);
+    if (!resolved) throw new Error('Client not found');
     const nextVerified = kycStatus === 'VERIFIED';
-    await updateDoc(target.ref, { kycStatus, isVerified: nextVerified, updatedAt: serverTimestamp() });
-    await syncFirebaseReferralVerification(target.id, nextVerified);
-    return { client: mapDocToUser(target.id, { ...target.data(), kycStatus, isVerified: nextVerified }, false) };
+    await updateDoc(doc(db, 'users', resolved.uid), {
+      kycStatus,
+      isVerified: nextVerified,
+      updatedAt: serverTimestamp(),
+    });
+    await syncFirebaseReferralVerification(resolved.uid, nextVerified);
+    return {
+      client: mapDocToUser(resolved.uid, { ...resolved.data, kycStatus, isVerified: nextVerified }, false),
+    };
   },
 
   getAllDeposits: async (): Promise<{ deposits: DepositRequest[] }> => {
     if (isAdminServerSession()) return await serverFetch('/api/admin/deposits');
     if (isAdminLocalSession()) return await localFallback.getAllDeposits(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'deposits'), limit(200)));
+    const docs = await fetchAllCollectionDocs('deposits');
     return {
-      deposits: snap.docs
+      deposits: docs
         .map((docSnap) => mapDeposit(docSnap.id, docSnap.data()))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     };
@@ -3348,9 +3462,9 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/investments');
     if (isAdminLocalSession()) return await localFallback.getAllInvestments(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'investments'), limit(200)));
+    const docs = await fetchAllCollectionDocs('investments');
     return {
-      investments: snap.docs
+      investments: docs
         .map((docSnap) => mapInvestment(docSnap.id, docSnap.data()))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     };
@@ -3489,9 +3603,9 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/withdrawals');
     if (isAdminLocalSession()) return await localFallback.getAllWithdrawals(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'withdrawals'), limit(200)));
+    const docs = await fetchAllCollectionDocs('withdrawals');
     return {
-      withdrawals: snap.docs
+      withdrawals: docs
         .map((docSnap) => mapWithdrawal(docSnap.id, docSnap.data()))
         .sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime()),
     };
@@ -3629,13 +3743,13 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/loans');
     if (isAdminLocalSession()) return await localFallback.getAllLoans(adminAuthStorage.getToken());
     requireCurrentUser();
-    const [loansSnap, repSnap] = await Promise.all([
-      getDocs(query(collection(db, 'loans'), limit(200))),
-      getDocs(query(collection(db, 'loanRepayments'), limit(200))),
+    const [loanDocs, repDocs] = await Promise.all([
+      fetchAllCollectionDocs('loans'),
+      fetchAllCollectionDocs('loanRepayments'),
     ]);
     return {
-      loans: loansSnap.docs.map((d) => mapLoan(d.id, d.data())),
-      repayments: repSnap.docs.map((d) => ({
+      loans: loanDocs.map((d) => mapLoan(d.id, d.data())),
+      repayments: repDocs.map((d) => ({
         id: d.id,
         ...(d.data() as Omit<LoanRepayment, 'id' | 'createdAt'>),
         createdAt: toIso(d.data().createdAt),
@@ -3906,9 +4020,9 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/transfers');
     if (isAdminLocalSession()) return await localFallback.getAllTransfers(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'transfers'), limit(200)));
+    const docs = await fetchAllCollectionDocs('transfers');
     return {
-      transfers: snap.docs
+      transfers: docs
         .map((d) => mapTransfer(d.id, d.data()))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
     };
@@ -3957,9 +4071,9 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/mining/logs');
     if (isAdminLocalSession()) return await localFallback.getAllMiningLogs(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'miningLogs'), limit(150)));
+    const docs = await fetchAllCollectionDocs('miningLogs');
     return {
-      logs: snap.docs
+      logs: docs
         .map((d) => ({
           id: d.id,
           ...(d.data() as Omit<MiningActivityRecord, 'id' | 'completedAt'>),
@@ -3973,9 +4087,9 @@ export const api = {
     if (isAdminServerSession()) return await serverFetch('/api/admin/ledger');
     if (isAdminLocalSession()) return await localFallback.getAllLedger(adminAuthStorage.getToken());
     requireCurrentUser();
-    const snap = await getDocs(query(collection(db, 'ledger'), limit(200)));
+    const docs = await fetchAllCollectionDocs('ledger');
     return {
-      ledger: snap.docs
+      ledger: docs
         .map((d) => mapLedger(d.id, d.data()))
         .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()),
     };
@@ -4155,32 +4269,31 @@ export const api = {
     }
     if (isAdminLocalSession()) return await localFallback.deleteClient(adminAuthStorage.getToken(), customerId);
     const { fbUser, user: adminUser } = await getCurrentUserProfile();
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const target = usersSnap.docs.find((d) => d.data().customerId === customerId || d.id === customerId);
-    if (!target) throw new Error('Client account not found.');
-    const targetData = target.data();
+    const resolved = await resolveUserDocByIdentifier(customerId);
+    if (!resolved) throw new Error('Client account not found.');
+    const targetData = resolved.data;
     if (targetData.role === 'ADMIN') throw new Error('Administrator accounts cannot be deleted.');
 
-    await deleteDoc(target.ref);
+    await deleteDoc(doc(db, 'users', resolved.uid));
     if (targetData.customerId) {
       await deleteDoc(doc(db, 'accountDirectory', targetData.customerId)).catch(() => {});
     }
     if (targetData.email) {
       await deleteDoc(doc(db, 'accountDirectory', emailToDirectoryKey(targetData.email))).catch(() => {});
     }
-    await deleteDoc(doc(db, 'supportThreads', target.id)).catch(() => {});
+    await deleteDoc(doc(db, 'supportThreads', resolved.uid)).catch(() => {});
     await setDoc(doc(db, 'auditLogs', generateId('aud')), {
       actorId: fbUser.uid,
       actorEmail: adminUser.email,
       actorRole: 'ADMIN',
       action: 'CLIENT_DELETED',
       targetType: 'CLIENT',
-      targetId: targetData.customerId || target.id,
+      targetId: targetData.customerId || resolved.uid,
       details: `Administrator permanently deleted client account ${targetData.fullName || ''} (${targetData.email || ''}).`,
       createdAt: serverTimestamp(),
     });
     return {
-      deletedCustomerId: targetData.customerId || target.id,
+      deletedCustomerId: targetData.customerId || resolved.uid,
       email: targetData.email || '',
       message: 'Client account permanently deleted.',
     };
@@ -4214,12 +4327,10 @@ export const api = {
     if (cleanDesc.length < 3) {
       throw new Error('A transaction description (at least 3 characters) is required.');
     }
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targetDoc = usersSnap.docs.find(
-      (d) => d.data().customerId === payload.customerId || d.id === payload.customerId
-    );
-    if (!targetDoc) throw new Error('Client account not found.');
-    const targetData = targetDoc.data();
+    const resolvedTarget = await resolveUserDocByIdentifier(payload.customerId);
+    if (!resolvedTarget) throw new Error('Client account not found.');
+    const targetRef = doc(db, 'users', resolvedTarget.uid);
+    const targetData = resolvedTarget.data;
     const prevBal = round2(Number(targetData.sampleBalanceUSDT || 0));
     const newBal = round2(prevBal + amount);
     const referenceNumber = generateRef('ADJ');
@@ -4227,12 +4338,12 @@ export const api = {
     const nowIso = new Date().toISOString();
 
     const batch = writeBatch(db);
-    batch.update(targetDoc.ref, {
+    batch.update(targetRef, {
       sampleBalanceUSDT: newBal,
       updatedAt: serverTimestamp(),
     });
     batch.set(doc(db, 'ledger', ledId), {
-      userId: targetDoc.id,
+      userId: resolvedTarget.uid,
       customerId: targetData.customerId,
       type: 'ADMIN_BALANCE_ADJUSTMENT',
       amountUSD: amount,
@@ -4242,7 +4353,7 @@ export const api = {
       createdAt: serverTimestamp(),
     });
     batch.set(doc(db, 'notifications', generateId('notif')), {
-      userId: targetDoc.id,
+      userId: resolvedTarget.uid,
       customerId: targetData.customerId,
       title: 'Balance Credit Applied',
       message: `$${amount.toLocaleString()} USD added to your main balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
@@ -4264,7 +4375,7 @@ export const api = {
     await batch.commit();
 
     return {
-      user: mapDocToUser(targetDoc.id, { ...targetData, sampleBalanceUSDT: newBal }, false),
+      user: mapDocToUser(resolvedTarget.uid, { ...targetData, sampleBalanceUSDT: newBal }, false),
       ledgerEntry: {
         id: ledId,
         customerId: targetData.customerId,
@@ -4327,11 +4438,9 @@ export const api = {
       throw new Error('An adjustment description (at least 3 characters) is required.');
     }
 
-    const usersSnap = await getDocs(query(collection(db, 'users'), limit(200)));
-    const targetDoc = usersSnap.docs.find(
-      (d) => d.data().customerId === payload.customerId || d.id === payload.customerId
-    );
-    if (!targetDoc) throw new Error('Client account not found.');
+    const resolvedTarget = await resolveUserDocByIdentifier(payload.customerId);
+    if (!resolvedTarget) throw new Error('Client account not found.');
+    const targetDoc = { id: resolvedTarget.uid, ref: doc(db, 'users', resolvedTarget.uid) };
 
     const safeIdemId = `mna_${idemKey.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 80) || generateId('mna')}`;
     const auditRef = doc(db, 'auditLogs', safeIdemId);
@@ -4448,14 +4557,17 @@ export const api = {
     ]);
     const thread = threadSnap.exists() ? mapSupportThread(threadSnap.id, threadSnap.data()) : null;
     const messages = msgSnap.docs.map((d) => mapSupportMessage(d.id, d.data()));
-    if (markRead && thread && thread.unreadByAdminCount > 0) {
-      await updateDoc(threadRef, { unreadByAdminCount: 0, updatedAt: serverTimestamp() }).catch(() => {});
-      messages.forEach((m) => {
-        if (m.senderRole === 'CLIENT' && !m.readByAdmin) {
-          updateDoc(doc(db, 'supportThreads', threadUid, 'messages', m.id), { readByAdmin: true }).catch(() => {});
-          m.readByAdmin = true;
-        }
-      });
+    if (markRead && thread && (thread.unreadByAdminCount > 0 || messages.some((m) => m.senderRole === 'CLIENT' && !m.readByAdmin))) {
+      const unreadMsgs = messages.filter((m) => m.senderRole === 'CLIENT' && !m.readByAdmin).slice(0, 450);
+      const batch = writeBatch(db);
+      if (thread.unreadByAdminCount > 0) {
+        batch.update(threadRef, { unreadByAdminCount: 0, updatedAt: serverTimestamp() });
+      }
+      for (const m of unreadMsgs) {
+        batch.update(doc(db, 'supportThreads', threadUid, 'messages', m.id), { readByAdmin: true });
+        m.readByAdmin = true;
+      }
+      await batch.commit().catch(() => {});
       thread.unreadByAdminCount = 0;
     }
     return {
@@ -4485,31 +4597,36 @@ export const api = {
     }
     const cleanBody = body.trim().slice(0, 2000);
     if (!cleanBody) throw new Error('Please enter a reply message.');
-    const resolved = await resolveUserDocByIdentifier(clientIdentifier);
-    if (!resolved) throw new Error('Client account not found.');
-    const targetData = resolved.data;
-    const threadUid = resolved.uid;
+    const cleanIdentifier = clientIdentifier.trim();
+    const resolved = await resolveUserDocByIdentifier(cleanIdentifier);
+
+    let threadUid = resolved ? resolved.uid : cleanIdentifier;
+    let existingSnap = threadUid ? await getDoc(doc(db, 'supportThreads', threadUid)) : null;
+
+    if (!resolved && (!existingSnap || !existingSnap.exists())) {
+      throw new Error('Client account not found.');
+    }
+
+    const threadRef = doc(db, 'supportThreads', threadUid);
+    const targetData = resolved?.data || existingSnap?.data() || {};
     const customerId = String(targetData.customerId || '').trim() || threadUid;
-    const clientName = String(targetData.fullName || 'Client Account').trim().slice(0, 120) || 'Client Account';
-    const rawClientEmail = String(targetData.email || '').trim().toLowerCase().slice(0, 200);
+    const clientName =
+      String(targetData.fullName || targetData.clientName || 'Client Account').trim().slice(0, 120) ||
+      'Client Account';
+    const rawClientEmail = String(targetData.email || targetData.clientEmail || '')
+      .trim()
+      .toLowerCase()
+      .slice(0, 200);
     const clientEmail = rawClientEmail.length >= 3 ? rawClientEmail : 'client@hsbc-capital.com';
     const senderName = (adminUser.fullName || 'HSBC Support').trim().slice(0, 120) || 'HSBC Support';
     const nowIso = new Date().toISOString();
-    const threadRef = doc(db, 'supportThreads', threadUid);
 
-    let existingSnap;
-    try {
-      existingSnap = await getDoc(threadRef);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.GET, `supportThreads/${threadUid}`);
-    }
-
-    const prevUnreadClient = existingSnap.exists() ? Number(existingSnap.data()?.unreadByClientCount || 0) : 0;
+    const prevUnreadClient = existingSnap && existingSnap.exists() ? Number(existingSnap.data()?.unreadByClientCount || 0) : 0;
     const msgId = generateId('msg');
     const msgRef = doc(db, 'supportThreads', threadUid, 'messages', msgId);
     const batch = writeBatch(db);
 
-    if (existingSnap.exists()) {
+    if (existingSnap && existingSnap.exists()) {
       batch.update(threadRef, {
         clientName,
         clientEmail,
@@ -4578,7 +4695,7 @@ export const api = {
         lastMessageAt: nowIso,
         unreadByAdminCount: 0,
         unreadByClientCount: prevUnreadClient + 1,
-        createdAt: existingSnap.exists() ? toIso(existingSnap.data()?.createdAt) : nowIso,
+        createdAt: existingSnap && existingSnap.exists() ? toIso(existingSnap.data()?.createdAt) : nowIso,
         updatedAt: nowIso,
       },
       message: {

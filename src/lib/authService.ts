@@ -5,9 +5,10 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
 import type { User } from '../types/index.ts';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { auth, authPersistenceReady } from './firebase.ts';
+import { auth, authPersistenceReady, db } from './firebase.ts';
 import { validateStrongPassword } from './countries.ts';
 import {
   authStorage,
@@ -15,6 +16,7 @@ import {
 } from './httpClient.ts';
 import {
   ensureUserProfile,
+  inFlightProfileSync,
   mapFirebaseAuthError,
   pendingRegistrationExtras,
   resolveAdminFlag,
@@ -49,6 +51,7 @@ export async function loginClientAccount(payload: {
 
   await authPersistenceReady;
   adminAuthStorage.clearAll();
+  inFlightProfileSync.clear();
   authStorage.setMode('firebase');
 
   let cred;
@@ -65,6 +68,8 @@ export async function loginClientAccount(payload: {
   try {
     profile = await ensureUserProfile(cred.user);
   } catch (err: unknown) {
+    authStorage.clearToken();
+    authStorage.clearMode();
     logAuthDiagnostic('login', cleanEmail, err);
     throw err instanceof Error ? err : new Error('Unable to load user profile.');
   }
@@ -96,6 +101,9 @@ export async function loginAdminAccount(payload: {
   }
 
   await authPersistenceReady;
+  authStorage.clearToken();
+  authStorage.clearMode();
+  inFlightProfileSync.clear();
   adminAuthStorage.setMode('firebase');
 
   let cred;
@@ -108,8 +116,7 @@ export async function loginAdminAccount(payload: {
   }
 
   const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
-  const { user } = await ensureUserProfile(cred.user);
-  if (!isFbAdmin && user.role !== 'ADMIN') {
+  if (!isFbAdmin) {
     await signOut(auth).catch(() => {});
     adminAuthStorage.clearAll();
     if (cleanEmail === 'markobare25@gmail.com' && !cred.user.emailVerified) {
@@ -122,6 +129,7 @@ export async function loginAdminAccount(payload: {
     );
   }
 
+  const { user } = await ensureUserProfile(cred.user);
   if (user.status === 'SUSPENDED') {
     await signOut(auth).catch(() => {});
     adminAuthStorage.clearAll();
@@ -154,8 +162,11 @@ export async function registerClientAccount(payload: {
   const cleanName = payload.fullName.trim();
   const cleanReferral = payload.referralCode?.trim() || undefined;
 
-  if (!cleanName || !emailKey || !payload.password) {
+  if (!cleanName || cleanName.length < 2 || !emailKey || !payload.password) {
     throw new Error('All mandatory registration fields must be completed.');
+  }
+  if (emailKey.length < 3 || !emailKey.includes('@')) {
+    throw new Error('Please enter a valid email address.');
   }
   if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
     throw new Error('Passwords do not match.');
@@ -172,11 +183,12 @@ export async function registerClientAccount(payload: {
 
   await authPersistenceReady;
   adminAuthStorage.clearAll();
+  inFlightProfileSync.clear();
 
   const extra: RegistrationExtra = {
     fullName: cleanName,
-    phone: payload.phone,
-    country: payload.country,
+    phone: payload.phone?.trim() || undefined,
+    country: payload.country?.trim() || undefined,
     referralCode: cleanReferral,
   };
   pendingRegistrationExtras.set(emailKey, extra);
@@ -196,6 +208,13 @@ export async function registerClientAccount(payload: {
   try {
     await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
     const { user } = await ensureUserProfile(cred.user, extra);
+
+    // Confirm client profile document actually exists in Firestore before reporting success
+    const verifiedSnap = await getDoc(doc(db, 'users', cred.user.uid));
+    if (!verifiedSnap.exists()) {
+      throw new Error('Account profile confirmation failed. Please try again.');
+    }
+
     const token = await cred.user.getIdToken();
     authStorage.setMode('firebase');
     authStorage.setToken(token);
@@ -205,8 +224,21 @@ export async function registerClientAccount(payload: {
       message: 'Account successfully registered.',
     };
   } catch (err: unknown) {
+    // Roll back newly created Firebase Auth user if Firestore profile persistence failed
+    try {
+      await cred.user.delete();
+    } catch {
+      await signOut(auth).catch(() => {});
+    }
+    authStorage.clearToken();
+    authStorage.clearMode();
+    inFlightProfileSync.delete(cred.user.uid);
     logAuthDiagnostic('register', emailKey, err);
-    throw err instanceof Error ? err : new Error('Unable to save user profile.');
+    throw new Error(
+      err instanceof Error && err.message && !err.message.startsWith('{')
+        ? err.message
+        : 'Registration could not be completed because profile storage failed. Please try again.'
+    );
   } finally {
     pendingRegistrationExtras.delete(emailKey);
   }
