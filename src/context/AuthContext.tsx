@@ -58,17 +58,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshUser = useCallback(async () => {
+    await authPersistenceReady;
     const mode = authStorage.getMode();
-    const hasServerSession = mode === 'server' && Boolean(authStorage.getToken());
-    const hasLocalSession = mode === 'local' && Boolean(authStorage.getToken());
-    const hasFirebaseSession = mode === 'firebase' && Boolean(auth.currentUser);
-    if (!hasServerSession && !hasLocalSession && !hasFirebaseSession) {
+    if (mode && mode !== 'firebase') {
+      authStorage.clearToken();
+      authStorage.clearMode();
+    }
+    const fbUser = auth.currentUser;
+    if (!fbUser) {
+      authStorage.clearToken();
+      authStorage.clearMode();
       setUser(null);
       setIsLoading(false);
       return;
     }
 
     try {
+      const token = await fbUser.getIdToken();
+      authStorage.setMode('firebase');
+      authStorage.setToken(token);
       const res = await api.getMe();
       if (res.user.status === 'SUSPENDED') {
         await api.logout();
@@ -104,146 +112,103 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Restore client and admin sessions directly from the shared server backend on mount
+  // Restore client and admin sessions directly from Firebase Authentication (single source of truth)
   useEffect(() => {
     let mounted = true;
 
-    const adminMode = adminAuthStorage.getMode();
-    const adminToken = adminAuthStorage.getToken();
-    if ((adminMode === 'server' || adminMode === 'local') && adminToken) {
-      api
-        .getAdminMe()
-        .then((res) => {
-          if (!mounted) return;
-          adminAuthStorage.setAuthenticated(true);
-          setAdminUser(res.user);
-          setIsAdminAuthenticated(true);
-        })
-        .catch((err) => {
-          if (!mounted) return;
-          if (!isBackendUnavailableError(err)) {
-            adminAuthStorage.clearAll();
-            setAdminUser(null);
-            setIsAdminAuthenticated(false);
-          }
-        })
-        .finally(() => {
-          if (mounted) setIsAdminLoading(false);
-        });
-    } else if (adminMode !== 'firebase') {
+    const initialAdminMode = adminAuthStorage.getMode();
+    if (initialAdminMode && initialAdminMode !== 'firebase') {
       adminAuthStorage.clearAll();
       setAdminUser(null);
       setIsAdminAuthenticated(false);
-      setIsAdminLoading(false);
     }
 
-    const clientMode = authStorage.getMode();
-    const clientToken = authStorage.getToken();
-    if ((clientMode === 'server' || clientMode === 'local') && clientToken) {
-      api
-        .getMe()
-        .then(async (res) => {
-          if (!mounted) return;
-          const activeMode = authStorage.getMode();
-          if ((activeMode !== 'server' && activeMode !== 'local') || !authStorage.getToken()) return;
-          if (res.user.status === 'SUSPENDED') {
-            await api.logout();
-            if (mounted) {
-              setUser(null);
-              setBlockedNotice('Your account has been restricted by compliance oversight.');
-            }
-          } else {
-            setUser(res.user);
-          }
-        })
-        .catch((err) => {
-          if (!mounted) return;
-          if (!isBackendUnavailableError(err)) {
-            authStorage.clearToken();
-            authStorage.clearMode();
-            setUser(null);
-          }
-        })
-        .finally(() => {
-          if (mounted) setIsLoading(false);
-        });
-    } else if (clientMode !== 'firebase') {
+    const initialClientMode = authStorage.getMode();
+    if (initialClientMode && initialClientMode !== 'firebase') {
       authStorage.clearToken();
       authStorage.clearMode();
       setUser(null);
-      setIsLoading(false);
     }
 
-    // Only sync Firebase Auth if an explicit Firebase session exists
     let unsubscribe: (() => void) | undefined;
-    if (clientMode === 'firebase' || adminMode === 'firebase') {
-      authPersistenceReady.finally(() => {
+    authPersistenceReady.finally(() => {
+      if (!mounted) return;
+      unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
         if (!mounted) return;
-        unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
-          if (!mounted) return;
 
-          if (!fbUser) {
-            if (adminAuthStorage.getMode() === 'firebase') {
+        if (!fbUser) {
+          adminAuthStorage.clearAll();
+          setAdminUser(null);
+          setIsAdminAuthenticated(false);
+          setIsAdminLoading(false);
+
+          authStorage.clearToken();
+          authStorage.clearMode();
+          setUser(null);
+          setIsLoading(false);
+          return;
+        }
+
+        const activeAdminMode = adminAuthStorage.getMode();
+        const isAdminSessionActive =
+          activeAdminMode === 'firebase' || adminAuthStorage.isAuthenticated();
+
+        if (isAdminSessionActive) {
+          try {
+            const adminRes = await api.getAdminMe();
+            if (mounted && auth.currentUser?.uid === fbUser.uid) {
+              setAdminUser(adminRes.user);
+              setIsAdminAuthenticated(true);
+            }
+          } catch {
+            if (mounted) {
               adminAuthStorage.clearAll();
               setAdminUser(null);
               setIsAdminAuthenticated(false);
-              setIsAdminLoading(false);
             }
-            if (authStorage.getMode() === 'firebase') {
+          } finally {
+            if (mounted) setIsAdminLoading(false);
+          }
+        } else {
+          setAdminUser(null);
+          setIsAdminAuthenticated(false);
+          setIsAdminLoading(false);
+        }
+
+        const activeClientMode = authStorage.getMode();
+        if (activeClientMode === 'firebase' || !isAdminSessionActive) {
+          try {
+            const token = await fbUser.getIdToken();
+            if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
+            authStorage.setMode('firebase');
+            authStorage.setToken(token);
+            const res = await api.getMe();
+            if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
+            if (res.user.status === 'SUSPENDED') {
+              await api.logout();
+              if (mounted) {
+                setUser(null);
+                setBlockedNotice('Your account has been restricted by compliance oversight.');
+              }
+            } else {
+              setUser(res.user);
+            }
+          } catch (err) {
+            console.error('Auth state sync error:', err);
+            if (mounted && !auth.currentUser) {
               authStorage.clearToken();
               authStorage.clearMode();
               setUser(null);
-              setIsLoading(false);
             }
-            return;
+          } finally {
+            if (mounted) setIsLoading(false);
           }
-
-          if (adminAuthStorage.getMode() === 'firebase') {
-            try {
-              const adminRes = await api.getAdminMe();
-              if (mounted && auth.currentUser?.uid === fbUser.uid) {
-                setAdminUser(adminRes.user);
-                setIsAdminAuthenticated(true);
-              }
-            } catch {
-              if (mounted && adminAuthStorage.getMode() === 'firebase') {
-                adminAuthStorage.clearAll();
-                setAdminUser(null);
-                setIsAdminAuthenticated(false);
-              }
-            } finally {
-              if (mounted) setIsAdminLoading(false);
-            }
-          }
-
-          if (authStorage.getMode() === 'firebase') {
-            try {
-              const token = await fbUser.getIdToken();
-              if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
-              authStorage.setToken(token);
-              const res = await api.getMe();
-              if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
-              if (res.user.status === 'SUSPENDED') {
-                await api.logout();
-                if (mounted) {
-                  setUser(null);
-                  setBlockedNotice('Your account has been restricted by compliance oversight.');
-                }
-              } else {
-                setUser(res.user);
-              }
-            } catch (err) {
-              console.error('Auth state sync error:', err);
-              if (mounted && !auth.currentUser) {
-                setUser(null);
-              }
-            } finally {
-              if (mounted) setIsLoading(false);
-            }
-          }
-        });
+        } else {
+          setUser(null);
+          setIsLoading(false);
+        }
       });
-    }
+    });
 
     return () => {
       mounted = false;

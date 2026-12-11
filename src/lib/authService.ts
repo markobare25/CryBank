@@ -1,14 +1,42 @@
-import { signOut } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
 import type { User } from '../types/index.ts';
-import { auth } from './firebase.ts';
-import { localFallback } from './localFallback.ts';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { auth, authPersistenceReady } from './firebase.ts';
 import { validateStrongPassword } from './countries.ts';
 import {
   authStorage,
   adminAuthStorage,
-  serverFetch,
-  isBackendUnavailableError,
 } from './httpClient.ts';
+import {
+  ensureUserProfile,
+  mapFirebaseAuthError,
+  pendingRegistrationExtras,
+  resolveAdminFlag,
+  verifyOrProvisionFirebaseAdmin,
+  type RegistrationExtra,
+} from './firebaseAuthProfile.ts';
+
+function logAuthDiagnostic(
+  stage: 'register' | 'login' | 'admin-login' | 'password-reset',
+  email: string,
+  err: unknown
+) {
+  const errorObj = err as { code?: string; message?: string } | undefined;
+  console.error(`[Auth][${stage}] Authentication failed`, {
+    code: errorObj?.code || 'unknown',
+    message: errorObj?.message || String(err),
+    email: email.trim().toLowerCase(),
+    projectId: firebaseConfig.projectId,
+    authDomain: firebaseConfig.authDomain,
+    databaseId: firebaseConfig.firestoreDatabaseId,
+  });
+}
 
 export async function loginClientAccount(payload: {
   email: string;
@@ -16,44 +44,46 @@ export async function loginClientAccount(payload: {
 }): Promise<{ user: User; token: string; message: string }> {
   const cleanEmail = payload.email.trim().toLowerCase();
   if (!cleanEmail || !payload.password) {
-    throw new Error('Invalid email or password.');
+    throw new Error('Enter your email and password.');
   }
 
+  await authPersistenceReady;
+  adminAuthStorage.clearAll();
+  authStorage.setMode('firebase');
+
+  let cred;
   try {
-    const res = await serverFetch<{ user: User; token: string; message: string }>(
-      '/api/auth/login',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          email: cleanEmail,
-          password: payload.password,
-        }),
-      }
-    );
-    if (auth.currentUser && authStorage.getMode() === 'firebase') {
-      await signOut(auth).catch(() => {});
-    }
-    authStorage.setMode('server');
-    authStorage.setToken(res.token);
-    return res;
+    cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
   } catch (err: unknown) {
-    if (isBackendUnavailableError(err)) {
-      if (err.reason === 'not-deployed') {
-        const res = await localFallback.login({
-          email: cleanEmail,
-          password: payload.password,
-        });
-        if (auth.currentUser && authStorage.getMode() === 'firebase') {
-          await signOut(auth).catch(() => {});
-        }
-        authStorage.setMode('local');
-        authStorage.setToken(res.token);
-        return res;
-      }
-      throw new Error('Unable to connect to the server right now. Please try again.');
-    }
-    throw err instanceof Error ? err : new Error('Invalid email or password.');
+    authStorage.clearToken();
+    authStorage.clearMode();
+    logAuthDiagnostic('login', cleanEmail, err);
+    throw new Error(mapFirebaseAuthError(err));
   }
+
+  let profile: { user: User };
+  try {
+    profile = await ensureUserProfile(cred.user);
+  } catch (err: unknown) {
+    logAuthDiagnostic('login', cleanEmail, err);
+    throw err instanceof Error ? err : new Error('Unable to load user profile.');
+  }
+
+  if (profile.user.status === 'SUSPENDED') {
+    await signOut(auth).catch(() => {});
+    authStorage.clearToken();
+    authStorage.clearMode();
+    throw new Error('This account has been suspended by compliance oversight. Please contact support.');
+  }
+
+  const token = await cred.user.getIdToken();
+  authStorage.setMode('firebase');
+  authStorage.setToken(token);
+  return {
+    user: profile.user,
+    token,
+    message: 'Authenticated successfully.',
+  };
 }
 
 export async function loginAdminAccount(payload: {
@@ -65,47 +95,48 @@ export async function loginAdminAccount(payload: {
     throw new Error('Enter your administrator email and password.');
   }
 
+  await authPersistenceReady;
+  adminAuthStorage.setMode('firebase');
+
+  let cred;
   try {
-    const res = await serverFetch<{ user: User; token: string; message: string }>(
-      '/api/admin/auth/login',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          email: cleanEmail,
-          password: payload.password,
-        }),
-      }
-    );
-    if (res.user.role !== 'ADMIN') {
+    cred = await signInWithEmailAndPassword(auth, cleanEmail, payload.password);
+  } catch (err: unknown) {
+    adminAuthStorage.clearAll();
+    logAuthDiagnostic('admin-login', cleanEmail, err);
+    throw new Error(mapFirebaseAuthError(err));
+  }
+
+  const isFbAdmin = await verifyOrProvisionFirebaseAdmin(cred.user);
+  const { user } = await ensureUserProfile(cred.user);
+  if (!isFbAdmin && user.role !== 'ADMIN') {
+    await signOut(auth).catch(() => {});
+    adminAuthStorage.clearAll();
+    if (cleanEmail === 'markobare25@gmail.com' && !cred.user.emailVerified) {
       throw new Error(
-        'Administrator clearance required. Regular user accounts cannot access the admin portal.'
+        'Administrator email verification is required before password login. Sign in with Google once or verify your email address.'
       );
     }
-    adminAuthStorage.setMode('server');
-    adminAuthStorage.setToken(res.token);
-    adminAuthStorage.setAuthenticated(true);
-    return res;
-  } catch (err: unknown) {
-    if (isBackendUnavailableError(err)) {
-      if (err.reason === 'not-deployed') {
-        const res = await localFallback.adminLogin({
-          email: cleanEmail,
-          password: payload.password,
-        });
-        if (res.user.role !== 'ADMIN') {
-          throw new Error(
-            'Administrator clearance required. Regular user accounts cannot access the admin portal.'
-          );
-        }
-        adminAuthStorage.setMode('local');
-        adminAuthStorage.setToken(res.token);
-        adminAuthStorage.setAuthenticated(true);
-        return res;
-      }
-      throw new Error('Unable to connect to the server right now. Please try again.');
-    }
-    throw err instanceof Error ? err : new Error('Invalid email or password.');
+    throw new Error(
+      'Administrator clearance required. Regular user accounts cannot access the admin portal.'
+    );
   }
+
+  if (user.status === 'SUSPENDED') {
+    await signOut(auth).catch(() => {});
+    adminAuthStorage.clearAll();
+    throw new Error('This administrator account has been suspended.');
+  }
+
+  const token = await cred.user.getIdToken();
+  adminAuthStorage.setMode('firebase');
+  adminAuthStorage.setToken(token);
+  adminAuthStorage.setAuthenticated(true);
+  return {
+    user: { ...user, role: 'ADMIN' as const },
+    token,
+    message: 'Administrator session established.',
+  };
 }
 
 export async function registerClientAccount(payload: {
@@ -139,71 +170,64 @@ export async function registerClientAccount(payload: {
     );
   }
 
+  await authPersistenceReady;
+  adminAuthStorage.clearAll();
+
+  const extra: RegistrationExtra = {
+    fullName: cleanName,
+    phone: payload.phone,
+    country: payload.country,
+    referralCode: cleanReferral,
+  };
+  pendingRegistrationExtras.set(emailKey, extra);
+  authStorage.setMode('firebase');
+
+  let cred;
   try {
-    const res = await serverFetch<{ user: User; token: string; message: string }>(
-      '/api/auth/register',
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          fullName: cleanName,
-          email: emailKey,
-          phone: payload.phone,
-          country: payload.country,
-          password: payload.password,
-          confirmPassword: payload.confirmPassword ?? payload.password,
-          referralCode: cleanReferral,
-          termsAccepted: payload.termsAccepted ?? true,
-          privacyAccepted: payload.privacyAccepted ?? true,
-        }),
-      }
-    );
-    if (auth.currentUser && authStorage.getMode() === 'firebase') {
-      await signOut(auth).catch(() => {});
-    }
-    authStorage.setMode('server');
-    authStorage.setToken(res.token);
-    return res;
+    cred = await createUserWithEmailAndPassword(auth, emailKey, payload.password);
   } catch (err: unknown) {
-    if (isBackendUnavailableError(err)) {
-      if (err.reason === 'not-deployed') {
-        const res = await localFallback.register({
-          fullName: cleanName,
-          email: emailKey,
-          phone: payload.phone,
-          country: payload.country,
-          password: payload.password,
-          confirmPassword: payload.confirmPassword ?? payload.password,
-          referralCode: cleanReferral,
-          termsAccepted: payload.termsAccepted ?? true,
-          privacyAccepted: payload.privacyAccepted ?? true,
-        });
-        if (auth.currentUser && authStorage.getMode() === 'firebase') {
-          await signOut(auth).catch(() => {});
-        }
-        authStorage.setMode('local');
-        authStorage.setToken(res.token);
-        return res;
-      }
-      throw new Error('Unable to connect to the server to create your account. Please try again.');
-    }
-    throw err instanceof Error ? err : new Error('Registration failed.');
+    pendingRegistrationExtras.delete(emailKey);
+    authStorage.clearToken();
+    authStorage.clearMode();
+    logAuthDiagnostic('register', emailKey, err);
+    throw new Error(mapFirebaseAuthError(err));
+  }
+
+  try {
+    await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
+    const { user } = await ensureUserProfile(cred.user, extra);
+    const token = await cred.user.getIdToken();
+    authStorage.setMode('firebase');
+    authStorage.setToken(token);
+    return {
+      user,
+      token,
+      message: 'Account successfully registered.',
+    };
+  } catch (err: unknown) {
+    logAuthDiagnostic('register', emailKey, err);
+    throw err instanceof Error ? err : new Error('Unable to save user profile.');
+  } finally {
+    pendingRegistrationExtras.delete(emailKey);
   }
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {
   const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail) {
+    throw new Error('Enter your registered email.');
+  }
+
+  await authPersistenceReady;
   try {
-    return await serverFetch<{ message: string }>('/api/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify({ email: cleanEmail }),
-    });
+    await sendPasswordResetEmail(auth, cleanEmail);
+    return {
+      message: `Password reset instructions sent to ${cleanEmail}.`,
+    };
   } catch (err: unknown) {
-    if (isBackendUnavailableError(err)) {
-      if (err.reason === 'not-deployed') {
-        return await localFallback.forgotPassword(cleanEmail);
-      }
-      throw new Error('Unable to connect to the server right now. Please try again.');
-    }
-    throw err instanceof Error ? err : new Error('Unable to process password reset.');
+    logAuthDiagnostic('password-reset', cleanEmail, err);
+    throw new Error(mapFirebaseAuthError(err));
   }
 }
+
+export { resolveAdminFlag };
