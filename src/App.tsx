@@ -57,6 +57,8 @@ const PROTECTED_FEATURE_VIEWS = [
   'how-it-works',
 ];
 
+const BROWSER_MODE_STORAGE_KEY = 'hsbc_browser_mode';
+
 const isAdminPath = () =>
   typeof window !== 'undefined' &&
   (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'));
@@ -64,6 +66,20 @@ const isAdminPath = () =>
 const isAppEntryPath = () =>
   typeof window !== 'undefined' &&
   (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/'));
+
+const isWebBrowserPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/web' || window.location.pathname.startsWith('/web/'));
+
+const readBrowserMode = () => {
+  if (typeof window === 'undefined') return false;
+  if (isWebBrowserPath()) return true;
+  try {
+    return sessionStorage.getItem(BROWSER_MODE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
 
 const isReferralJoinLocation = () => {
   if (typeof window === 'undefined') return false;
@@ -87,12 +103,14 @@ function getInitialRouteView(): string {
   if (isAdminPath()) return 'admin-dashboard';
   if (isReferralJoinLocation()) return 'sign-up';
   if (isAppEntryPath() || detectStandalone()) return 'client-dashboard';
+  if (isWebBrowserPath()) return 'sign-in';
   return 'home';
 }
 
 function MainApp() {
   const { user, isLoading, adminUser, isAdminAuthenticated, isAdminLoading, blockedNotice } = useAuth();
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminPath());
+  const [browserMode, setBrowserMode] = useState<boolean>(() => readBrowserMode());
   const [currentView, setCurrentView] = useState<string>(() => getInitialRouteView());
   const [fintechState, setFintechState] = useState<UserFintechState>(() => getDefaultFintechState());
   const [persistentMining, setPersistentMining] = useState<PersistentMiningStatus | null>(null);
@@ -110,6 +128,9 @@ function MainApp() {
         setCurrentView('sign-up');
       } else if (isAppEntryPath() || detectStandalone()) {
         setCurrentView('client-dashboard');
+      } else if (isWebBrowserPath()) {
+        setBrowserMode(true);
+        setCurrentView('sign-in');
       } else {
         setCurrentView('home');
       }
@@ -244,6 +265,22 @@ function MainApp() {
     setCurrentView(user?.role === 'CLIENT' ? 'client-dashboard' : 'home');
   }, [user?.role]);
 
+  const handleContinueWithBrowser = useCallback(() => {
+    try {
+      sessionStorage.setItem(BROWSER_MODE_STORAGE_KEY, '1');
+    } catch {
+      // ignore
+    }
+    setBrowserMode(true);
+    if (typeof window !== 'undefined' && !isAdminPath()) {
+      window.history.pushState({}, '', '/web');
+    }
+    setCurrentView(
+      user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'sign-in'
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [user]);
+
   const handleNavigate = (view: string) => {
     if (view === 'admin-dashboard') {
       if (typeof window !== 'undefined' && !isAdminPath()) {
@@ -254,11 +291,36 @@ function MainApp() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    if (view === 'app-listing') {
+      try {
+        sessionStorage.removeItem(BROWSER_MODE_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+      setBrowserMode(false);
+      setIsAdminRoute(false);
+      if (typeof window !== 'undefined' && (isAdminPath() || isAppEntryPath() || isWebBrowserPath())) {
+        window.history.pushState({}, '', '/');
+      }
+      setCurrentView('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (isAdminRoute && typeof window !== 'undefined') {
       window.history.pushState({}, '', '/');
       setIsAdminRoute(false);
-    } else if (view === 'home' && typeof window !== 'undefined' && isAppEntryPath()) {
-      window.history.pushState({}, '', '/');
+    }
+    if (view === 'home') {
+      const keepInAppOrBrowser =
+        isAppEntryPath() ||
+        detectStandalone() ||
+        browserMode ||
+        isWebBrowserPath();
+      if (keepInAppOrBrowser) {
+        setCurrentView('sign-in');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
     }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -336,7 +398,7 @@ function MainApp() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F3F2F8] text-[#1A1D26]">
-      <AppDownloadBanner hide={resolvedView === 'home' && !user} />
+      <AppDownloadBanner hide={(resolvedView === 'home' && !user) || browserMode} />
       <Header
         currentView={resolvedView}
         onNavigate={handleNavigate}
@@ -345,7 +407,9 @@ function MainApp() {
       />
 
       <main className="flex-1 w-full min-w-0">
-        {resolvedView === 'home' && !user && <HomePage onNavigate={handleNavigate} />}
+        {resolvedView === 'home' && !user && (
+          <HomePage onNavigate={handleNavigate} onContinueWithBrowser={handleContinueWithBrowser} />
+        )}
         {resolvedView === 'about' && <AboutPage onNavigate={handleNavigate} />}
         {resolvedView === 'contact' && <ContactPage onNavigate={handleNavigate} />}
         {resolvedView === 'faq' && <FaqPage onNavigate={handleNavigate} />}

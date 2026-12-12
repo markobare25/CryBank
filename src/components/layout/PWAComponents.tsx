@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   Download,
   Smartphone,
@@ -86,27 +86,12 @@ export const InstallAppModal: React.FC = () => {
     isInstallable,
     isIOS,
     isIOSSafari,
+    isAndroid,
+    apkAvailable,
     triggerInstall,
   } = usePWA();
-  const [apkAvailable, setApkAvailable] = useState<boolean | null>(null);
   const [linkCopied, setLinkCopied] = useState<boolean>(false);
-
-  useEffect(() => {
-    if (!showInstallModal || isIOS) return;
-    let active = true;
-    fetch('/app.apk', { method: 'HEAD' })
-      .then((res) => {
-        if (!active) return;
-        const ct = res.headers.get('content-type') || '';
-        setApkAvailable(res.ok && !ct.includes('text/html'));
-      })
-      .catch(() => {
-        if (active) setApkAvailable(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [showInstallModal, isIOS]);
+  const isDesktop = !isIOS && !isAndroid;
 
   if (!showInstallModal) return null;
 
@@ -184,67 +169,79 @@ export const InstallAppModal: React.FC = () => {
           </div>
         )}
 
-        <div className="rounded-2xl bg-[#F3F2F8] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-[#1A1D26] flex items-center gap-2">
-              <Smartphone className="w-4 h-4 text-[#FA6800]" />
-              iPhone &amp; iPad (Safari)
-            </span>
-            {isIOS && (
+        {isIOS && (
+          <div className="rounded-2xl bg-[#F3F2F8] p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-[#1A1D26] flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-[#FA6800]" />
+                iPhone &amp; iPad (Safari)
+              </span>
               <span className="text-[10px] font-semibold text-[#FA6800]">
                 {isIOSSafari ? 'Safari' : 'iOS'}
               </span>
-            )}
+            </div>
+
+            <ol className="text-xs text-[#1A1D26] space-y-2.5">
+              <li className="flex items-start gap-3 p-3 rounded-xl bg-white">
+                <div className="w-8 h-8 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
+                  <Share className="w-4 h-4" />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="font-semibold">1. Tap Share in Safari</div>
+                  <p className="text-[11px] text-[#6B7280]">Located in Safari&apos;s toolbar.</p>
+                </div>
+              </li>
+
+              <li className="flex items-start gap-3 p-3 rounded-xl bg-white">
+                <div className="w-8 h-8 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
+                  <PlusSquare className="w-4 h-4" />
+                </div>
+                <div className="space-y-0.5">
+                  <div className="font-semibold">2. Select &apos;Add to Home Screen&apos;</div>
+                  <p className="text-[11px] text-[#6B7280]">Tap Add to launch full-screen.</p>
+                </div>
+              </li>
+            </ol>
+
+            <div className="flex items-center gap-2 text-[11px] text-[#6B7280] pt-1">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Opens as a standalone mobile app.</span>
+            </div>
           </div>
+        )}
 
-          <ol className="text-xs text-[#1A1D26] space-y-2.5">
-            <li className="flex items-start gap-3 p-3 rounded-xl bg-white">
-              <div className="w-8 h-8 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
-                <Share className="w-4 h-4" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="font-semibold">1. Tap Share in Safari</div>
-                <p className="text-[11px] text-[#6B7280]">Located in Safari&apos;s toolbar.</p>
-              </div>
-            </li>
-
-            <li className="flex items-start gap-3 p-3 rounded-xl bg-white">
-              <div className="w-8 h-8 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
-                <PlusSquare className="w-4 h-4" />
-              </div>
-              <div className="space-y-0.5">
-                <div className="font-semibold">2. Select &apos;Add to Home Screen&apos;</div>
-                <p className="text-[11px] text-[#6B7280]">Tap Add to launch full-screen.</p>
-              </div>
-            </li>
-          </ol>
-
-          <div className="flex items-center gap-2 text-[11px] text-[#6B7280] pt-1">
-            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>Opens as a standalone mobile app.</span>
-          </div>
-        </div>
-
-        {!isIOS && (
+        {isAndroid && (
           <div className="rounded-2xl bg-[#F3F2F8] p-4 space-y-2.5">
             <div className="text-xs font-bold text-[#1A1D26] flex items-center gap-2">
-              <Download className="w-4 h-4 text-[#FA6800]" />
-              Android (Chrome)
+              <Download className="w-4 h-4 text-[#0B57D0]" />
+              Android (Chrome &amp; Samsung Internet)
             </div>
             <p className="text-xs text-[#6B7280] leading-relaxed">
-              Tap the Chrome menu (<strong>⋮</strong>) and choose <strong>Install app</strong>.
+              In Chrome tap menu (<strong>⋮</strong>) → <strong>Install app</strong>. In Samsung Internet tap menu (<strong>≡</strong>) → <strong>Add page to</strong> → <strong>Home screen</strong>.
             </p>
 
             {apkAvailable && (
               <a
                 href="/app.apk"
                 download="HSBC.apk"
-                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
+                className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Download className="w-4 h-4" />
                 <span>Download Android APK</span>
               </a>
             )}
+          </div>
+        )}
+
+        {isDesktop && (
+          <div className="rounded-2xl bg-[#F3F2F8] p-4 space-y-2.5">
+            <div className="text-xs font-bold text-[#1A1D26] flex items-center gap-2">
+              <Download className="w-4 h-4 text-[#0B57D0]" />
+              Desktop App (Chrome, Edge &amp; Safari)
+            </div>
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              Click the install icon in your Chrome or Edge address bar, or on macOS Safari choose <strong>File → Add to Dock</strong>.
+            </p>
           </div>
         )}
 

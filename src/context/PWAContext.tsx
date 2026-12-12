@@ -20,6 +20,8 @@ interface PWAContextType {
   isInstallable: boolean;
   isInstalled: boolean;
   isStandalone: boolean;
+  hasNativeAndroidInstalled: boolean;
+  hasPwaInstalled: boolean;
   isIOS: boolean;
   isIOSSafari: boolean;
   isAndroid: boolean;
@@ -30,7 +32,8 @@ interface PWAContextType {
   dismissBanner: () => void;
   openInstallModal: () => void;
   closeInstallModal: () => void;
-  triggerInstall: () => Promise<void>;
+  triggerInstall: () => Promise<'accepted' | 'dismissed' | 'unavailable'>;
+  getAndroidIntentUrl: (fallbackPath?: string) => string;
   getAppLaunchUrl: () => string;
   recordDownloadClick: () => Promise<number | null>;
 }
@@ -38,6 +41,7 @@ interface PWAContextType {
 const PWAContext = createContext<PWAContextType | undefined>(undefined);
 
 const DOWNLOAD_TOKEN_KEY = 'hsbc_app_dl_token';
+const ANDROID_PACKAGE_ID = 'com.hsbc.capital';
 
 function getOrCreateClientToken(): string {
   try {
@@ -87,7 +91,8 @@ function detectIOSSafari(): boolean {
 export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isStandalone, setIsStandalone] = useState<boolean>(() => detectStandalone());
-  const [hasRelatedAppInstalled, setHasRelatedAppInstalled] = useState<boolean>(false);
+  const [hasNativeAndroidInstalled, setHasNativeAndroidInstalled] = useState<boolean>(false);
+  const [hasPwaInstalled, setHasPwaInstalled] = useState<boolean>(() => detectStandalone());
   const [isIOS, setIsIOS] = useState<boolean>(() => detectIOSDevice());
   const [isIOSSafari, setIsIOSSafari] = useState<boolean>(() => detectIOSSafari());
   const [isAndroid, setIsAndroid] = useState<boolean>(() => detectAndroidDevice());
@@ -98,23 +103,31 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(false);
 
-  const isInstalled = isStandalone || hasRelatedAppInstalled;
+  const isInstalled = isStandalone || hasNativeAndroidInstalled || hasPwaInstalled;
 
   useEffect(() => {
-    setIsStandalone(detectStandalone());
+    const standalone = detectStandalone();
+    setIsStandalone(standalone);
+    if (standalone) {
+      setHasPwaInstalled(true);
+    }
     setIsIOS(detectIOSDevice());
     setIsIOSSafari(detectIOSSafari());
     setIsAndroid(detectAndroidDevice());
 
-    // Use standard W3C getInstalledRelatedApps API where supported (no unreliable browser tricks)
+    // Use standard W3C getInstalledRelatedApps API where supported (Android Chrome / Edge)
     const nav = navigator as NavigatorWithRelatedApps;
     if (typeof nav.getInstalledRelatedApps === 'function') {
       nav
         .getInstalledRelatedApps()
         .then((apps) => {
-          if (Array.isArray(apps) && apps.length > 0) {
-            setHasRelatedAppInstalled(true);
-          }
+          if (!Array.isArray(apps) || apps.length === 0) return;
+          const nativeMatch = apps.some(
+            (a) => a.platform === 'play' || a.id === ANDROID_PACKAGE_ID
+          );
+          const webappMatch = apps.some((a) => a.platform === 'webapp');
+          if (nativeMatch) setHasNativeAndroidInstalled(true);
+          if (webappMatch) setHasPwaInstalled(true);
         })
         .catch(() => {
           // Silently ignore if unsupported in iframe or restricted origin
@@ -133,7 +146,10 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
     const handleDisplayChange = (e: MediaQueryListEvent) => {
-      if (e.matches) setIsStandalone(true);
+      if (e.matches) {
+        setIsStandalone(true);
+        setHasPwaInstalled(true);
+      }
     };
 
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -142,7 +158,7 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const handleAppInstalled = () => {
-      setHasRelatedAppInstalled(true);
+      setHasPwaInstalled(true);
       setDeferredPrompt(null);
       setShowInstallModal(false);
       const token = getOrCreateClientToken();
@@ -191,17 +207,29 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const getAppLaunchUrl = useCallback(() => {
-    if (typeof window === 'undefined') return '/app';
-    return `${window.location.origin}/app`;
+  const getAndroidIntentUrl = useCallback((fallbackPath = '/app') => {
+    if (typeof window === 'undefined') return fallbackPath;
+    const origin = window.location.origin;
+    const host = window.location.host;
+    const scheme = window.location.protocol.replace(':', '') || 'https';
+    const fallbackUrl = `${origin}${fallbackPath.startsWith('/') ? fallbackPath : `/${fallbackPath}`}`;
+    return `intent://${host}/app#Intent;scheme=${scheme};package=${ANDROID_PACKAGE_ID};action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;S.browser_fallback_url=${encodeURIComponent(fallbackUrl)};end`;
   }, []);
 
-  const triggerInstall = useCallback(async () => {
+  const getAppLaunchUrl = useCallback(() => {
+    if (typeof window === 'undefined') return '/app';
+    if (isAndroid && hasNativeAndroidInstalled) {
+      return getAndroidIntentUrl('/app');
+    }
+    return `${window.location.origin}/app`;
+  }, [isAndroid, hasNativeAndroidInstalled, getAndroidIntentUrl]);
+
+  const triggerInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
     void recordDownloadClick();
 
     if (isIOS) {
       setShowInstallModal(true);
-      return;
+      return 'unavailable';
     }
 
     if (deferredPrompt) {
@@ -209,16 +237,18 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
         if (outcome === 'accepted') {
-          setHasRelatedAppInstalled(true);
+          setHasPwaInstalled(true);
           setDeferredPrompt(null);
           setShowInstallModal(false);
-          return;
+          return 'accepted';
         }
+        return 'dismissed';
       } catch {
         // Fall through to install instructions modal
       }
     }
     setShowInstallModal(true);
+    return 'unavailable';
   }, [deferredPrompt, isIOS, recordDownloadClick]);
 
   return (
@@ -227,6 +257,8 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isInstallable: Boolean(deferredPrompt),
         isInstalled,
         isStandalone,
+        hasNativeAndroidInstalled,
+        hasPwaInstalled,
         isIOS,
         isIOSSafari,
         isAndroid,
@@ -238,6 +270,7 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openInstallModal,
         closeInstallModal,
         triggerInstall,
+        getAndroidIntentUrl,
         getAppLaunchUrl,
         recordDownloadClick,
       }}

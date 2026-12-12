@@ -92,7 +92,7 @@ export const Header: React.FC<HeaderProps> = ({
         {!user && (
           <nav className="hidden md:flex items-center gap-7 text-xs font-semibold text-[#6B7280]">
             {[
-              { id: 'home', label: 'App' },
+              { id: 'app-listing', label: 'App' },
               { id: 'about', label: 'About' },
               { id: 'faq', label: 'FAQ' },
               { id: 'legal-privacy', label: 'Data Safety' },
@@ -102,7 +102,9 @@ export const Header: React.FC<HeaderProps> = ({
                 key={item.id}
                 onClick={() => handleLinkClick(item.id)}
                 className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  currentView === item.id ? 'text-[#D81B60] font-bold' : 'hover:text-[#1A1D26]'
+                  (item.id === 'app-listing' ? currentView === 'home' : currentView === item.id)
+                    ? 'text-[#D81B60] font-bold'
+                    : 'hover:text-[#1A1D26]'
                 }`}
               >
                 {item.label}
@@ -273,7 +275,7 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {[
-                  { id: 'home', label: 'App Listing' },
+                  { id: 'app-listing', label: 'App Listing' },
                   { id: 'about', label: 'About' },
                   { id: 'faq', label: 'FAQ' },
                   { id: 'legal-privacy', label: 'Privacy & Data Safety' },
@@ -283,7 +285,7 @@ export const Header: React.FC<HeaderProps> = ({
                     key={link.id}
                     onClick={() => handleLinkClick(link.id)}
                     className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer ${
-                      currentView === link.id
+                      (link.id === 'app-listing' ? currentView === 'home' : currentView === link.id)
                         ? 'bg-[#D81B60] text-white'
                         : 'text-[#1A1D26] hover:bg-[#F3F2F8]'
                     }`}
@@ -317,7 +319,11 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   onClick={async () => {
                     await logout();
-                    handleLinkClick('home');
+                    const inBrowserMode =
+                      typeof window !== 'undefined' &&
+                      (window.location.pathname.startsWith('/web') ||
+                        sessionStorage.getItem('hsbc_browser_mode') === '1');
+                    handleLinkClick(inBrowserMode ? 'sign-in' : 'home');
                   }}
                   className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 text-left cursor-pointer"
                 >

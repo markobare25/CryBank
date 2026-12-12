@@ -100,7 +100,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
               <ul className="space-y-1.5">
                 <li>
                   <button
-                    onClick={() => onNavigate('home')}
+                    onClick={() => onNavigate('app-listing')}
                     className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                   >
                     App Listing
