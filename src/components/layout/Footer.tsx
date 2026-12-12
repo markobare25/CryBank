@@ -1,6 +1,7 @@
 import React from 'react';
 import { Download } from 'lucide-react';
 import { usePWA } from '../../context/PWAContext.tsx';
+import { useAuth } from '../../context/AuthContext.tsx';
 
 interface FooterProps {
   onNavigate: (view: string) => void;
@@ -9,6 +10,7 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal = false }) => {
   const { isInstalled, isInstallable, triggerInstall } = usePWA();
+  const { user } = useAuth();
 
   return (
     <footer
@@ -37,60 +39,102 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
           </div>
 
           <div>
-            <p className="font-bold text-[#1A1D26] text-xs mb-3">Banking</p>
-            <ul className="space-y-1.5">
-              <li>
-                <button
-                  onClick={() => onNavigate('services')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  Accounts
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('opportunities')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  Invest
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('loans')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  Borrow
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('mining')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  Mining
-                </button>
-              </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('referrals')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  Referrals
-                </button>
-              </li>
-              {!isInstalled && (
-                <li className="pt-1">
+            <p className="font-bold text-[#1A1D26] text-xs mb-3">
+              {user ? 'Banking' : 'Mobile App'}
+            </p>
+            {user ? (
+              <ul className="space-y-1.5">
+                <li>
                   <button
-                    onClick={triggerInstall}
-                    className="inline-flex items-center gap-1.5 font-semibold text-[#FA6800] hover:underline text-left cursor-pointer"
+                    onClick={() => onNavigate('accounts')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
                   >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>{isInstallable ? 'Install App' : 'Mobile App'}</span>
+                    Accounts
                   </button>
                 </li>
-              )}
-            </ul>
+                <li>
+                  <button
+                    onClick={() => onNavigate('investments')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Invest
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('loans')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Borrow
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('mining')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Mining
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('referrals')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Referrals
+                  </button>
+                </li>
+                {!isInstalled && (
+                  <li className="pt-1">
+                    <button
+                      onClick={triggerInstall}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#FA6800] hover:underline text-left cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isInstallable ? 'Install App' : 'Mobile App'}</span>
+                    </button>
+                  </li>
+                )}
+              </ul>
+            ) : (
+              <ul className="space-y-1.5">
+                <li>
+                  <button
+                    onClick={() => onNavigate('home')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    App Listing
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('sign-in')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('sign-up')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Open Account
+                  </button>
+                </li>
+                {!isInstalled && (
+                  <li className="pt-1">
+                    <button
+                      onClick={triggerInstall}
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#0B57D0] hover:underline text-left cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{isInstallable ? 'Install App' : 'Download App'}</span>
+                    </button>
+                  </li>
+                )}
+              </ul>
+            )}
           </div>
 
           <div>
@@ -104,14 +148,16 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
                   About
                 </button>
               </li>
-              <li>
-                <button
-                  onClick={() => onNavigate('how-it-works')}
-                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                >
-                  How It Works
-                </button>
-              </li>
+              {user && (
+                <li>
+                  <button
+                    onClick={() => onNavigate('how-it-works')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    How It Works
+                  </button>
+                </li>
+              )}
               <li>
                 <button
                   onClick={() => onNavigate('faq')}

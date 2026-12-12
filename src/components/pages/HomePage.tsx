@@ -1,247 +1,766 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  Star,
+  Download,
+  ExternalLink,
+  Laptop,
   ArrowRight,
-  TrendingUp,
-  Wallet,
-  Zap,
-  Landmark,
-  ArrowLeftRight,
+  ChevronRight,
   ChevronDown,
   ShieldCheck,
+  Lock,
+  Share2,
+  Database,
+  Trash2,
+  Info,
+  X,
+  Check,
+  Copy,
+  Smartphone,
+  Share,
+  PlusSquare,
+  Wallet,
+  TrendingUp,
+  Zap,
+  Users,
+  ArrowDownLeft,
+  LifeBuoy,
+  Landmark,
+  CheckCircle2,
 } from 'lucide-react';
+import { usePWA } from '../../context/PWAContext.tsx';
+import { useAuth } from '../../context/AuthContext.tsx';
 import { TOKEN_PRICE_USDT } from '../../lib/fintechData.ts';
+import type { AppStatsSummary } from '../../types/index.ts';
+import { AppReviewsSection } from './AppReviewsSection.tsx';
 
 interface HomePageProps {
   onNavigate: (view: string) => void;
 }
 
+interface GalleryScreenshot {
+  src: string;
+  title: string;
+  subtitle: string;
+}
+
+const APP_PREVIEW_SCREENSHOTS: GalleryScreenshot[] = [
+  {
+    src: '/assets/aistudio/Screenshot_20261210_164755_Chrome_cce30e10.jpg',
+    title: 'Client Dashboard',
+    subtitle: 'Available balance, quick actions & portfolio overview',
+  },
+  {
+    src: '/assets/aistudio/Screenshot_20261209_104524_Chrome_30e37864.jpg',
+    title: 'Crypto Deposits',
+    subtitle: 'BTC, USDT (TRC-20/ERC-20), ETH, SOL & BNB',
+  },
+  {
+    src: '/assets/aistudio/Screenshot_20261209_104543_Chrome_7a0c11de.jpg',
+    title: 'Deposit Channels',
+    subtitle: 'Verified network selection & wallet address copy',
+  },
+  {
+    src: '/assets/aistudio/IMG-20261210-WA0002_a53e6c8b.jpg',
+    title: 'HSBC Mining',
+    subtitle: '24-hour mining cycles & live coin history',
+  },
+  {
+    src: '/assets/aistudio/Screenshot_20261210_161013_Chrome_43e7aaab.jpg',
+    title: 'Referrals & Tiers',
+    subtitle: '1.5% investment profit commission & mining boosts',
+  },
+];
+
+function formatDownloadsCount(count: number): string {
+  if (!Number.isFinite(count) || count <= 0) return '0';
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M+`;
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}K+`;
+  return count.toLocaleString();
+}
+
 export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const { user } = useAuth();
+  const {
+    isInstalled,
+    isStandalone,
+    isInstallable,
+    isIOS,
+    isIOSSafari,
+    isAndroid,
+    apkAvailable,
+    triggerInstall,
+    getAppLaunchUrl,
+    recordDownloadClick,
+  } = usePWA();
 
-  const faqs = [
-    {
-      q: 'What banking services does HSBC offer?',
-      a: 'BTC, ETH, and USDT deposits and withdrawals, instant internal transfers, investment plans, crypto loans, and 24-hour HSBC mining.',
-    },
-    {
-      q: 'Is HSBC Capital a chartered bank?',
-      a: 'No. HSBC Capital Management Ltd. is a crypto banking, investment, lending, and mining platform—not a chartered depository bank.',
-    },
-    {
-      q: 'How do investments and loans work?',
-      a: 'Preview projected yields or loan schedules before confirming. All actual earnings, disbursements, and repayments post to your ledger.',
-    },
-    {
-      q: 'How does HSBC mining work?',
-      a: 'Run 24-hour mining cycles at $0.056 USDT per HSBC. Referral tiers increase daily caps from $5.00 up to $500.00 USDT.',
-    },
-  ];
+  const [stats, setStats] = useState<AppStatsSummary | null>(null);
+  const [showRatingInfo, setShowRatingInfo] = useState(false);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [showFullAbout, setShowFullAbout] = useState(false);
+  const [activeScreenshot, setActiveScreenshot] = useState<GalleryScreenshot | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
-  const products = [
+  useEffect(() => {
+    let active = true;
+    fetch('/api/public/app-stats')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data?.stats) {
+          setStats(data.stats);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleDownloadAction = async () => {
+    const updatedCount = await recordDownloadClick();
+    if (updatedCount !== null) {
+      setStats((prev) => (prev ? { ...prev, downloadsCount: updatedCount } : prev));
+    }
+
+    if (apkAvailable && isAndroid) {
+      setShowInstallGuide(true);
+      const link = document.createElement('a');
+      link.href = '/app.apk';
+      link.download = 'HSBC.apk';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+
+    if (isInstallable && !isIOS) {
+      await triggerInstall();
+      setShowInstallGuide(true);
+      return;
+    }
+
+    setShowInstallGuide(true);
+  };
+
+  const handleOpenAppAction = (e?: React.MouseEvent) => {
+    if (isStandalone) {
+      e?.preventDefault();
+      onNavigate(user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'sign-in');
+      return;
+    }
+    // In browser mode when installed, allow native App Link / Universal Link navigation to /app
+  };
+
+  const handleCopyUrl = () => {
+    if (typeof window !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(window.location.href).catch(() => {});
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 2000);
+    }
+  };
+
+  const operationalFeatures = [
     {
-      title: 'Accounts & Transfers',
-      stat: 'BTC · ETH · USDT · Instant P2P',
-      cta: 'Open Account',
-      target: 'sign-up',
       icon: Wallet,
+      title: 'User Account Management',
+      detail: 'Secure registration, profile controls, 2FA preferences, and KYC identity verification.',
     },
     {
-      title: 'Invest',
-      stat: 'Terms: 4 – 52 Weeks',
-      cta: 'Explore Plans',
-      target: 'opportunities',
+      icon: ArrowDownLeft,
+      title: 'Deposits & Withdrawals',
+      detail: 'BTC, ETH, USDT (ERC-20 & TRC-20), SOL, and BNB deposit channels plus saved beneficiary withdrawals.',
+    },
+    {
       icon: TrendingUp,
+      title: 'Investment Management',
+      detail: 'Fixed-term investment plans with transparent weekly rates, accruals, and maturity tracking.',
     },
     {
-      title: 'Borrow',
-      stat: 'Rates from 1.15% / mo',
-      cta: 'View Loans',
-      target: 'sign-in',
       icon: Landmark,
+      title: 'Balances, Loans & Transfers',
+      detail: 'Real-time USD & token ledger history, instant internal P2P transfers, and collateralized loans.',
     },
     {
-      title: 'Mining',
-      stat: `HSBC: $${TOKEN_PRICE_USDT.toFixed(3)} USDT`,
-      cta: 'Open Mining',
-      target: 'mining',
       icon: Zap,
+      title: '24-Hour HSBC Mining',
+      detail: `Server-synced mining cycles at $${TOKEN_PRICE_USDT.toFixed(3)} USDT per HSBC with tier-based daily caps.`,
+    },
+    {
+      icon: Users,
+      title: 'Referrals & Rewards',
+      detail: 'Share verified invite links to earn 1.5% commission on referee investment profits and mining boosts.',
+    },
+    {
+      icon: LifeBuoy,
+      title: 'Live Customer Support',
+      detail: 'Direct in-app support messaging with compliance and account specialists.',
     },
   ];
+
+  const hasApk = Boolean(stats?.apkAvailable ?? apkAvailable);
 
   return (
     <div className="min-h-screen bg-[#F3F2F8] text-[#1A1D26] pb-14">
-      <div className="max-w-6xl mx-auto sm:px-6 lg:px-8 sm:pt-6 space-y-6">
-        {/* Magenta-to-Orange Rounded Gradient Hero Card */}
-        <section className="aeth-gradient text-white rounded-b-[28px] sm:rounded-3xl px-5 pt-8 pb-9 sm:px-10 sm:py-12 relative overflow-hidden shadow-md">
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 360 220"
-            className="pointer-events-none absolute -top-6 right-0 w-80 h-60 opacity-15"
-            fill="none"
-          >
-            <path
-              d="M95 -10 V105 C95 148 130 175 180 175 H250 C285 175 305 152 305 122 C305 92 285 70 250 70 H175 C150 70 135 86 135 108"
-              stroke="white"
-              strokeWidth="42"
-              strokeLinecap="round"
-            />
-          </svg>
+      <div className="max-w-4xl mx-auto sm:px-6 lg:px-8 sm:pt-5 space-y-4">
+        {/* Top Listing Card (Banner + App Identity + Stats Row + Blue Download/Open CTA) */}
+        <section className="bg-white sm:rounded-3xl shadow-[0_2px_14px_rgba(26,29,38,0.05)] overflow-hidden">
+          {/* Large Branded App Banner */}
+          <div className="aeth-gradient relative px-5 py-7 sm:px-9 sm:py-10 text-white overflow-hidden">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 420 220"
+              className="pointer-events-none absolute -right-8 -top-6 w-72 sm:w-96 h-56 opacity-15"
+              fill="none"
+            >
+              <circle cx="290" cy="95" r="78" stroke="white" strokeWidth="30" />
+              <path
+                d="M70 190 C120 120 200 120 260 175"
+                stroke="white"
+                strokeWidth="26"
+                strokeLinecap="round"
+              />
+            </svg>
 
-          <div className="relative z-10 max-w-3xl mx-auto text-center space-y-5">
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight leading-tight">
-              Simple Crypto Banking, Investments &amp; Mining
-            </h1>
-            <p className="text-sm sm:text-base text-white/90 max-w-xl mx-auto">
-              Manage BTC, ETH, and USDT balances, invest, borrow, transfer, and mine HSBC in one place.
-            </p>
+            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-2 max-w-xl">
+                <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-white/90">
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Official Mobile Application</span>
+                </div>
+                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+                  HSBC Capital Crypto Bank
+                </h1>
+                <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
+                  Multi-asset crypto banking, investment plans, instant transfers, crypto loans, and 24-hour HSBC mining in one mobile app.
+                </p>
+              </div>
 
-            {/* Primary Actions */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => onNavigate('sign-up')}
-                className="min-h-[46px] px-7 py-3 rounded-2xl bg-white text-[#D81B60] hover:bg-white/95 font-bold text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Open Account</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('sign-in')}
-                className="min-h-[46px] px-7 py-3 rounded-2xl bg-white/20 hover:bg-white/30 text-white font-bold text-sm backdrop-blur-xs flex items-center justify-center cursor-pointer"
-              >
-                <span>Sign In</span>
-              </button>
+              <div className="hidden sm:flex shrink-0 items-center justify-center">
+                <div className="w-24 h-24 rounded-3xl bg-white/15 backdrop-blur-xs p-2 ring-1 ring-white/25 shadow-lg">
+                  <img
+                    src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                    alt="HSBC Capital emblem"
+                    className="w-full h-full rounded-2xl object-contain bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* App Header Identity + Statistics + Blue Download/Open Button */}
+          <div className="px-4 py-5 sm:px-8 sm:py-6 space-y-5">
+            {/* App Icon + Title + Developer */}
+            <div className="flex items-start gap-4">
+              <img
+                src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                alt="HSBC Capital App Icon"
+                className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl object-contain bg-white shrink-0 shadow-sm ring-1 ring-slate-200/80"
+              />
+              <div className="min-w-0 flex-1 space-y-0.5 pt-0.5">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1D26] tracking-tight truncate">
+                  HSBC Capital
+                </h2>
+                <div className="text-xs sm:text-sm font-semibold text-[#D81B60]">
+                  HSBC Capital Management Ltd.
+                </div>
+                <p className="text-xs text-[#6B7280] pt-0.5">
+                  No ads · Verified accounts · Multi-asset crypto ledger
+                </p>
+              </div>
             </div>
 
-            {/* Translucent Quick Icons Row */}
-            <div className="pt-4 flex items-center justify-center gap-5 sm:gap-8">
-              {[
-                { label: 'Accounts', icon: Wallet, target: 'services' },
-                { label: 'Invest', icon: TrendingUp, target: 'opportunities' },
-                { label: 'Transfer', icon: ArrowLeftRight, target: 'how-it-works' },
-                { label: 'Mining', icon: Zap, target: 'mining' },
-              ].map((qa) => {
-                const Icon = qa.icon;
-                return (
+            {/* 4-Column Play-Store Statistics Row (Genuine & Verified Only) */}
+            <div className="grid grid-cols-4 divide-x divide-slate-200/80 py-1 text-center">
+              {/* Rating & Reviews */}
+              <div className="px-1 sm:px-2 flex flex-col items-center justify-center">
+                <div className="text-sm sm:text-base font-extrabold text-[#1A1D26] tabular-nums flex items-center justify-center gap-1">
+                  <span>
+                    {stats?.averageRating !== null && stats?.averageRating !== undefined
+                      ? stats.averageRating.toFixed(1)
+                      : 'New'}
+                  </span>
+                  <Star className="w-3.5 h-3.5 fill-[#0B57D0] text-[#0B57D0]" />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRatingInfo((v) => !v)}
+                  className="mt-0.5 text-[11px] text-[#6B7280] inline-flex items-center gap-1 hover:text-[#1A1D26] cursor-pointer tabular-nums"
+                >
+                  <span>
+                    {(stats?.totalReviews ?? 0).toLocaleString()}{' '}
+                    {(stats?.totalReviews ?? 0) === 1 ? 'review' : 'reviews'}
+                  </span>
+                  <Info className="w-3 h-3 shrink-0" />
+                </button>
+              </div>
+
+              {/* Downloads */}
+              <div className="px-1 sm:px-2 flex flex-col items-center justify-center">
+                <div className="text-sm sm:text-base font-extrabold text-[#1A1D26] tabular-nums">
+                  {formatDownloadsCount(stats?.downloadsCount ?? 0)}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#6B7280]">Downloads</div>
+              </div>
+
+              {/* App Size */}
+              <div className="px-1 sm:px-2 flex flex-col items-center justify-center">
+                <div className="text-sm sm:text-base font-extrabold text-[#1A1D26] tabular-nums inline-flex items-center gap-1">
+                  <Download className="w-3.5 h-3.5 text-[#1A1D26]" />
+                  <span>{stats?.appSizeLabel || 'Web App'}</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#6B7280]">
+                  {hasApk ? 'Android APK' : 'App size'}
+                </div>
+              </div>
+
+              {/* Category / Compliance Rating */}
+              <div className="px-1 sm:px-2 flex flex-col items-center justify-center">
+                <div className="inline-flex items-center justify-center px-1.5 py-0.5 border border-[#1A1D26] rounded text-[11px] font-extrabold text-[#1A1D26] leading-none">
+                  18+
+                </div>
+                <div className="mt-1 text-[11px] text-[#6B7280]">Finance · 18+</div>
+              </div>
+            </div>
+
+            {showRatingInfo && (
+              <div className="rounded-2xl bg-[#F3F2F8] px-4 py-3 text-xs text-[#6B7280] flex items-start justify-between gap-3">
+                <span>
+                  Ratings, review counts, download tallies, and package sizes shown here are computed directly from verified HSBC Capital records and actual build files.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowRatingInfo(false)}
+                  aria-label="Close metric explanation"
+                  className="text-[#1A1D26] shrink-0 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Primary Download / Open Action Button */}
+            <div className="space-y-3">
+              {isInstalled ? (
+                <a
+                  href={getAppLaunchUrl()}
+                  onClick={handleOpenAppAction}
+                  className="w-full min-h-[48px] px-6 py-3 rounded-full bg-[#0B57D0] hover:bg-[#0947AD] active:scale-[0.99] text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-all"
+                >
+                  <span>Open</span>
+                  <ExternalLink className="w-4 h-4" />
+                </a>
+              ) : (
+                <div className="space-y-2.5">
                   <button
-                    key={qa.label}
                     type="button"
-                    onClick={() => onNavigate(qa.target)}
-                    className="flex flex-col items-center gap-2 group cursor-pointer"
+                    onClick={handleDownloadAction}
+                    className="w-full min-h-[48px] px-6 py-3 rounded-full bg-[#0B57D0] hover:bg-[#0947AD] active:scale-[0.99] text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
                   >
-                    <div className="w-12 h-12 rounded-2xl bg-white/25 group-hover:bg-white/35 flex items-center justify-center text-white transition-all">
-                      <Icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-xs font-medium text-white">{qa.label}</span>
+                    <Download className="w-4 h-4" />
+                    <span>{hasApk && isAndroid ? 'Download App (APK)' : 'Download'}</span>
                   </button>
-                );
-              })}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowInstallGuide((prev) => !prev)}
+                      className="font-semibold text-[#0B57D0] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>{showInstallGuide ? 'Hide install guide' : 'Installation instructions'}</span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          showInstallGuide ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    <a
+                      href={getAppLaunchUrl()}
+                      onClick={handleOpenAppAction}
+                      className="font-semibold text-[#D81B60] hover:underline inline-flex items-center gap-1"
+                    >
+                      <span>Already installed? Open App</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 text-xs text-[#6B7280] px-1">
+                <Laptop className="w-4 h-4 shrink-0 text-[#6B7280]" />
+                <span>This app is available for Android, iPhone/iPad &amp; Desktop browsers</span>
+              </div>
+
+              {/* Device-Specific Installation Instructions Panel */}
+              {!isInstalled && showInstallGuide && (
+                <div className="rounded-2xl bg-[#F8F7FC] border border-slate-200/80 p-4 space-y-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-[#1A1D26] flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 text-[#D81B60]" />
+                      <span>How to install HSBC Capital on your device</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowInstallGuide(false)}
+                      aria-label="Close installation instructions"
+                      className="text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {isIOS ? (
+                    <div className="space-y-2.5">
+                      {!isIOSSafari && (
+                        <div className="rounded-xl bg-[#FFF0E5] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                          <span className="text-xs text-[#1A1D26]">
+                            Open this page in <strong>Safari</strong> to add HSBC Capital to your Home Screen.
+                          </span>
+                          <button
+                            type="button"
+                            onClick={handleCopyUrl}
+                            className="min-h-[34px] px-3 py-1 rounded-lg bg-white text-xs font-bold text-[#1A1D26] inline-flex items-center gap-1.5 shadow-xs shrink-0 cursor-pointer"
+                          >
+                            {linkCopied ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{linkCopied ? 'Copied' : 'Copy Link'}</span>
+                          </button>
+                        </div>
+                      )}
+                      <ol className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                        <li className="rounded-xl bg-white p-3 flex items-start gap-2.5 border border-slate-100">
+                          <Share className="w-4 h-4 text-[#FA6800] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>1. Tap Share</strong> in Safari&apos;s toolbar.
+                          </span>
+                        </li>
+                        <li className="rounded-xl bg-white p-3 flex items-start gap-2.5 border border-slate-100">
+                          <PlusSquare className="w-4 h-4 text-[#FA6800] shrink-0 mt-0.5" />
+                          <span>
+                            <strong>2. Add to Home Screen</strong> to launch like a native app.
+                          </span>
+                        </li>
+                      </ol>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 text-xs text-[#1A1D26]">
+                      {hasApk && (
+                        <div className="rounded-xl bg-white p-3 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div>
+                            <div className="font-bold">Official Android Package (APK)</div>
+                            <p className="text-[11px] text-[#6B7280]">
+                              Download HSBC.apk directly and allow installation from your browser if prompted.
+                            </p>
+                          </div>
+                          <a
+                            href="/app.apk"
+                            download="HSBC.apk"
+                            className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Download APK</span>
+                          </a>
+                        </div>
+                      )}
+
+                      <div className="rounded-xl bg-white p-3 border border-slate-100 space-y-1.5">
+                        <div className="font-bold">Install via Android Chrome or Desktop Browser</div>
+                        <p className="text-[11px] text-[#6B7280] leading-relaxed">
+                          Tap the browser menu (<strong>⋮</strong>) and select <strong>Install app</strong> or <strong>Add to Home screen</strong>. Once installed, tapping <strong>Open</strong> launches HSBC Capital directly.
+                        </p>
+                        {isInstallable && (
+                          <button
+                            type="button"
+                            onClick={triggerInstall}
+                            className="mt-1 min-h-[36px] px-4 py-1.5 rounded-full bg-[#FA6800] hover:bg-[#E05A00] text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Install Now</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </section>
 
-        <div className="px-4 sm:px-0 space-y-6">
-          {/* Soft Peach Notice Banner */}
-          <div className="rounded-2xl bg-[#FFF0E5] px-5 py-4 flex items-center gap-3.5 shadow-[0_2px_10px_rgba(250,104,0,0.06)]">
-            <div className="w-11 h-11 rounded-full bg-[#FA6800] text-white flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-5 h-5" />
+        <div className="px-4 sm:px-0 space-y-4">
+          {/* App Preview Gallery (Genuine App Screenshots) */}
+          <section className="aeth-card p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold text-[#1A1D26]">App preview</h2>
+                <p className="text-xs text-[#6B7280]">
+                  Screenshots captured directly from the live HSBC Capital mobile app
+                </p>
+              </div>
+              <span className="text-[11px] font-semibold text-[#D81B60]">
+                Tap to enlarge
+              </span>
             </div>
-            <p className="text-xs sm:text-sm font-medium text-[#1A1D26]">
-              Multi-asset ledger · Instant internal transfers · 24-hour HSBC mining at ${TOKEN_PRICE_USDT.toFixed(3)} USDT.
+
+            <div className="flex gap-3.5 overflow-x-auto pb-2 snap-x snap-mandatory">
+              {APP_PREVIEW_SCREENSHOTS.map((shot) => (
+                <button
+                  key={shot.src}
+                  type="button"
+                  onClick={() => setActiveScreenshot(shot)}
+                  className="snap-start shrink-0 w-[180px] sm:w-[205px] text-left group cursor-pointer focus:outline-none"
+                >
+                  <div className="rounded-2xl overflow-hidden border border-slate-200/80 bg-[#F8F7FC] shadow-xs group-hover:shadow-md transition-shadow aspect-[9/19]">
+                    <img
+                      src={shot.src}
+                      alt={`${shot.title} — ${shot.subtitle}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover object-top"
+                    />
+                  </div>
+                  <div className="mt-2 px-0.5">
+                    <div className="text-xs font-bold text-[#1A1D26] truncate">
+                      {shot.title}
+                    </div>
+                    <div className="text-[11px] text-[#6B7280] line-clamp-1">
+                      {shot.subtitle}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* About This App */}
+          <section className="aeth-card p-5 sm:p-6 space-y-4">
+            <button
+              type="button"
+              onClick={() => setShowFullAbout((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+            >
+              <h2 className="text-lg sm:text-xl font-bold text-[#1A1D26]">About this app</h2>
+              <ArrowRight
+                className={`w-5 h-5 text-[#1A1D26] transition-transform ${
+                  showFullAbout ? 'rotate-90 text-[#D81B60]' : ''
+                }`}
+              />
+            </button>
+
+            <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
+              Manage your verified HSBC Capital crypto banking account from your phone. Track real-time USD and digital asset balances, deposit and withdraw across supported blockchain networks, activate fixed-term investment plans, apply for collateralized loans, send instant internal transfers, mine HSBC coins in 24-hour cycles, and reach live customer support.
             </p>
-          </div>
 
-          {/* Product Cards Grid */}
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {products.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.title} className="aeth-card p-5 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="text-base font-bold text-[#1A1D26]">{item.title}</h2>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(item.target)}
-                      className="px-4 py-1.5 rounded-full bg-[#FDECE0] hover:bg-[#FADBC5] text-[#1A1D26] text-xs font-semibold cursor-pointer"
+            {/* Operational Feature Breakdown */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              {(showFullAbout ? operationalFeatures : operationalFeatures.slice(0, 4)).map(
+                (feat) => {
+                  const Icon = feat.icon;
+                  return (
+                    <div
+                      key={feat.title}
+                      className="rounded-2xl bg-[#F8F7FC] border border-slate-100 p-3.5 flex items-start gap-3"
                     >
-                      View
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-3.5">
-                    <div className="w-12 h-12 rounded-full bg-[#F2F1F7] text-[#1A1D26] flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5" strokeWidth={1.75} />
-                    </div>
-                    <div className="min-w-0 space-y-1">
-                      <div className="text-xs text-[#6B7280] font-mono tabular-nums">{item.stat}</div>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(item.target)}
-                        className="text-xs font-semibold text-[#FA6800] hover:underline cursor-pointer"
-                      >
-                        {item.cta}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </section>
-
-          {/* Concise Key Metrics Card */}
-          <section className="aeth-card p-5 grid grid-cols-3 gap-4 text-center">
-            <div>
-              <div className="text-[11px] text-[#6B7280]">Assets</div>
-              <div className="text-sm sm:text-base font-extrabold font-mono text-[#1A1D26] mt-0.5">
-                BTC · ETH · USDT
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#6B7280]">Loan Rates</div>
-              <div className="text-sm sm:text-base font-extrabold font-mono text-[#FA6800] mt-0.5">
-                From 1.15%/mo
-              </div>
-            </div>
-            <div>
-              <div className="text-[11px] text-[#6B7280]">Referral Comm.</div>
-              <div className="text-sm sm:text-base font-extrabold font-mono text-emerald-600 mt-0.5">
-                1.5%
-              </div>
-            </div>
-          </section>
-
-          {/* Concise FAQ */}
-          <section className="space-y-3">
-            <h2 className="text-lg font-bold text-[#1A1D26] px-1">FAQ</h2>
-            <div className="space-y-2.5">
-              {faqs.map((faq, idx) => {
-                const isOpen = openFaq === idx;
-                return (
-                  <div key={idx} className="aeth-card overflow-hidden">
-                    <button
-                      type="button"
-                      onClick={() => setOpenFaq(isOpen ? null : idx)}
-                      className="w-full min-h-[48px] p-4 sm:p-5 text-left flex items-center justify-between gap-4 font-bold text-xs sm:text-sm text-[#1A1D26] hover:bg-[#F3F2F8]/50 transition-colors cursor-pointer"
-                    >
-                      <span>{faq.q}</span>
-                      <ChevronDown
-                        className={`w-4 h-4 shrink-0 text-[#6B7280] transition-transform ${
-                          isOpen ? 'rotate-180 text-[#FA6800]' : ''
-                        }`}
-                      />
-                    </button>
-                    {isOpen && (
-                      <div className="px-4 sm:px-5 pb-4 text-xs text-[#6B7280] leading-relaxed border-t border-slate-100 pt-3">
-                        {faq.a}
+                      <div className="w-9 h-9 rounded-xl bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4" />
                       </div>
-                    )}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-bold text-[#1A1D26]">{feat.title}</div>
+                        <p className="text-[11px] text-[#6B7280] leading-relaxed">{feat.detail}</p>
+                      </div>
+                    </div>
+                  );
+                }
+              )}
+            </div>
+
+            {!showFullAbout && operationalFeatures.length > 4 && (
+              <button
+                type="button"
+                onClick={() => setShowFullAbout(true)}
+                className="text-xs font-bold text-[#0B57D0] hover:underline cursor-pointer"
+              >
+                Show all {operationalFeatures.length} features
+              </button>
+            )}
+
+            <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4 text-xs">
+              <div>
+                <div className="font-bold text-[#1A1D26]">Updated on</div>
+                <div className="text-[#6B7280] mt-0.5">12 Dec 2026</div>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {['Finance', 'Crypto Banking', 'Investments', 'HSBC Mining'].map((tag) => (
+                  <span
+                    key={tag}
+                    className="px-3 py-1 rounded-full border border-slate-200 text-[11px] font-semibold text-[#4B5563]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[#6B7280] leading-relaxed">
+              Compliance notice: HSBC Capital Management Ltd. is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank. Projected investment returns are non-guaranteed and subject to platform terms.
+            </p>
+          </section>
+
+          {/* Data Safety */}
+          <section className="aeth-card p-5 sm:p-6 space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-lg sm:text-xl font-bold text-[#1A1D26]">Data safety</h2>
+              <button
+                type="button"
+                onClick={() => onNavigate('legal-privacy')}
+                aria-label="View Privacy Policy"
+                className="text-[#1A1D26] hover:text-[#D81B60] cursor-pointer"
+              >
+                <ChevronRight className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-[#6B7280] leading-relaxed">
+              Safety starts with understanding how HSBC Capital collects, protects, and handles your account information. Privacy and security controls apply across web and mobile installations.
+            </p>
+
+            <div className="rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
+              <div className="p-4 flex items-start gap-3.5">
+                <Share2 className="w-4.5 h-4.5 text-[#4B5563] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#1A1D26]">
+                    No personal data sold to third-party advertisers
                   </div>
-                );
-              })}
+                  <p className="text-[11px] text-[#6B7280]">
+                    Account profiles and financial records remain confined to HSBC Capital platform services and compliance verification.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 flex items-start gap-3.5">
+                <Database className="w-4.5 h-4.5 text-[#4B5563] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#1A1D26]">
+                    Data collected for account &amp; regulatory compliance
+                  </div>
+                  <p className="text-[11px] text-[#6B7280]">
+                    Full name, email, phone number, country, KYC identity verification details, and double-entry transaction ledger records.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 flex items-start gap-3.5">
+                <Lock className="w-4.5 h-4.5 text-[#4B5563] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#1A1D26]">
+                    Data is encrypted in transit &amp; session-protected
+                  </div>
+                  <p className="text-[11px] text-[#6B7280]">
+                    Protected using HTTPS/TLS transport encryption, authenticated user sessions, and strict account ownership checks.
+                  </p>
+                </div>
+              </div>
+
+              <div className="p-4 flex items-start gap-3.5">
+                <Trash2 className="w-4.5 h-4.5 text-[#4B5563] shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <div className="text-xs font-bold text-[#1A1D26]">
+                    You can request data review or account closure
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('legal-privacy')}
+                    className="text-[11px] font-semibold text-[#0B57D0] hover:underline cursor-pointer"
+                  >
+                    Read Privacy Policy &amp; Data Handling Terms
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Genuine Ratings & Reviews */}
+          <AppReviewsSection onNavigate={onNavigate} onStatsUpdate={setStats} />
+
+          {/* Existing Account Sign-In Card (clean, non-exposing entry point) */}
+          <section className="rounded-2xl bg-white border border-slate-200/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+              <div className="space-y-0.5">
+                <div className="text-sm font-bold text-[#1A1D26]">
+                  Existing HSBC Capital Account?
+                </div>
+                <p className="text-xs text-[#6B7280]">
+                  Sign in securely to access your dashboard, investments, deposits, or open a new verified account.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigate('sign-in')}
+                className="min-h-[42px] px-4 py-2 rounded-full border border-slate-200 hover:bg-[#F3F2F8] text-xs font-bold text-[#1A1D26] cursor-pointer"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sign-up')}
+                className="min-h-[42px] px-4 py-2 rounded-full bg-[#FA6800] hover:bg-[#E05A00] text-white text-xs font-bold cursor-pointer"
+              >
+                Open Account
+              </button>
             </div>
           </section>
         </div>
       </div>
+
+      {/* Screenshot Zoom Lightbox Modal */}
+      {activeScreenshot && (
+        <div
+          className="fixed inset-0 z-[110] bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setActiveScreenshot(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={activeScreenshot.title}
+            className="max-w-sm w-full bg-white rounded-3xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#1A1D26] truncate">
+                  {activeScreenshot.title}
+                </div>
+                <div className="text-[11px] text-[#6B7280] truncate">
+                  {activeScreenshot.subtitle}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveScreenshot(null)}
+                aria-label="Close screenshot preview"
+                className="min-w-[36px] min-h-[36px] rounded-full hover:bg-slate-100 flex items-center justify-center text-[#1A1D26] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-[#F3F2F8] p-3 flex items-center justify-center max-h-[75vh] overflow-y-auto">
+              <img
+                src={activeScreenshot.src}
+                alt={activeScreenshot.title}
+                className="w-full max-w-[300px] rounded-2xl shadow-md"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

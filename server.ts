@@ -1,9 +1,11 @@
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
+import { verifyFirebaseIdToken } from './src/server/firebaseTokenVerify.ts';
 import { validateStrongPassword } from './src/lib/countries.ts';
 import type { User } from './src/types/index.ts';
 
@@ -262,6 +264,197 @@ app.get('/api/public/settings', (_req: Request, res: Response) => {
 
 app.get('/api/public/time', (_req: Request, res: Response) => {
   res.json({ nowMs: Date.now() });
+});
+
+async function resolveReviewActor(req: Request): Promise<
+  | { ok: true; userId: string; customerId: string; displayName: string }
+  | { ok: false; status: number; error: string }
+> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return { ok: false, status: 401, error: 'Please sign in to submit a verified review.' };
+  }
+  const token = authHeader.slice('Bearer '.length).trim();
+  if (!token) {
+    return { ok: false, status: 401, error: 'Authentication token is missing.' };
+  }
+
+  const sessionCheck = storage.verifySessionWithStatus(token);
+  if (sessionCheck.blocked) {
+    return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+  }
+  if (sessionCheck.user) {
+    return {
+      ok: true,
+      userId: sessionCheck.user.id,
+      customerId: sessionCheck.user.customerId,
+      displayName: sessionCheck.user.fullName,
+    };
+  }
+
+  const fbIdentity = await verifyFirebaseIdToken(token);
+  if (!fbIdentity) {
+    return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
+  }
+
+  const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
+  if (localMatch && localMatch.status === 'SUSPENDED') {
+    return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+  }
+
+  const fallbackName =
+    fbIdentity.name ||
+    localMatch?.fullName ||
+    (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client');
+
+  return {
+    ok: true,
+    userId: fbIdentity.uid,
+    customerId: localMatch?.customerId || fbIdentity.uid,
+    displayName: fallbackName,
+  };
+}
+
+function resolveAnonymousVoterKey(req: Request, voterToken?: string): string | null {
+  const cleanToken = String(voterToken || '').trim();
+  if (!cleanToken || cleanToken.length < 8) return null;
+  const ip =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0].trim()
+      : req.socket?.remoteAddress) || 'unknown';
+  const digest = crypto
+    .createHash('sha256')
+    .update(`${cleanToken}:${ip}`)
+    .digest('hex')
+    .slice(0, 28);
+  return `anon:${digest}`;
+}
+
+app.get('/api/public/app-stats', (_req: Request, res: Response) => {
+  res.json({ stats: storage.getAppStats() });
+});
+
+app.post('/api/public/app-stats/download', (req: Request, res: Response) => {
+  const rawToken = typeof req.body?.clientToken === 'string' ? req.body.clientToken : '';
+  const ip =
+    (typeof req.headers['x-forwarded-for'] === 'string'
+      ? req.headers['x-forwarded-for'].split(',')[0].trim()
+      : req.socket?.remoteAddress) || 'unknown';
+  const effectiveToken = rawToken ? `${rawToken}:${ip}` : '';
+  const stats = storage.recordAppDownload(effectiveToken);
+  res.json({ stats });
+});
+
+app.get('/api/public/reviews', async (req: Request, res: Response) => {
+  try {
+    const ratingRaw = req.query.rating ? Number(req.query.rating) : null;
+    const ratingFilter =
+      ratingRaw && Number.isInteger(ratingRaw) && ratingRaw >= 1 && ratingRaw <= 5 ? ratingRaw : null;
+    const sort = typeof req.query.sort === 'string' ? req.query.sort : 'helpful';
+    const limit = req.query.limit ? Number(req.query.limit) : 20;
+    const offset = req.query.offset ? Number(req.query.offset) : 0;
+
+    let voterKey: string | null = null;
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      const actor = await resolveReviewActor(req);
+      if (actor.ok) {
+        voterKey = `user:${actor.userId}`;
+      }
+    }
+    if (!voterKey && typeof req.query.voterToken === 'string') {
+      voterKey = resolveAnonymousVoterKey(req, req.query.voterToken);
+    }
+
+    const result = storage.getPublicReviews({
+      ratingFilter,
+      sort,
+      limit,
+      offset,
+      voterKey,
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Unable to load reviews.' });
+  }
+});
+
+app.post('/api/public/reviews/:id/helpful', async (req: Request, res: Response) => {
+  try {
+    const helpful = req.body?.helpful !== false;
+    let voterKey: string | null = null;
+    if (req.headers.authorization?.startsWith('Bearer ')) {
+      const actor = await resolveReviewActor(req);
+      if (actor.ok) {
+        voterKey = `user:${actor.userId}`;
+      }
+    }
+    if (!voterKey) {
+      voterKey = resolveAnonymousVoterKey(req, req.body?.voterToken);
+    }
+    if (!voterKey) {
+      res.status(400).json({ error: 'Voter session identifier is required.' });
+      return;
+    }
+
+    const result = storage.voteReviewHelpful(req.params.id, voterKey, helpful);
+    res.json(result);
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Unable to record helpful vote.' });
+  }
+});
+
+app.get('/api/client/reviews/mine', async (req: Request, res: Response) => {
+  const actor = await resolveReviewActor(req);
+  if (!actor.ok) {
+    res.status(actor.status).json({ error: actor.error });
+    return;
+  }
+  res.json({ review: storage.getUserReview(actor.userId) });
+});
+
+app.post('/api/client/reviews', async (req: Request, res: Response) => {
+  const actor = await resolveReviewActor(req);
+  if (!actor.ok) {
+    res.status(actor.status).json({ error: actor.error });
+    return;
+  }
+  try {
+    const { rating, comment, reviewerName } = req.body || {};
+    const resolvedName =
+      typeof reviewerName === 'string' && reviewerName.trim().length >= 2
+        ? reviewerName.trim()
+        : actor.displayName;
+    const result = storage.submitAppReview({
+      userId: actor.userId,
+      customerId: actor.customerId,
+      reviewerName: resolvedName,
+      rating: Number(rating),
+      comment: String(comment || ''),
+    });
+    res.status(201).json({ ...result, message: 'Thank you. Your verified review has been published.' });
+  } catch (err: any) {
+    const status = err?.statusCode === 409 ? 409 : 400;
+    res.status(status).json({ error: err?.message || 'Unable to publish review.' });
+  }
+});
+
+app.put('/api/client/reviews', async (req: Request, res: Response) => {
+  const actor = await resolveReviewActor(req);
+  if (!actor.ok) {
+    res.status(actor.status).json({ error: actor.error });
+    return;
+  }
+  try {
+    const { rating, comment } = req.body || {};
+    const result = storage.updateAppReview({
+      userId: actor.userId,
+      rating: Number(rating),
+      comment: String(comment || ''),
+    });
+    res.json({ ...result, message: 'Your review has been updated.' });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'Unable to update review.' });
+  }
 });
 
 app.get('/api/client/fintech-state', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -1017,6 +1210,28 @@ app.all('/api/*', (_req: Request, res: Response) => {
 setInterval(() => {
   storage.processScheduledAccruals();
 }, 30 * 60 * 1000);
+
+app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+  const filePath = path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json');
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  if (fs.existsSync(filePath)) {
+    res.sendFile(filePath);
+    return;
+  }
+  res.status(404).json({ error: 'assetlinks.json not found' });
+});
+
+app.get('/.well-known/apple-app-site-association', (_req: Request, res: Response) => {
+  const filePath = path.resolve(__dirname, 'public', '.well-known', 'apple-app-site-association');
+  res.setHeader('Content-Type', 'application/json');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  if (fs.existsSync(filePath)) {
+    res.sendFile(filePath);
+    return;
+  }
+  res.status(404).json({ error: 'apple-app-site-association not found' });
+});
 
 app.get('/app.apk', (_req: Request, res: Response) => {
   const candidates = [

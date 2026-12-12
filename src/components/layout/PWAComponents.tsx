@@ -13,10 +13,10 @@ import {
 } from 'lucide-react';
 import { usePWA } from '../../context/PWAContext.tsx';
 
-export const AppDownloadBanner: React.FC = () => {
+export const AppDownloadBanner: React.FC<{ hide?: boolean }> = ({ hide = false }) => {
   const { isInstalled, isBannerDismissed, dismissBanner, triggerInstall } = usePWA();
 
-  if (isInstalled || isBannerDismissed) {
+  if (hide || isInstalled || isBannerDismissed) {
     return null;
   }
 

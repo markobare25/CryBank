@@ -36,6 +36,9 @@ import type {
   ReferralRecord,
   ReferralCommissionRecord,
   ReferralSummary,
+  AppReview,
+  AppReviewVote,
+  AppStatsSummary,
 } from '../types/index.ts';
 import { validateStrongPassword } from '../lib/countries.ts';
 import {
@@ -115,6 +118,13 @@ interface DatabaseSchema {
   supportMessages: SupportMessage[];
   referrals: ReferralRecord[];
   referralCommissions: ReferralCommissionRecord[];
+  appReviews: AppReview[];
+  appReviewVotes: AppReviewVote[];
+  appStats: {
+    downloadsCount: number;
+    downloadTokens: string[];
+    updatedAt: string;
+  };
 }
 
 const DATA_DIR = process.env.DATA_DIR
@@ -692,6 +702,22 @@ class StorageEngine {
         supportMessages: loadedMessages,
         referrals: referralsList,
         referralCommissions: commissionsList,
+        appReviews: Array.isArray(parsed.appReviews) ? parsed.appReviews : [],
+        appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
+        appStats:
+          parsed.appStats && typeof parsed.appStats === 'object'
+            ? {
+                downloadsCount: Math.max(0, Number(parsed.appStats.downloadsCount) || 0),
+                downloadTokens: Array.isArray(parsed.appStats.downloadTokens)
+                  ? parsed.appStats.downloadTokens.slice(-5000)
+                  : [],
+                updatedAt: parsed.appStats.updatedAt || new Date().toISOString(),
+              }
+            : {
+                downloadsCount: 0,
+                downloadTokens: [],
+                updatedAt: new Date().toISOString(),
+              },
       };
 
       if (
@@ -768,6 +794,13 @@ class StorageEngine {
       supportMessages: [],
       referrals: [],
       referralCommissions: [],
+      appReviews: [],
+      appReviewVotes: [],
+      appStats: {
+        downloadsCount: 0,
+        downloadTokens: [],
+        updatedAt: new Date().toISOString(),
+      },
     };
 
     this.saveData(initialDb);
@@ -4992,6 +5025,328 @@ class StorageEngine {
       totalMiningAethelCirculating,
       rejectedTransactionsCount: rejectedCount,
       ledgerReconciliationStatus: 'BALANCED',
+    };
+  }
+
+  // --- Store Listing Stats & Genuine User Reviews ---
+
+  private measureAppBundleSizeBytes(): { apkAvailable: boolean; bytes: number | null } {
+    const rootDir = process.cwd();
+    const apkCandidates = [
+      path.resolve(rootDir, 'public', 'app.apk'),
+      path.resolve(rootDir, 'dist', 'app.apk'),
+    ];
+    for (const candidate of apkCandidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const stat = fs.statSync(candidate);
+          if (stat.isFile() && stat.size > 0) {
+            return { apkAvailable: true, bytes: stat.size };
+          }
+        }
+      } catch {
+        // ignore fs read errors
+      }
+    }
+
+    const distAssetsDir = path.resolve(rootDir, 'dist', 'assets');
+    try {
+      if (fs.existsSync(distAssetsDir)) {
+        let total = 0;
+        for (const entry of fs.readdirSync(distAssetsDir)) {
+          const full = path.join(distAssetsDir, entry);
+          const stat = fs.statSync(full);
+          if (stat.isFile()) total += stat.size;
+        }
+        if (total > 0) {
+          return { apkAvailable: false, bytes: total };
+        }
+      }
+    } catch {
+      // ignore
+    }
+
+    return { apkAvailable: false, bytes: null };
+  }
+
+  public getAppStats(): AppStatsSummary {
+    const reviews = this.data.appReviews || [];
+    const dist = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+    let sum = 0;
+    for (const r of reviews) {
+      const star = Number(r.rating) as 1 | 2 | 3 | 4 | 5;
+      if (star >= 1 && star <= 5) {
+        dist[star] += 1;
+        sum += star;
+      }
+    }
+    const totalReviews = reviews.length;
+    const averageRating = totalReviews > 0 ? Math.round((sum / totalReviews) * 10) / 10 : null;
+    const { apkAvailable, bytes } = this.measureAppBundleSizeBytes();
+    const appSizeMB = bytes !== null ? Math.round((bytes / (1024 * 1024)) * 10) / 10 : null;
+    const appSizeLabel =
+      appSizeMB !== null ? `${appSizeMB.toFixed(1)} MB` : 'Web App';
+
+    return {
+      averageRating,
+      totalReviews,
+      ratingDistribution: dist,
+      downloadsCount: Math.max(0, Number(this.data.appStats?.downloadsCount) || 0),
+      apkAvailable,
+      appSizeMB,
+      appSizeLabel,
+      packageName: 'com.hsbc.capital',
+      version: '1.0.0',
+      updatedAt: this.data.appStats?.updatedAt || new Date().toISOString(),
+    };
+  }
+
+  public recordAppDownload(clientToken: string): AppStatsSummary {
+    const cleanToken = String(clientToken || '')
+      .trim()
+      .slice(0, 128);
+    if (!this.data.appStats) {
+      this.data.appStats = {
+        downloadsCount: 0,
+        downloadTokens: [],
+        updatedAt: new Date().toISOString(),
+      };
+    }
+
+    const tokenHash = cleanToken
+      ? crypto.createHash('sha256').update(cleanToken).digest('hex').slice(0, 24)
+      : '';
+
+    if (tokenHash && !this.data.appStats.downloadTokens.includes(tokenHash)) {
+      this.data.appStats.downloadsCount += 1;
+      this.data.appStats.downloadTokens.push(tokenHash);
+      if (this.data.appStats.downloadTokens.length > 5000) {
+        this.data.appStats.downloadTokens = this.data.appStats.downloadTokens.slice(-5000);
+      }
+      this.data.appStats.updatedAt = new Date().toISOString();
+      this.saveData();
+    }
+
+    return this.getAppStats();
+  }
+
+  public getPublicReviews(opts: {
+    ratingFilter?: number | null;
+    sort?: string;
+    limit?: number;
+    offset?: number;
+    voterKey?: string | null;
+  }) {
+    const allReviews = [...(this.data.appReviews || [])];
+    const votes = this.data.appReviewVotes || [];
+    const voterKey = opts.voterKey || null;
+
+    let filtered = allReviews;
+    if (opts.ratingFilter && opts.ratingFilter >= 1 && opts.ratingFilter <= 5) {
+      filtered = filtered.filter((r) => r.rating === opts.ratingFilter);
+    }
+
+    const sort = opts.sort || 'helpful';
+    filtered.sort((a, b) => {
+      if (sort === 'newest') {
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      if (sort === 'highest') {
+        if (b.rating !== a.rating) return b.rating - a.rating;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      if (sort === 'lowest') {
+        if (a.rating !== b.rating) return a.rating - b.rating;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      }
+      const scoreA = (a.helpfulYesCount || 0) - (a.helpfulNoCount || 0);
+      const scoreB = (b.helpfulYesCount || 0) - (b.helpfulNoCount || 0);
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    });
+
+    const offset = Math.max(0, Number(opts.offset) || 0);
+    const limit = Math.min(100, Math.max(1, Number(opts.limit) || 20));
+    const paged = filtered.slice(offset, offset + limit).map((r) => {
+      const vote = voterKey
+        ? votes.find((v) => v.reviewId === r.id && v.voterKey === voterKey)
+        : undefined;
+      return {
+        ...r,
+        userVote: vote ? (vote.helpful ? ('YES' as const) : ('NO' as const)) : null,
+      };
+    });
+
+    return {
+      reviews: paged,
+      totalFiltered: filtered.length,
+      hasMore: offset + paged.length < filtered.length,
+      stats: this.getAppStats(),
+    };
+  }
+
+  public getUserReview(userId: string): AppReview | null {
+    const cleanId = String(userId || '').trim();
+    if (!cleanId) return null;
+    return (this.data.appReviews || []).find((r) => r.userId === cleanId) || null;
+  }
+
+  public submitAppReview(input: {
+    userId: string;
+    customerId: string;
+    reviewerName: string;
+    rating: number;
+    comment: string;
+  }): { review: AppReview; stats: AppStatsSummary } {
+    const cleanUserId = String(input.userId || '').trim();
+    if (!cleanUserId) {
+      throw new Error('Authentication required to submit a review.');
+    }
+
+    const matchedUser = this.data.users.find(
+      (u) => u.id === cleanUserId || u.customerId === input.customerId
+    );
+    if (matchedUser && matchedUser.status === 'SUSPENDED') {
+      throw new Error('Suspended accounts cannot submit reviews.');
+    }
+
+    const existing = (this.data.appReviews || []).find((r) => r.userId === cleanUserId);
+    if (existing) {
+      const err = new Error('You have already submitted a review. You can edit your existing review instead.') as Error & { statusCode?: number };
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const ratingNum = Math.round(Number(input.rating));
+    if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+      throw new Error('Please select a rating between 1 and 5 stars.');
+    }
+
+    const cleanComment = String(input.comment || '').replace(/\s+/g, ' ').trim();
+    if (cleanComment.length < 10 || cleanComment.length > 1000) {
+      throw new Error('Review text must be between 10 and 1,000 characters.');
+    }
+
+    const cleanName = String(input.reviewerName || matchedUser?.fullName || 'HSBC Client')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 60);
+
+    const now = new Date().toISOString();
+    const review: AppReview = {
+      id: generateId('rev'),
+      userId: cleanUserId,
+      customerId: String(input.customerId || matchedUser?.customerId || cleanUserId).slice(0, 40),
+      reviewerName: cleanName || 'HSBC Client',
+      rating: ratingNum as 1 | 2 | 3 | 4 | 5,
+      comment: cleanComment,
+      helpfulYesCount: 0,
+      helpfulNoCount: 0,
+      verifiedUser: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    if (!this.data.appReviews) this.data.appReviews = [];
+    this.data.appReviews.push(review);
+    this.saveData();
+
+    return { review, stats: this.getAppStats() };
+  }
+
+  public updateAppReview(input: {
+    userId: string;
+    rating: number;
+    comment: string;
+  }): { review: AppReview; stats: AppStatsSummary } {
+    const cleanUserId = String(input.userId || '').trim();
+    const existing = (this.data.appReviews || []).find((r) => r.userId === cleanUserId);
+    if (!existing) {
+      throw new Error('No existing review found for your account.');
+    }
+
+    const ratingNum = Math.round(Number(input.rating));
+    if (!Number.isInteger(ratingNum) || ratingNum < 1 || ratingNum > 5) {
+      throw new Error('Please select a rating between 1 and 5 stars.');
+    }
+
+    const cleanComment = String(input.comment || '').replace(/\s+/g, ' ').trim();
+    if (cleanComment.length < 10 || cleanComment.length > 1000) {
+      throw new Error('Review text must be between 10 and 1,000 characters.');
+    }
+
+    existing.rating = ratingNum as 1 | 2 | 3 | 4 | 5;
+    existing.comment = cleanComment;
+    existing.updatedAt = new Date().toISOString();
+    this.saveData();
+
+    return { review: existing, stats: this.getAppStats() };
+  }
+
+  public voteReviewHelpful(
+    reviewId: string,
+    voterKey: string,
+    helpful: boolean
+  ): { review: AppReview; userVote: 'YES' | 'NO' | null } {
+    const cleanReviewId = String(reviewId || '').trim();
+    const cleanVoterKey = String(voterKey || '').trim().slice(0, 128);
+    if (!cleanReviewId || !cleanVoterKey) {
+      throw new Error('Invalid review vote request.');
+    }
+
+    const review = (this.data.appReviews || []).find((r) => r.id === cleanReviewId);
+    if (!review) {
+      throw new Error('Review not found.');
+    }
+
+    if (!this.data.appReviewVotes) this.data.appReviewVotes = [];
+    const existingVoteIdx = this.data.appReviewVotes.findIndex(
+      (v) => v.reviewId === cleanReviewId && v.voterKey === cleanVoterKey
+    );
+
+    let nextVote: 'YES' | 'NO' | null = helpful ? 'YES' : 'NO';
+
+    if (existingVoteIdx !== -1) {
+      const existingVote = this.data.appReviewVotes[existingVoteIdx];
+      if (existingVote.helpful === helpful) {
+        // Toggle off existing vote
+        if (existingVote.helpful) {
+          review.helpfulYesCount = Math.max(0, (review.helpfulYesCount || 0) - 1);
+        } else {
+          review.helpfulNoCount = Math.max(0, (review.helpfulNoCount || 0) - 1);
+        }
+        this.data.appReviewVotes.splice(existingVoteIdx, 1);
+        nextVote = null;
+      } else {
+        // Switch YES <-> NO
+        if (existingVote.helpful) {
+          review.helpfulYesCount = Math.max(0, (review.helpfulYesCount || 0) - 1);
+          review.helpfulNoCount = (review.helpfulNoCount || 0) + 1;
+        } else {
+          review.helpfulNoCount = Math.max(0, (review.helpfulNoCount || 0) - 1);
+          review.helpfulYesCount = (review.helpfulYesCount || 0) + 1;
+        }
+        existingVote.helpful = helpful;
+      }
+    } else {
+      if (helpful) {
+        review.helpfulYesCount = (review.helpfulYesCount || 0) + 1;
+      } else {
+        review.helpfulNoCount = (review.helpfulNoCount || 0) + 1;
+      }
+      this.data.appReviewVotes.push({
+        id: generateId('rvote'),
+        reviewId: cleanReviewId,
+        voterKey: cleanVoterKey,
+        helpful,
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    this.saveData();
+    return {
+      review: { ...review, userVote: nextVote },
+      userVote: nextVote,
     };
   }
 }

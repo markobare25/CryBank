@@ -1,0 +1,31 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["TEAMID.com.hsbc.capital"],
+        "components": [
+          {
+            "/": "/app",
+            "comment": "Open installed HSBC Capital app directly"
+          },
+          {
+            "/": "/app/*",
+            "comment": "Deep link inside HSBC Capital app"
+          },
+          {
+            "/": "/join",
+            "comment": "Referral registration deep link"
+          },
+          {
+            "/": "/join/*",
+            "comment": "Referral registration deep link"
+          }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["TEAMID.com.hsbc.capital"]
+  }
+}

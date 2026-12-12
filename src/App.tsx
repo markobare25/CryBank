@@ -6,7 +6,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { ThemeProvider } from './context/ThemeContext.tsx';
 import { AuthProvider, useAuth } from './context/AuthContext.tsx';
-import { PWAProvider } from './context/PWAContext.tsx';
+import { PWAProvider, detectStandalone } from './context/PWAContext.tsx';
 import { Header } from './components/layout/Header.tsx';
 import { Footer } from './components/layout/Footer.tsx';
 import { AppDownloadBanner, InstallAppModal, OfflineIndicator } from './components/layout/PWAComponents.tsx';
@@ -15,7 +15,6 @@ import { HowItWorksPage } from './components/pages/HowItWorksPage.tsx';
 import { FaqPage } from './components/pages/FaqPage.tsx';
 import { LegalPage } from './components/pages/LegalPage.tsx';
 import { AuthPages } from './components/pages/AuthPages.tsx';
-import { MiningPage } from './components/pages/MiningPage.tsx';
 import { ReferralsPage } from './components/pages/ReferralsPage.tsx';
 import { OpportunitiesPage } from './components/pages/OpportunitiesPage.tsx';
 import { ServicesPage } from './components/pages/ServicesPage.tsx';
@@ -49,9 +48,22 @@ const CLIENT_DASHBOARD_VIEWS = [
   'history',
 ];
 
+const PROTECTED_FEATURE_VIEWS = [
+  ...CLIENT_DASHBOARD_VIEWS,
+  'mining',
+  'referrals',
+  'opportunities',
+  'services',
+  'how-it-works',
+];
+
 const isAdminPath = () =>
   typeof window !== 'undefined' &&
   (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'));
+
+const isAppEntryPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/app' || window.location.pathname.startsWith('/app/'));
 
 const isReferralJoinLocation = () => {
   if (typeof window === 'undefined') return false;
@@ -71,14 +83,17 @@ const isReferralJoinLocation = () => {
   }
 };
 
+function getInitialRouteView(): string {
+  if (isAdminPath()) return 'admin-dashboard';
+  if (isReferralJoinLocation()) return 'sign-up';
+  if (isAppEntryPath() || detectStandalone()) return 'client-dashboard';
+  return 'home';
+}
+
 function MainApp() {
   const { user, isLoading, adminUser, isAdminAuthenticated, isAdminLoading, blockedNotice } = useAuth();
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminPath());
-  const [currentView, setCurrentView] = useState<string>(() => {
-    if (isAdminPath()) return 'admin-dashboard';
-    if (isReferralJoinLocation()) return 'sign-up';
-    return 'home';
-  });
+  const [currentView, setCurrentView] = useState<string>(() => getInitialRouteView());
   const [fintechState, setFintechState] = useState<UserFintechState>(() => getDefaultFintechState());
   const [persistentMining, setPersistentMining] = useState<PersistentMiningStatus | null>(null);
   const [miningReceivedAtMs, setMiningReceivedAtMs] = useState<number>(() => Date.now());
@@ -93,6 +108,8 @@ function MainApp() {
         setCurrentView('admin-dashboard');
       } else if (isReferralJoinLocation()) {
         setCurrentView('sign-up');
+      } else if (isAppEntryPath() || detectStandalone()) {
+        setCurrentView('client-dashboard');
       } else {
         setCurrentView('home');
       }
@@ -240,6 +257,8 @@ function MainApp() {
     if (isAdminRoute && typeof window !== 'undefined') {
       window.history.pushState({}, '', '/');
       setIsAdminRoute(false);
+    } else if (view === 'home' && typeof window !== 'undefined' && isAppEntryPath()) {
+      window.history.pushState({}, '', '/');
     }
     setCurrentView(view);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -260,11 +279,14 @@ function MainApp() {
   const isClientDashboardView =
     CLIENT_DASHBOARD_VIEWS.includes(effectiveView) || (Boolean(user) && effectiveView === 'mining');
 
+  const isProtectedPublicGate = !user && PROTECTED_FEATURE_VIEWS.includes(effectiveView);
+
   const isAuthOrProtectedView =
     effectiveView === 'sign-in' ||
     effectiveView === 'sign-up' ||
     effectiveView === 'forgot-password' ||
     isClientDashboardView ||
+    isProtectedPublicGate ||
     effectiveView === 'admin-dashboard';
 
   const hideMobileChromeForPortal = Boolean(!isLoading && user && isClientDashboardView);
@@ -314,7 +336,7 @@ function MainApp() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#F3F2F8] text-[#1A1D26]">
-      <AppDownloadBanner />
+      <AppDownloadBanner hide={resolvedView === 'home' && !user} />
       <Header
         currentView={resolvedView}
         onNavigate={handleNavigate}
@@ -324,26 +346,19 @@ function MainApp() {
 
       <main className="flex-1 w-full min-w-0">
         {resolvedView === 'home' && !user && <HomePage onNavigate={handleNavigate} />}
-        {resolvedView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
         {resolvedView === 'about' && <AboutPage onNavigate={handleNavigate} />}
         {resolvedView === 'contact' && <ContactPage onNavigate={handleNavigate} />}
-        {resolvedView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
-        {resolvedView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
         {resolvedView === 'faq' && <FaqPage onNavigate={handleNavigate} />}
 
-        {/* Standalone Mining (when not logged in) & Referrals */}
-        {resolvedView === 'mining' && !user && (
-          <MiningPage
-            fintechState={fintechState}
-            onUpdateFintechState={setFintechState}
-            persistentMining={persistentMining}
-            miningReceivedAtMs={miningReceivedAtMs}
-            onMiningStatusChange={applyMiningStatus}
-            onNavigate={handleNavigate}
-          />
-        )}
-        {resolvedView === 'referrals' && (
+        {/* Authenticated-only feature pages */}
+        {!isLoading && user && resolvedView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
+        {!isLoading && user && resolvedView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
+        {!isLoading && user && resolvedView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
+        {!isLoading && user && resolvedView === 'referrals' && (
           <ReferralsPage fintechState={fintechState} onNavigate={handleNavigate} />
+        )}
+        {!isLoading && !user && PROTECTED_FEATURE_VIEWS.includes(resolvedView) && !isClientDashboardView && (
+          <AuthPages initialView="sign-in" onNavigate={handleNavigate} />
         )}
 
         {/* Session Loading Gate */}

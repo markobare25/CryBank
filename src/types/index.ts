@@ -674,3 +674,46 @@ export interface ReferralTier {
   dailyMiningCapUSDT: number;
   perks: string[];
 }
+
+export interface AppReview {
+  id: string;
+  userId: string;
+  customerId: string;
+  reviewerName: string;
+  rating: 1 | 2 | 3 | 4 | 5;
+  comment: string;
+  helpfulYesCount: number;
+  helpfulNoCount: number;
+  verifiedUser: boolean;
+  createdAt: string;
+  updatedAt: string;
+  userVote?: 'YES' | 'NO' | null;
+}
+
+export interface AppReviewVote {
+  id: string;
+  reviewId: string;
+  voterKey: string;
+  helpful: boolean;
+  createdAt: string;
+}
+
+export interface AppStatsSummary {
+  averageRating: number | null;
+  totalReviews: number;
+  ratingDistribution: {
+    5: number;
+    4: number;
+    3: number;
+    2: number;
+    1: number;
+  };
+  downloadsCount: number;
+  apkAvailable: boolean;
+  appSizeMB: number | null;
+  appSizeLabel: string;
+  packageName: string;
+  version: string;
+  updatedAt: string;
+}
+

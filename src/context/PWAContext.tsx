@@ -5,29 +5,67 @@ interface BeforeInstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
 }
 
+interface RelatedApplication {
+  id?: string;
+  platform: string;
+  url?: string;
+}
+
+interface NavigatorWithRelatedApps extends Navigator {
+  getInstalledRelatedApps?: () => Promise<RelatedApplication[]>;
+  standalone?: boolean;
+}
+
 interface PWAContextType {
   isInstallable: boolean;
   isInstalled: boolean;
+  isStandalone: boolean;
   isIOS: boolean;
   isIOSSafari: boolean;
+  isAndroid: boolean;
   isOnline: boolean;
+  apkAvailable: boolean;
   showInstallModal: boolean;
   isBannerDismissed: boolean;
   dismissBanner: () => void;
   openInstallModal: () => void;
   closeInstallModal: () => void;
   triggerInstall: () => Promise<void>;
+  getAppLaunchUrl: () => string;
+  recordDownloadClick: () => Promise<number | null>;
 }
 
 const PWAContext = createContext<PWAContextType | undefined>(undefined);
 
-function detectStandalone(): boolean {
+const DOWNLOAD_TOKEN_KEY = 'hsbc_app_dl_token';
+
+function getOrCreateClientToken(): string {
+  try {
+    const existing = localStorage.getItem(DOWNLOAD_TOKEN_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(DOWNLOAD_TOKEN_KEY, generated);
+    return generated;
+  } catch {
+    return `dl-${Date.now().toString(36)}`;
+  }
+}
+
+export function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
   return (
     window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+    (window.navigator as NavigatorWithRelatedApps).standalone === true ||
     document.referrer.includes('android-app://')
   );
+}
+
+function detectAndroidDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /android/i.test(navigator.userAgent);
 }
 
 function detectIOSDevice(): boolean {
@@ -48,23 +86,54 @@ function detectIOSSafari(): boolean {
 
 export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
+  const [isStandalone, setIsStandalone] = useState<boolean>(() => detectStandalone());
+  const [hasRelatedAppInstalled, setHasRelatedAppInstalled] = useState<boolean>(false);
   const [isIOS, setIsIOS] = useState<boolean>(() => detectIOSDevice());
   const [isIOSSafari, setIsIOSSafari] = useState<boolean>(() => detectIOSSafari());
+  const [isAndroid, setIsAndroid] = useState<boolean>(() => detectAndroidDevice());
+  const [apkAvailable, setApkAvailable] = useState<boolean>(false);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
   const [showInstallModal, setShowInstallModal] = useState<boolean>(false);
   const [isBannerDismissed, setIsBannerDismissed] = useState<boolean>(false);
 
+  const isInstalled = isStandalone || hasRelatedAppInstalled;
+
   useEffect(() => {
-    setIsInstalled(detectStandalone());
+    setIsStandalone(detectStandalone());
     setIsIOS(detectIOSDevice());
     setIsIOSSafari(detectIOSSafari());
+    setIsAndroid(detectAndroidDevice());
+
+    // Use standard W3C getInstalledRelatedApps API where supported (no unreliable browser tricks)
+    const nav = navigator as NavigatorWithRelatedApps;
+    if (typeof nav.getInstalledRelatedApps === 'function') {
+      nav
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (Array.isArray(apps) && apps.length > 0) {
+            setHasRelatedAppInstalled(true);
+          }
+        })
+        .catch(() => {
+          // Silently ignore if unsupported in iframe or restricted origin
+        });
+    }
+
+    // Check if an official Android APK binary is hosted at /app.apk
+    fetch('/app.apk', { method: 'HEAD' })
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        setApkAvailable(res.ok && !ct.includes('text/html'));
+      })
+      .catch(() => {
+        setApkAvailable(false);
+      });
 
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
     const handleDisplayChange = (e: MediaQueryListEvent) => {
-      if (e.matches) setIsInstalled(true);
+      if (e.matches) setIsStandalone(true);
     };
 
     const handleBeforeInstallPrompt = (e: Event) => {
@@ -73,9 +142,15 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const handleAppInstalled = () => {
-      setIsInstalled(true);
+      setHasRelatedAppInstalled(true);
       setDeferredPrompt(null);
       setShowInstallModal(false);
+      const token = getOrCreateClientToken();
+      fetch('/api/public/app-stats/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientToken: token }),
+      }).catch(() => {});
     };
 
     const handleOnline = () => setIsOnline(true);
@@ -100,7 +175,30 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const openInstallModal = useCallback(() => setShowInstallModal(true), []);
   const closeInstallModal = useCallback(() => setShowInstallModal(false), []);
 
+  const recordDownloadClick = useCallback(async (): Promise<number | null> => {
+    try {
+      const token = getOrCreateClientToken();
+      const res = await fetch('/api/public/app-stats/download', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientToken: token }),
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return typeof data?.stats?.downloadsCount === 'number' ? data.stats.downloadsCount : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const getAppLaunchUrl = useCallback(() => {
+    if (typeof window === 'undefined') return '/app';
+    return `${window.location.origin}/app`;
+  }, []);
+
   const triggerInstall = useCallback(async () => {
+    void recordDownloadClick();
+
     if (isIOS) {
       setShowInstallModal(true);
       return;
@@ -111,32 +209,37 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await deferredPrompt.prompt();
         const { outcome } = await deferredPrompt.userChoice;
         if (outcome === 'accepted') {
-          setIsInstalled(true);
+          setHasRelatedAppInstalled(true);
           setDeferredPrompt(null);
           setShowInstallModal(false);
           return;
         }
       } catch {
-        // Fall through to manual install modal if prompt fails
+        // Fall through to install instructions modal
       }
     }
     setShowInstallModal(true);
-  }, [deferredPrompt, isIOS]);
+  }, [deferredPrompt, isIOS, recordDownloadClick]);
 
   return (
     <PWAContext.Provider
       value={{
         isInstallable: Boolean(deferredPrompt),
         isInstalled,
+        isStandalone,
         isIOS,
         isIOSSafari,
+        isAndroid,
         isOnline,
+        apkAvailable,
         showInstallModal,
         isBannerDismissed,
         dismissBanner,
         openInstallModal,
         closeInstallModal,
         triggerInstall,
+        getAppLaunchUrl,
+        recordDownloadClick,
       }}
     >
       {children}

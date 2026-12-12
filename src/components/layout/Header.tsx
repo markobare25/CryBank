@@ -92,17 +92,17 @@ export const Header: React.FC<HeaderProps> = ({
         {!user && (
           <nav className="hidden md:flex items-center gap-7 text-xs font-semibold text-[#6B7280]">
             {[
-              { id: 'services', label: 'Services' },
-              { id: 'opportunities', label: 'Invest' },
-              { id: 'mining', label: 'Mining' },
-              { id: 'how-it-works', label: 'How It Works' },
+              { id: 'home', label: 'App' },
+              { id: 'about', label: 'About' },
               { id: 'faq', label: 'FAQ' },
+              { id: 'legal-privacy', label: 'Data Safety' },
+              { id: 'contact', label: 'Support' },
             ].map((item) => (
               <button
                 key={item.id}
                 onClick={() => handleLinkClick(item.id)}
                 className={`whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  currentView === item.id ? 'text-[#FA6800] font-bold' : 'hover:text-[#1A1D26]'
+                  currentView === item.id ? 'text-[#D81B60] font-bold' : 'hover:text-[#1A1D26]'
                 }`}
               >
                 {item.label}
@@ -273,21 +273,18 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <div className="space-y-1.5">
                 {[
-                  { id: 'home', label: 'Home' },
-                  { id: 'services', label: 'Services' },
-                  { id: 'opportunities', label: 'Invest & Borrow' },
-                  { id: 'mining', label: 'Mining' },
-                  { id: 'how-it-works', label: 'How It Works' },
+                  { id: 'home', label: 'App Listing' },
                   { id: 'about', label: 'About' },
-                  { id: 'contact', label: 'Support' },
                   { id: 'faq', label: 'FAQ' },
+                  { id: 'legal-privacy', label: 'Privacy & Data Safety' },
+                  { id: 'contact', label: 'Support' },
                 ].map((link) => (
                   <button
                     key={link.id}
                     onClick={() => handleLinkClick(link.id)}
                     className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer ${
                       currentView === link.id
-                        ? 'bg-[#FA6800] text-white'
+                        ? 'bg-[#D81B60] text-white'
                         : 'text-[#1A1D26] hover:bg-[#F3F2F8]'
                     }`}
                   >

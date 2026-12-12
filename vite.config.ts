@@ -30,8 +30,20 @@ export default defineConfig(() => {
           background_color: '#F3F2F8',
           display: 'standalone',
           orientation: 'portrait-primary',
-          start_url: '/',
+          start_url: '/app',
           scope: '/',
+          prefer_related_applications: false,
+          related_applications: [
+            {
+              platform: 'webapp',
+              url: '/manifest.json',
+            },
+            {
+              platform: 'play',
+              id: 'com.hsbc.capital',
+              url: 'https://play.google.com/store/apps/details?id=com.hsbc.capital',
+            },
+          ],
           categories: ['finance', 'business', 'productivity'],
           icons: [
             {
