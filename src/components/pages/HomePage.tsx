@@ -7,7 +7,6 @@ import {
   ArrowRight,
   ChevronRight,
   ChevronDown,
-  ShieldCheck,
   Lock,
   Share2,
   Database,
@@ -238,45 +237,35 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
       <div className="max-w-4xl mx-auto sm:px-6 lg:px-8 sm:pt-5 space-y-4">
         {/* Top Listing Card (Banner + App Identity + Stats Row + Blue Download/Open CTA) */}
         <section className="bg-white sm:rounded-3xl shadow-[0_2px_14px_rgba(26,29,38,0.05)] overflow-hidden">
-          {/* Large Branded App Banner */}
-          <div className="aeth-gradient relative px-5 py-7 sm:px-9 sm:py-10 text-white overflow-hidden">
+          {/* Large Branded Play-Store Feature Graphic Banner (Logo Only) */}
+          <div className="aeth-gradient relative h-48 sm:h-60 px-5 flex items-center justify-center overflow-hidden">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.22)_0%,transparent_65%)]"
+            />
             <svg
               aria-hidden="true"
               viewBox="0 0 420 220"
-              className="pointer-events-none absolute -right-8 -top-6 w-72 sm:w-96 h-56 opacity-15"
+              className="pointer-events-none absolute inset-0 w-full h-full opacity-15"
               fill="none"
             >
-              <circle cx="290" cy="95" r="78" stroke="white" strokeWidth="30" />
+              <circle cx="80" cy="60" r="64" stroke="white" strokeWidth="24" />
+              <circle cx="340" cy="160" r="78" stroke="white" strokeWidth="28" />
               <path
-                d="M70 190 C120 120 200 120 260 175"
+                d="M40 190 C130 110 260 110 380 175"
                 stroke="white"
-                strokeWidth="26"
+                strokeWidth="20"
                 strokeLinecap="round"
               />
             </svg>
 
-            <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-2 max-w-xl">
-                <div className="inline-flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-white/90">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>Official Mobile Application</span>
-                </div>
-                <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight leading-tight">
-                  HSBC Capital Crypto Bank
-                </h1>
-                <p className="text-xs sm:text-sm text-white/90 leading-relaxed">
-                  Multi-asset crypto banking, investment plans, instant transfers, crypto loans, and 24-hour HSBC mining in one mobile app.
-                </p>
-              </div>
-
-              <div className="hidden sm:flex shrink-0 items-center justify-center">
-                <div className="w-24 h-24 rounded-3xl bg-white/15 backdrop-blur-xs p-2 ring-1 ring-white/25 shadow-lg">
-                  <img
-                    src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                    alt="HSBC Capital emblem"
-                    className="w-full h-full rounded-2xl object-contain bg-white"
-                  />
-                </div>
+            <div className="relative z-10 flex items-center justify-center">
+              <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white/18 backdrop-blur-xs p-2.5 ring-1 ring-white/35 shadow-[0_18px_40px_rgba(26,29,38,0.28)]">
+                <img
+                  src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
+                  alt="HSBC Capital"
+                  className="w-full h-full rounded-2xl object-contain bg-white"
+                />
               </div>
             </div>
           </div>
@@ -291,9 +280,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                 className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl object-contain bg-white shrink-0 shadow-sm ring-1 ring-slate-200/80"
               />
               <div className="min-w-0 flex-1 space-y-0.5 pt-0.5">
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1A1D26] tracking-tight truncate">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#1A1D26] tracking-tight truncate">
                   HSBC Capital
-                </h2>
+                </h1>
                 <div className="text-xs sm:text-sm font-semibold text-[#D81B60]">
                   HSBC Capital Management Ltd.
                 </div>
