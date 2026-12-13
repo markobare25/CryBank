@@ -9,7 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { authStorage } from '../../lib/httpClient.ts';
+import { api } from '../../lib/api.ts';
 import {
   DEFAULT_APP_REVIEWS,
   computeReviewStatsSummary,
@@ -20,27 +20,6 @@ import type { AppReview, AppStatsSummary } from '../../types/index.ts';
 interface AppReviewsSectionProps {
   onNavigate: (view: string) => void;
   onStatsUpdate?: (stats: AppStatsSummary) => void;
-}
-
-const VOTER_TOKEN_KEY = 'hsbc_review_voter_token';
-
-function getOrCreateVoterToken(): string {
-  try {
-    const existing = localStorage.getItem(VOTER_TOKEN_KEY);
-    if (existing && existing.length >= 8) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `rv-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(VOTER_TOKEN_KEY, generated);
-    return generated;
-  } catch {
-    return `rv-${Date.now().toString(36)}`;
-  }
-}
-
-async function getBearerToken(): Promise<string | null> {
-  return authStorage.getToken();
 }
 
 const FALLBACK_VOTES_KEY = 'hsbc_fallback_review_votes';
@@ -160,38 +139,18 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
       else setLoading(true);
 
       try {
-        const voterToken = getOrCreateVoterToken();
-        const params = new URLSearchParams({
-          sort: sortBy,
-          limit: String(PAGE_SIZE),
-          offset: String(offset),
-          voterToken,
+        const data = await api.getPublicReviews({
+          sortBy,
+          ratingFilter,
+          offset,
+          limit: PAGE_SIZE,
         });
-        if (ratingFilter) {
-          params.set('rating', String(ratingFilter));
-        }
-        const token = await getBearerToken();
-        const headers: Record<string, string> = {};
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
-
-        const res = await fetch(`/api/public/reviews?${params.toString()}`, { headers });
-        const contentType = res.headers.get('content-type') || '';
-        if (!res.ok || !contentType.includes('application/json')) {
-          throw new Error('Static reviews fallback');
-        }
-        const data = await res.json();
-
-        const incoming: AppReview[] = Array.isArray(data.reviews)
-          ? data.reviews.map((r: AppReview) => ({
-              ...r,
-              reviewerName: formatReviewerInitialName(r.reviewerName),
-            }))
-          : [];
-        if (incoming.length === 0 && !ratingFilter && offset === 0) {
-          throw new Error('Empty reviews fallback');
-        }
+        const localVotes = readFallbackVotes();
+        const incoming: AppReview[] = data.reviews.map((r) => ({
+          ...r,
+          reviewerName: formatReviewerInitialName(r.reviewerName),
+          userVote: r.userVote || localVotes[r.id] || null,
+        }));
         setReviews((prev) => (append ? [...prev, ...incoming] : incoming));
         setTotalFiltered(Number(data.totalFiltered) || 0);
         setHasMore(Boolean(data.hasMore));
@@ -233,21 +192,13 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
 
     (async () => {
       try {
-        const token = await getBearerToken();
+        const data = await api.getMyAppReview();
         if (!active) return;
-        const headers: Record<string, string> = {};
-        if (token) headers['Authorization'] = `Bearer ${token}`;
-        const res = await fetch('/api/client/reviews/mine', {
-          credentials: 'same-origin',
-          headers,
-        });
-        if (!res.ok || !active) return;
-        const data = await res.json();
-        if (active && data?.review) {
+        if (data?.review) {
           setMyReview(data.review);
           setDraftRating(data.review.rating);
           setDraftComment(data.review.comment);
-        } else if (active) {
+        } else {
           setMyReview(null);
         }
       } catch {
@@ -277,30 +228,12 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
         setSubmitError('Please sign in to submit a verified review.');
         return;
       }
-      const token = await getBearerToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
 
-      const isEdit = Boolean(myReview);
-      const res = await fetch('/api/client/reviews', {
-        method: isEdit ? 'PUT' : 'POST',
-        credentials: 'same-origin',
-        headers,
-        body: JSON.stringify({
-          rating: draftRating,
-          comment: trimmed,
-          reviewerName: user?.fullName,
-        }),
+      const data = await api.submitAppReview({
+        rating: draftRating,
+        comment: trimmed,
+        reviewerName: user?.fullName,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || 'Unable to submit review.');
-      }
 
       if (data.review) setMyReview(data.review);
       if (data.stats) {
@@ -320,38 +253,6 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
   const handleVoteHelpful = async (reviewId: string, helpful: boolean) => {
     setVotingReviewId(reviewId);
     try {
-      const token = await getBearerToken();
-      const voterToken = getOrCreateVoterToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
-      }
-      const res = await fetch(`/api/public/reviews/${encodeURIComponent(reviewId)}/helpful`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ helpful, voterToken }),
-      });
-      const contentType = res.headers.get('content-type') || '';
-      if (!res.ok || !contentType.includes('application/json')) {
-        throw new Error('Fallback vote');
-      }
-      const data = await res.json();
-      if (data?.review) {
-        setReviews((prev) =>
-          prev.map((r) =>
-            r.id === reviewId
-              ? {
-                  ...r,
-                  ...data.review,
-                  reviewerName: formatReviewerInitialName(data.review.reviewerName || r.reviewerName),
-                }
-              : r
-          )
-        );
-      }
-    } catch {
       const votes = readFallbackVotes();
       const prevVote = votes[reviewId] || null;
       const targetVote: 'YES' | 'NO' = helpful ? 'YES' : 'NO';
@@ -359,6 +260,25 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
       if (nextVote) votes[reviewId] = nextVote;
       else delete votes[reviewId];
       writeFallbackVotes(votes);
+
+      if (user && nextVote) {
+        const data = await api.voteAppReviewHelpful(reviewId, helpful);
+        if (data?.review) {
+          setReviews((prev) =>
+            prev.map((r) =>
+              r.id === reviewId
+                ? {
+                    ...r,
+                    ...data.review,
+                    reviewerName: formatReviewerInitialName(data.review!.reviewerName || r.reviewerName),
+                    userVote: nextVote,
+                  }
+                : r
+            )
+          );
+          return;
+        }
+      }
 
       setReviews((prev) =>
         prev.map((r) => {

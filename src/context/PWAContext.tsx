@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { api } from '../lib/api.ts';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -40,23 +41,7 @@ interface PWAContextType {
 
 const PWAContext = createContext<PWAContextType | undefined>(undefined);
 
-const DOWNLOAD_TOKEN_KEY = 'hsbc_app_dl_token';
 const ANDROID_PACKAGE_ID = 'com.hsbc.capital';
-
-function getOrCreateClientToken(): string {
-  try {
-    const existing = localStorage.getItem(DOWNLOAD_TOKEN_KEY);
-    if (existing && existing.length >= 8) return existing;
-    const generated =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `dl-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-    localStorage.setItem(DOWNLOAD_TOKEN_KEY, generated);
-    return generated;
-  } catch {
-    return `dl-${Date.now().toString(36)}`;
-  }
-}
 
 export function detectStandalone(): boolean {
   if (typeof window === 'undefined') return false;
@@ -161,12 +146,7 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setHasPwaInstalled(true);
       setDeferredPrompt(null);
       setShowInstallModal(false);
-      const token = getOrCreateClientToken();
-      fetch('/api/public/app-stats/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientToken: token }),
-      }).catch(() => {});
+      void api.recordAppDownloadClick().catch(() => {});
     };
 
     const handleOnline = () => setIsOnline(true);
@@ -193,15 +173,7 @@ export const PWAProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordDownloadClick = useCallback(async (): Promise<number | null> => {
     try {
-      const token = getOrCreateClientToken();
-      const res = await fetch('/api/public/app-stats/download', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientToken: token }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      return typeof data?.stats?.downloadsCount === 'number' ? data.stats.downloadsCount : null;
+      return await api.recordAppDownloadClick();
     } catch {
       return null;
     }

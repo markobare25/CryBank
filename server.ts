@@ -116,11 +116,26 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
 });
 
 app.get('/api/health', (_req: Request, res: Response) => {
+  let firebaseProjectId: string | null = process.env.VITE_FIREBASE_PROJECT_ID || null;
+  let firestoreDatabaseId: string | null = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || null;
+  try {
+    const fbCfgPath = path.join(__dirname, 'firebase-applet-config.json');
+    if (fs.existsSync(fbCfgPath)) {
+      const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf8'));
+      firebaseProjectId = fbCfg.projectId || firebaseProjectId;
+      firestoreDatabaseId = fbCfg.firestoreDatabaseId || firestoreDatabaseId;
+    }
+  } catch {
+    // ignore
+  }
   res.json({
     ok: true,
     status: 'healthy',
+    storageMode: firebaseProjectId ? 'firebase-firestore' : getStorageMode(),
+    firebaseConfigured: Boolean(firebaseProjectId),
+    firebaseProjectId,
+    firestoreDatabaseId,
     redisConfigured: isRedisConfigured(),
-    storageMode: getStorageMode(),
     timestamp: new Date().toISOString(),
   });
 });

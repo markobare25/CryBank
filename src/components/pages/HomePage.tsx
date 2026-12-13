@@ -32,6 +32,7 @@ import {
 } from 'lucide-react';
 import { usePWA } from '../../context/PWAContext.tsx';
 import { useAuth } from '../../context/AuthContext.tsx';
+import { api } from '../../lib/api.ts';
 import { TOKEN_PRICE_USDT } from '../../lib/fintechData.ts';
 import type { AppStatsSummary } from '../../types/index.ts';
 import { AppReviewsSection } from './AppReviewsSection.tsx';
@@ -125,11 +126,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
 
   useEffect(() => {
     let active = true;
-    fetch('/api/public/app-stats')
-      .then((res) => {
-        const ct = res.headers.get('content-type') || '';
-        return res.ok && ct.includes('application/json') ? res.json() : null;
-      })
+    api
+      .getPublicAppStats()
       .then((data) => {
         if (active && data?.stats) {
           setStats(data.stats);
