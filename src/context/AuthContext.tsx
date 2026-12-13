@@ -8,7 +8,6 @@ import {
   onAdminSessionRevoked,
   isBackendUnavailableError,
 } from '../lib/api.ts';
-import { supabase, loadOrProvisionSupabaseProfile } from '../lib/supabase.ts';
 
 export interface RegisterOutcome {
   user: User | null;
@@ -28,7 +27,6 @@ interface AuthContextType {
   adminLogin: (email: string, password: string) => Promise<User>;
   setupSuperAdmin: (email: string, password: string) => Promise<User>;
   changeAdminPassword: (currentPassword: string, newPassword: string) => Promise<void>;
-  adminLoginWithGoogle: () => Promise<User>;
   register: (payload: {
     fullName: string;
     email: string;
@@ -62,10 +60,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshUser = useCallback(async () => {
-    if (!supabase) {
-      setIsLoading(false);
-      return;
-    }
     try {
       const res = await api.getMe();
       if (res.user.status === 'SUSPENDED') {
@@ -101,65 +95,33 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Restore client session via Supabase Auth + onAuthStateChange and admin session via admin route
   useEffect(() => {
     let mounted = true;
 
-    const syncSupabaseSession = async (session: { access_token: string; user: any } | null) => {
-      if (!mounted) return;
-      if (!session?.user) {
-        authStorage.clearToken();
-        authStorage.clearMode();
-        setUser(null);
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const profileUser = await loadOrProvisionSupabaseProfile(session.user);
+    api
+      .getMe()
+      .then(async (res) => {
         if (!mounted) return;
-        if (profileUser.status === 'SUSPENDED') {
-          await supabase?.auth.signOut().catch(() => {});
-          authStorage.clearToken();
-          authStorage.clearMode();
-          setUser(null);
-          setBlockedNotice('Your account has been restricted by compliance oversight.');
+        if (res.user.status === 'SUSPENDED') {
+          await api.logout().catch(() => {});
+          if (mounted) {
+            setUser(null);
+            setBlockedNotice('Your account has been restricted by compliance oversight.');
+          }
         } else {
-          authStorage.setMode('supabase');
-          authStorage.setToken(session.access_token);
-          setUser(profileUser);
+          setUser(res.user);
         }
-      } catch {
+      })
+      .catch(() => {
         if (mounted) {
           authStorage.clearToken();
           authStorage.clearMode();
           setUser(null);
         }
-      } finally {
+      })
+      .finally(() => {
         if (mounted) setIsLoading(false);
-      }
-    };
-
-    let unsubscribeAuth: (() => void) | undefined;
-
-    if (supabase) {
-      supabase.auth
-        .getSession()
-        .then(({ data }) => syncSupabaseSession(data.session))
-        .catch(() => {
-          if (mounted) {
-            setUser(null);
-            setIsLoading(false);
-          }
-        });
-
-      const { data: subscriptionData } = supabase.auth.onAuthStateChange((_event, session) => {
-        void syncSupabaseSession(session);
       });
-      unsubscribeAuth = () => subscriptionData.subscription.unsubscribe();
-    } else {
-      setUser(null);
-      setIsLoading(false);
-    }
 
     const restoreAdmin = async () => {
       const isAdminPath =
@@ -170,13 +132,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
       try {
-        const redirectRes = await api.consumeAdminGoogleRedirect().catch(() => null);
-        if (mounted && redirectRes?.user) {
-          setAdminUser(redirectRes.user);
-          setIsAdminAuthenticated(true);
-          setIsAdminLoading(false);
-          return;
-        }
         const adminRes = await api.getAdminMe();
         if (mounted) {
           setAdminUser(adminRes.user);
@@ -197,11 +152,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     return () => {
       mounted = false;
-      unsubscribeAuth?.();
     };
   }, []);
 
-  // Periodic status oversight check while signed in
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -248,14 +201,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await api.changeAdminPassword({ currentPassword, newPassword });
   };
 
-  const adminLoginWithGoogle = async (): Promise<User> => {
-    const res = await api.adminLoginWithGoogle();
-    setAdminUser(res.user);
-    setIsAdminAuthenticated(true);
-    setIsAdminLoading(false);
-    return res.user;
-  };
-
   const register = async (payload: {
     fullName: string;
     email: string;
@@ -275,7 +220,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     return {
       user: res.user,
-      requiresEmailConfirmation: res.requiresEmailConfirmation,
       message: res.message,
     };
   };
@@ -310,7 +254,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         adminLogin,
         setupSuperAdmin,
         changeAdminPassword,
-        adminLoginWithGoogle,
         register,
         forgotPassword,
         logout,

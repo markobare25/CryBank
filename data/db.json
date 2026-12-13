@@ -294,7 +294,17 @@
     "supportEmail": "compliance@hsbc-capital.com",
     "regulatoryJurisdiction": "Institutional Digital Asset Registry, Entity #AC-8921-EU"
   },
-  "notifications": [],
+  "notifications": [
+    {
+      "id": "notif-mxm958nc",
+      "customerId": "CLT-4994",
+      "title": "Identity Verification Required",
+      "message": "Welcome to HSBC Capital (CLT-4994). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.",
+      "type": "SECURITY",
+      "read": false,
+      "timestamp": "2026-12-13T19:44:04.104Z"
+    }
+  ],
   "auditLogs": [
     {
       "id": "aud-001",

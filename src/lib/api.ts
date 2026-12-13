@@ -1,11 +1,3 @@
-import {
-  signOut,
-  GoogleAuthProvider,
-  signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
-} from 'firebase/auth';
-import { auth, authPersistenceReady } from './firebase.ts';
 import type {
   User,
   KycVerificationData,
@@ -46,6 +38,9 @@ import {
   REFERRAL_INVESTMENT_COMMISSION_RATE,
   AETHEL_PER_SECOND,
   BASE_HASH_RATE_TH,
+  TOKEN_PRICE_USDT,
+  calculateLoanQuote,
+  calculateRequiredCollateral,
   generateOwnReferralCode,
   type UserFintechState,
 } from './fintechData.ts';
@@ -66,25 +61,18 @@ import {
   requestPasswordReset,
 } from './authService.ts';
 import {
-  supabase,
-  requireSupabase,
-  loadOrProvisionSupabaseProfile,
-  mapSupabaseProfileToUser,
-  type SupabaseProfileRow,
-} from './supabase.ts';
-import {
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_WALLETS,
   generateCustomerId,
+  generateId,
+  generateRef,
   round2,
   round4,
-  mapFirebaseAuthError,
-} from './firebaseAuthProfile.ts';
+} from './platformDefaults.ts';
 
 export {
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_WALLETS,
-  mapFirebaseAuthError,
   authStorage,
   adminAuthStorage,
   onSessionRevoked,
@@ -93,6 +81,92 @@ export {
   isBackendUnavailableError,
   type AuthSessionMode,
 };
+
+let syncedUserSnapshot: User | null = null;
+
+export function getSyncedUserSnapshot(): User | null {
+  return syncedUserSnapshot;
+}
+
+export function setSyncedUserSnapshot(user: User | null): void {
+  syncedUserSnapshot = user;
+}
+
+async function syncSnapshotToRedis(patch: Partial<User>): Promise<User | null> {
+  try {
+    const res = await serverFetch<{ user: User; syncedAt: string }>('/api/user/sync', {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+    if (res?.user) {
+      syncedUserSnapshot = res.user;
+      return res.user;
+    }
+  } catch {
+    // Non-blocking when offline or unauthenticated
+  }
+  return syncedUserSnapshot;
+}
+
+async function syncAllClientCollectionsToRedis(overrideBalance?: number): Promise<void> {
+  if (!syncedUserSnapshot) return;
+  try {
+    const [ovRes, depRes, invRes, wmRes, wthRes, loanRes, trfRes, ledRes, notifRes, minLogsRes, minStateRes] =
+      await Promise.allSettled([
+        serverFetch<{ overview: ClientFinancialOverview }>('/api/client/overview'),
+        serverFetch<{ deposits: DepositRequest[] }>('/api/client/deposits'),
+        serverFetch<{ investments: Investment[] }>('/api/client/investments'),
+        serverFetch<{ methods: WithdrawalMethod[] }>('/api/client/withdrawal-methods'),
+        serverFetch<{ withdrawals: WithdrawalRequest[] }>('/api/client/withdrawals'),
+        serverFetch<{ loans: LoanApplication[]; repayments: LoanRepayment[] }>('/api/client/loans'),
+        serverFetch<{ transfers: InternalTransfer[] }>('/api/client/transfers'),
+        serverFetch<{ ledger: LedgerEntry[] }>('/api/client/ledger'),
+        serverFetch<{ notifications: NotificationItem[] }>('/api/client/notifications'),
+        serverFetch<{ logs: MiningActivityRecord[] }>('/api/client/mining/logs'),
+        serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state'),
+      ]);
+
+    const patch: Partial<User> = {};
+    if (ovRes.status === 'fulfilled' && ovRes.value?.overview) {
+      patch.balance = ovRes.value.overview.availableBalanceUSD;
+      patch.fintechState = {
+        ...(syncedUserSnapshot.fintechState || {}),
+        sampleBalanceUSDT: ovRes.value.overview.availableBalanceUSD,
+        investedBalanceUSDT: ovRes.value.overview.activeInvestmentsUSD,
+        aethelBalance: ovRes.value.overview.miningBalanceAethel,
+      };
+    } else if (typeof overrideBalance === 'number') {
+      patch.balance = overrideBalance;
+    }
+    if (depRes.status === 'fulfilled') patch.deposits = depRes.value.deposits;
+    if (invRes.status === 'fulfilled') patch.investments = invRes.value.investments;
+    if (wmRes.status === 'fulfilled') patch.withdrawalMethods = wmRes.value.methods;
+    if (wthRes.status === 'fulfilled') patch.withdrawals = wthRes.value.withdrawals;
+    if (loanRes.status === 'fulfilled') {
+      patch.loans = loanRes.value.loans;
+      patch.loanRepayments = loanRes.value.repayments;
+    }
+    if (trfRes.status === 'fulfilled') patch.transfers = trfRes.value.transfers;
+    if (ledRes.status === 'fulfilled') patch.transactions = ledRes.value.ledger;
+    if (notifRes.status === 'fulfilled') patch.notifications = notifRes.value.notifications;
+    if (minLogsRes.status === 'fulfilled') patch.miningLogs = minLogsRes.value.logs;
+    if (minStateRes.status === 'fulfilled' && minStateRes.value?.mining) {
+      const m = minStateRes.value.mining;
+      patch.fintechState = {
+        ...(patch.fintechState || syncedUserSnapshot.fintechState || {}),
+        aethelBalance: m.aethelBalance,
+        referralsCount: m.referralsCount,
+        miningActive: m.miningActive,
+        miningStartedAt: m.miningStartedAt,
+        miningLastCheckpointAt: m.miningLastCheckpointAt,
+        miningPackageId: m.miningPackageId,
+      };
+    }
+    await syncSnapshotToRedis(patch);
+  } catch {
+    // Non-blocking best-effort sync
+  }
+}
 
 export function computeAdminPlatformOverview(params: {
   clients: (User & { financialOverview?: ClientFinancialOverview })[];
@@ -151,35 +225,94 @@ export function computeAdminPlatformOverview(params: {
   };
 }
 
-const EMPTY_CLIENT_OVERVIEW: ClientFinancialOverview = {
-  totalBalanceUSD: 0,
-  availableBalanceUSD: 0,
-  totalInvestedUSD: 0,
-  activeInvestmentsUSD: 0,
-  completedInvestmentsUSD: 0,
-  totalEarningsUSD: 0,
-  miningBalanceAethel: 0,
-  miningBalanceUSD: 0,
-  outstandingLoanBalanceUSD: 0,
-  totalDepositsUSD: 0,
-  totalWithdrawalsUSD: 0,
-  totalTransfersInUSD: 0,
-  totalTransfersOutUSD: 0,
-  pendingDepositsUSD: 0,
-  pendingWithdrawalsUSD: 0,
-  weeklyProjectedEarningsUSD: 0,
-  monthlyActivity: [],
-  balanceHistory: [],
-  investmentPerformance: [],
-};
+function buildOverviewFromSnapshot(user: User | null): {
+  overview: ClientFinancialOverview;
+  settings: PlatformSettings;
+} {
+  const balance = round2(user?.balance ?? 0);
+  const deposits = user?.deposits || [];
+  const investments = user?.investments || [];
+  const withdrawals = user?.withdrawals || [];
+  const transfers = user?.transfers || [];
+  const loans = user?.loans || [];
+
+  const activeInvestmentsUSD = round2(
+    investments.filter((i) => i.status === 'ACTIVE').reduce((s, i) => s + i.principalAmountUSD, 0)
+  );
+  const completedInvestmentsUSD = round2(
+    investments
+      .filter((i) => i.status === 'MATURED' || i.status === 'EARLY_WITHDRAWN')
+      .reduce((s, i) => s + i.principalAmountUSD, 0)
+  );
+  const totalInvestedUSD = round2(investments.reduce((s, i) => s + i.principalAmountUSD, 0));
+  const totalEarningsUSD = round2(investments.reduce((s, i) => s + (i.accumulatedEarningsUSD || 0), 0));
+  const miningBalanceAethel = round4(user?.fintechState?.aethelBalance ?? 0);
+  const miningBalanceUSD = round2(miningBalanceAethel * TOKEN_PRICE_USDT);
+  const outstandingLoanBalanceUSD = round2(
+    loans
+      .filter((l) => l.status === 'ACTIVE' || l.status === 'DISBURSED')
+      .reduce((s, l) => s + l.outstandingBalanceUSD, 0)
+  );
+  const pendingDepositsUSD = round2(
+    deposits
+      .filter((d) => d.status !== 'CONFIRMED' && d.status !== 'REJECTED')
+      .reduce((s, d) => s + d.intendedAmountUSD, 0)
+  );
+  const pendingWithdrawalsUSD = round2(
+    withdrawals
+      .filter((w) => w.status !== 'COMPLETED' && w.status !== 'REJECTED')
+      .reduce((s, w) => s + w.amountUSD, 0)
+  );
+  const totalDepositsUSD = round2(
+    deposits.filter((d) => d.status === 'CONFIRMED').reduce((s, d) => s + d.intendedAmountUSD, 0)
+  );
+  const totalWithdrawalsUSD = round2(
+    withdrawals.filter((w) => w.status === 'COMPLETED').reduce((s, w) => s + w.amountUSD, 0)
+  );
+  const weeklyProjectedEarningsUSD = round2(
+    investments
+      .filter((i) => i.status === 'ACTIVE')
+      .reduce((s, i) => s + i.principalAmountUSD * i.weeklyRate, 0)
+  );
+
+  return {
+    overview: {
+      totalBalanceUSD: round2(balance + activeInvestmentsUSD + miningBalanceUSD),
+      availableBalanceUSD: balance,
+      totalInvestedUSD,
+      activeInvestmentsUSD,
+      completedInvestmentsUSD,
+      totalEarningsUSD,
+      miningBalanceAethel,
+      miningBalanceUSD,
+      outstandingLoanBalanceUSD,
+      totalDepositsUSD,
+      totalWithdrawalsUSD,
+      totalTransfersInUSD: round2(
+        transfers
+          .filter((t) => t.recipientCustomerId === user?.customerId)
+          .reduce((s, t) => s + t.amountUSD, 0)
+      ),
+      totalTransfersOutUSD: round2(
+        transfers
+          .filter((t) => t.senderCustomerId === user?.customerId)
+          .reduce((s, t) => s + t.amountUSD, 0)
+      ),
+      pendingDepositsUSD,
+      pendingWithdrawalsUSD,
+      weeklyProjectedEarningsUSD,
+      monthlyActivity: [],
+      balanceHistory: [],
+      investmentPerformance: [],
+    },
+    settings: DEFAULT_PLATFORM_SETTINGS,
+  };
+}
 
 async function withClientFallback<T>(
   serverCall: () => Promise<T>,
   fallback: () => T | Promise<T>
 ): Promise<T> {
-  if (authStorage.getMode() === 'supabase') {
-    return fallback();
-  }
   try {
     return await serverCall();
   } catch (err) {
@@ -188,36 +321,6 @@ async function withClientFallback<T>(
     }
     throw err;
   }
-}
-
-async function getSupabaseOverviewPayload(): Promise<{
-  overview: ClientFinancialOverview;
-  settings: PlatformSettings;
-}> {
-  if (!supabase) {
-    return { overview: EMPTY_CLIENT_OVERVIEW, settings: DEFAULT_PLATFORM_SETTINGS };
-  }
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-  if (!session?.user) {
-    return { overview: EMPTY_CLIENT_OVERVIEW, settings: DEFAULT_PLATFORM_SETTINGS };
-  }
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('balance')
-    .eq('id', session.user.id)
-    .maybeSingle<{ balance: number | string }>();
-
-  const balance = round2(Number(profile?.balance ?? 0));
-  return {
-    overview: {
-      ...EMPTY_CLIENT_OVERVIEW,
-      totalBalanceUSD: balance,
-      availableBalanceUSD: balance,
-    },
-    settings: DEFAULT_PLATFORM_SETTINGS,
-  };
 }
 
 export const api = {
@@ -233,10 +336,32 @@ export const api = {
     referralCode?: string;
     termsAccepted?: boolean;
     privacyAccepted?: boolean;
-  }) => registerClientAccount(payload),
+  }) => {
+    const res = await registerClientAccount(payload);
+    if (res.user) {
+      syncedUserSnapshot = res.user;
+    }
+    return res;
+  },
 
-  login: async (payload: { email: string; password: string }) =>
-    loginClientAccount(payload),
+  login: async (payload: { email: string; password: string }) => {
+    const res = await loginClientAccount(payload);
+    if (res.user) {
+      syncedUserSnapshot = res.user;
+    }
+    return res;
+  },
+
+  syncUser: async (patch: Partial<User>): Promise<{ user: User; syncedAt: string }> => {
+    const res = await serverFetch<{ user: User; syncedAt: string }>('/api/user/sync', {
+      method: 'POST',
+      body: JSON.stringify(patch),
+    });
+    if (res?.user) {
+      syncedUserSnapshot = res.user;
+    }
+    return res;
+  },
 
   getAdminAuthStatus: async (): Promise<AdminAuthStatus> =>
     serverFetch<AdminAuthStatus>('/api/admin/auth/status'),
@@ -266,71 +391,7 @@ export const api = {
   adminLogin: async (payload: { email: string; password: string }) =>
     loginAdminAccount(payload),
 
-  adminLoginWithGoogle: async () => {
-    await authPersistenceReady;
-    authStorage.clearToken();
-    authStorage.clearMode();
-    adminAuthStorage.setMode('firebase');
-
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: 'select_account' });
-    let cred;
-    try {
-      cred = await signInWithPopup(auth, provider);
-    } catch (err: any) {
-      const code = err?.code || '';
-      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
-        await signInWithRedirect(auth, provider);
-        throw new Error('Redirecting to Google Sign-In...');
-      }
-      adminAuthStorage.clearAll();
-      throw new Error(mapFirebaseAuthError(err));
-    }
-
-    const token = await cred.user.getIdToken();
-    adminAuthStorage.setMode('firebase');
-    adminAuthStorage.setToken(token);
-    try {
-      const res = await serverFetch<{ user: User }>('/api/admin/auth/me', { useAdminAuth: true });
-      adminAuthStorage.setAuthenticated(true);
-      return {
-        user: { ...res.user, role: 'ADMIN' as const },
-        token,
-        message: 'Administrator session established.',
-      };
-    } catch (err: any) {
-      await signOut(auth).catch(() => {});
-      adminAuthStorage.clearAll();
-      throw new Error(err?.message || 'Administrator clearance required. This Google account is not authorized as an administrator.');
-    }
-  },
-
-  consumeAdminGoogleRedirect: async (): Promise<{ user: User } | null> => {
-    await authPersistenceReady;
-    const result = await getRedirectResult(auth).catch(() => null);
-    if (!result?.user) return null;
-
-    authStorage.clearToken();
-    authStorage.clearMode();
-    const token = await result.user.getIdToken();
-    adminAuthStorage.setMode('firebase');
-    adminAuthStorage.setToken(token);
-    try {
-      const res = await serverFetch<{ user: User }>('/api/admin/auth/me', { useAdminAuth: true });
-      adminAuthStorage.setAuthenticated(true);
-      return { user: { ...res.user, role: 'ADMIN' as const } };
-    } catch {
-      await signOut(auth).catch(() => {});
-      adminAuthStorage.clearAll();
-      return null;
-    }
-  },
-
   getAdminMe: async (): Promise<{ user: User }> => {
-    if (adminAuthStorage.getMode() === 'firebase' && auth.currentUser) {
-      const freshToken = await auth.currentUser.getIdToken();
-      adminAuthStorage.setToken(freshToken);
-    }
     const res = await serverFetch<{ user: User }>('/api/admin/auth/me', { useAdminAuth: true });
     adminAuthStorage.setAuthenticated(true);
     if (!adminAuthStorage.getMode()) {
@@ -342,35 +403,20 @@ export const api = {
   adminLogout: async () => {
     await serverFetch('/api/admin/auth/logout', { method: 'POST', useAdminAuth: true }).catch(() => {});
     adminAuthStorage.clearAll();
-    if (auth.currentUser) {
-      await signOut(auth).catch(() => {});
-    }
   },
 
   logout: async () => {
+    await serverFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     authStorage.clearToken();
     authStorage.clearMode();
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => {});
-    }
-    if (auth.currentUser) {
-      await signOut(auth).catch(() => {});
-    }
+    syncedUserSnapshot = null;
   },
 
   getMe: async (): Promise<{ user: User }> => {
-    const client = requireSupabase();
-    const {
-      data: { session },
-      error,
-    } = await client.auth.getSession();
-    if (error || !session?.user) {
-      throw new Error('Authentication required. Please sign in.');
-    }
-    const user = await loadOrProvisionSupabaseProfile(session.user);
-    authStorage.setMode('supabase');
-    authStorage.setToken(session.access_token);
-    return { user };
+    const res = await serverFetch<{ user: User }>('/api/auth/me');
+    authStorage.setMode('backend');
+    syncedUserSnapshot = res.user;
+    return res;
   },
 
   updateProfile: async (updates: {
@@ -379,132 +425,115 @@ export const api = {
     country?: string;
     twoFactorEnabled?: boolean;
   }) => {
-    const client = requireSupabase();
-    const {
-      data: { session },
-    } = await client.auth.getSession();
-    if (!session?.user) {
-      throw new Error('Authentication required. Please sign in.');
-    }
-
-    const patch: Record<string, unknown> = {};
-    if (updates.fullName !== undefined) {
-      const cleanName = updates.fullName.trim();
-      if (cleanName.length < 2) {
-        throw new Error('Full legal name must be at least 2 characters.');
+    try {
+      const res = await serverFetch<{ user: User; message: string }>('/api/auth/profile', {
+        method: 'PUT',
+        body: JSON.stringify(updates),
+      });
+      if (res.user) {
+        await syncSnapshotToRedis({
+          fullName: res.user.fullName,
+          country: res.user.country,
+          twoFactorEnabled: res.user.twoFactorEnabled,
+        });
       }
-      patch.full_name = cleanName;
-    }
-
-    if (updates.phone !== undefined && updates.phone.trim()) {
-      const phoneNorm = normalizePhoneToE164(updates.phone);
-      if (!phoneNorm.valid) {
-        throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const patch: Partial<User> = {};
+      if (updates.fullName && updates.fullName.trim().length >= 2) {
+        patch.fullName = updates.fullName.trim();
       }
-      const { data: existingPhone, error: dupErr } = await client
-        .from('profiles')
-        .select('id')
-        .eq('phone', phoneNorm.e164)
-        .neq('id', session.user.id)
-        .limit(1);
-      if (dupErr) {
-        throw new Error(dupErr.message || 'Unable to validate phone number.');
+      if (updates.country && updates.country.trim()) {
+        patch.country = updates.country.trim();
       }
-      if (existingPhone && existingPhone.length > 0) {
-        throw new Error('This phone number is already registered to another account.');
+      if (typeof updates.twoFactorEnabled === 'boolean') {
+        patch.twoFactorEnabled = updates.twoFactorEnabled;
       }
-      patch.phone = phoneNorm.e164;
-    }
-
-    if (Object.keys(patch).length > 0) {
-      const { data: updated, error: updateErr } = await client
-        .from('profiles')
-        .update(patch)
-        .eq('id', session.user.id)
-        .select('id, full_name, email, phone, balance, country, role, kyc_status, status, customer_id, created_at')
-        .maybeSingle<SupabaseProfileRow>();
-
-      if (updateErr) {
-        if (updateErr.code === '23505') {
-          throw new Error('This email or phone number is already registered.');
+      if (updates.phone && updates.phone.trim()) {
+        const norm = normalizePhoneToE164(updates.phone);
+        if (!norm.valid) {
+          throw new Error(norm.error || 'Please enter a valid international phone number.');
         }
-        throw new Error(updateErr.message || 'Unable to update profile.');
       }
-      if (updated) {
-        return {
-          user: mapSupabaseProfileToUser(updated, session.user),
-          message: 'Profile updated successfully.',
-        };
-      }
+      const synced = await syncSnapshotToRedis(patch);
+      if (!synced) throw new Error('Authentication required. Please sign in.');
+      return { user: synced, message: 'Profile preferences saved.' };
     }
-
-    const user = await loadOrProvisionSupabaseProfile(session.user);
-    return {
-      user: {
-        ...user,
-        country: updates.country?.trim() || user.country,
-      },
-      message: 'Profile updated successfully.',
-    };
   },
 
   getUserFintechStateFromCloud: async (): Promise<Partial<UserFintechState> | null> => {
-    if (authStorage.getMode() === 'supabase') {
-      return null;
-    }
     try {
       const res = await serverFetch<{ state: Partial<UserFintechState> }>('/api/client/fintech-state');
       return res.state;
     } catch {
-      return null;
+      return syncedUserSnapshot?.fintechState || null;
     }
   },
 
   saveUserFintechStateToCloud: async (state: UserFintechState): Promise<void> => {
-    if (authStorage.getMode() === 'supabase') {
-      return;
-    }
     await serverFetch('/api/client/fintech-state', {
       method: 'PUT',
       body: JSON.stringify(state),
     }).catch(() => {});
+    await syncSnapshotToRedis({
+      fintechState: {
+        ...(syncedUserSnapshot?.fintechState || {}),
+        sampleBalanceUSDT: state.sampleBalanceUSDT,
+        investedBalanceUSDT: state.investedBalanceUSDT,
+        aethelBalance: state.aethelBalance,
+        referralsCount: state.referralsCount,
+        miningActive: state.mining?.isMining,
+        miningStartedAt: state.mining?.sessionStartedAt,
+        miningPackageId: state.mining?.activePackageId,
+      },
+    });
   },
 
   forgotPassword: async (email: string) => requestPasswordReset(email),
 
   submitKyc: async () => {
-    const client = requireSupabase();
-    const {
-      data: { session },
-    } = await client.auth.getSession();
-    if (!session?.user) {
-      throw new Error('Authentication required. Please sign in.');
+    try {
+      const res = await serverFetch<{ user: User; message: string }>('/api/auth/kyc/submit', {
+        method: 'POST',
+      });
+      await syncSnapshotToRedis({ kycStatus: 'SUBMITTED' });
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const synced = await syncSnapshotToRedis({ kycStatus: 'SUBMITTED' });
+      if (!synced) throw new Error('Authentication required. Please sign in.');
+      return { user: synced, message: 'Identity documentation submitted for compliance review.' };
     }
-    const user = await loadOrProvisionSupabaseProfile(session.user);
-    return {
-      user: { ...user, kycStatus: 'SUBMITTED' as const },
-      message: 'Verification request submitted.',
-    };
   },
 
   completeIdentityVerification: async (details: KycVerificationData) => {
-    const client = requireSupabase();
-    const {
-      data: { session },
-    } = await client.auth.getSession();
-    if (!session?.user) {
-      throw new Error('Authentication required. Please sign in.');
-    }
-    const user = await loadOrProvisionSupabaseProfile(session.user);
-    return {
-      user: {
-        ...user,
-        kycStatus: 'VERIFIED' as const,
+    try {
+      const res = await serverFetch<{ user: User; message: string }>('/api/auth/kyc/complete', {
+        method: 'POST',
+        body: JSON.stringify(details),
+      });
+      await syncSnapshotToRedis({
+        fullName: res.user.fullName,
+        country: res.user.country,
+        kycStatus: 'VERIFIED',
         isVerified: true,
-        kycDetails: details,
-      },
-      message: 'Identity verification completed.',
-    };
+        kycDetails: res.user.kycDetails,
+      });
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const now = new Date().toISOString();
+      const synced = await syncSnapshotToRedis({
+        fullName: details.fullLegalName.trim(),
+        country: details.countryOfResidence.trim(),
+        kycStatus: 'VERIFIED',
+        isVerified: true,
+        kycDetails: { ...details, verifiedAt: now },
+      });
+      if (!synced) throw new Error('Authentication required. Please sign in.');
+      return { user: synced, message: 'Congratulations! You have been fully verified.' };
+    }
   },
 
   // --- Client Wallets & Deposits ---
@@ -517,7 +546,7 @@ export const api = {
   getDeposits: async (): Promise<{ deposits: DepositRequest[] }> =>
     withClientFallback(
       () => serverFetch<{ deposits: DepositRequest[] }>('/api/client/deposits'),
-      () => ({ deposits: [] })
+      () => ({ deposits: syncedUserSnapshot?.deposits || [] })
     ),
 
   submitDeposit: async (payload: {
@@ -533,25 +562,91 @@ export const api = {
     purpose?: 'GENERAL' | 'LOAN_COLLATERAL';
     loanId?: string;
     loanReferenceNumber?: string;
-  }) =>
-    serverFetch<{ deposit: DepositRequest; message: string }>('/api/client/deposits', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ deposit: DepositRequest; message: string }>('/api/client/deposits', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const now = new Date().toISOString();
+      const deposit: DepositRequest = {
+        id: generateId('dep'),
+        referenceNumber: generateRef('DEP'),
+        customerId: syncedUserSnapshot.customerId,
+        userEmail: syncedUserSnapshot.email,
+        method: payload.method || 'CRYPTO',
+        currency: payload.currency as DepositRequest['currency'],
+        network: payload.network,
+        walletAddress: payload.walletAddress,
+        intendedAmountUSD: round2(payload.intendedAmountUSD),
+        cryptoAmount: payload.cryptoAmount,
+        txHash: payload.txHash,
+        proofFileName: payload.proofFileName,
+        proofNote: payload.proofNote,
+        purpose: payload.purpose || 'GENERAL',
+        loanId: payload.loanId,
+        loanReferenceNumber: payload.loanReferenceNumber,
+        status: payload.txHash ? 'PENDING_CONFIRMATION' : 'AWAITING_PAYMENT',
+        confirmations: 0,
+        requiredConfirmations: 3,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const nextDeposits = [deposit, ...(syncedUserSnapshot.deposits || [])];
+      await syncSnapshotToRedis({ deposits: nextDeposits });
+      return {
+        deposit,
+        message:
+          deposit.purpose === 'LOAN_COLLATERAL'
+            ? 'Collateral deposit recorded — Awaiting Payment verification.'
+            : 'Deposit recorded. Awaiting verification.',
+      };
+    }
+  },
 
   updateDepositTxHash: async (
     id: string,
     txHash: string,
     proofFileName?: string,
     proofNote?: string
-  ) =>
-    serverFetch<{ deposit: DepositRequest; message: string }>(
-      `/api/client/deposits/${encodeURIComponent(id)}/tx-hash`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({ txHash, proofFileName, proofNote }),
-      }
-    ),
+  ) => {
+    try {
+      const res = await serverFetch<{ deposit: DepositRequest; message: string }>(
+        `/api/client/deposits/${encodeURIComponent(id)}/tx-hash`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ txHash, proofFileName, proofNote }),
+        }
+      );
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const now = new Date().toISOString();
+      let updatedDep: DepositRequest | undefined;
+      const nextDeposits = (syncedUserSnapshot.deposits || []).map((d) => {
+        if (d.id !== id) return d;
+        updatedDep = {
+          ...d,
+          txHash,
+          proofFileName: proofFileName ?? d.proofFileName,
+          proofNote: proofNote ?? d.proofNote,
+          status: 'UNDER_REVIEW',
+          updatedAt: now,
+        };
+        return updatedDep;
+      });
+      if (!updatedDep) throw new Error('Deposit request not found.');
+      await syncSnapshotToRedis({ deposits: nextDeposits });
+      return { deposit: updatedDep, message: 'Settlement proof submitted. Verification queue active.' };
+    }
+  },
 
   // --- Client Investments ---
   getInvestmentPlans: async (): Promise<{ plans: InvestmentPlan[] }> =>
@@ -563,7 +658,7 @@ export const api = {
   getInvestments: async (): Promise<{ investments: Investment[] }> =>
     withClientFallback(
       () => serverFetch<{ investments: Investment[] }>('/api/client/investments'),
-      () => ({ investments: [] })
+      () => ({ investments: syncedUserSnapshot?.investments || [] })
     ),
 
   activateInvestment: async (payload: {
@@ -571,28 +666,132 @@ export const api = {
     termsAccepted: boolean;
     planId?: string;
     durationWeeks?: number;
-  }) =>
-    serverFetch<{ investment: Investment; message: string }>('/api/client/investments', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ investment: Investment; message: string }>('/api/client/investments', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const principal = round2(payload.principalAmountUSD);
+      const currentBal = round2(syncedUserSnapshot.balance ?? 0);
+      if (!payload.termsAccepted) throw new Error('You must accept the investment terms.');
+      if (principal <= 0 || principal > currentBal) throw new Error('Insufficient available balance.');
+      const plan =
+        DEFAULT_INVESTMENT_PLANS.find((p) => p.id === payload.planId) || DEFAULT_INVESTMENT_PLANS[0];
+      const weeks = payload.durationWeeks || plan.durationOptionsWeeks[0] || 12;
+      const nowMs = Date.now();
+      const startIso = new Date(nowMs).toISOString();
+      const maturityIso = new Date(nowMs + weeks * 7 * 86400 * 1000).toISOString();
+      const nextAccrualIso = new Date(nowMs + 7 * 86400 * 1000).toISOString();
+      const investment: Investment = {
+        id: generateId('inv'),
+        customerId: syncedUserSnapshot.customerId,
+        planId: plan.id,
+        planName: plan.name,
+        principalAmountUSD: principal,
+        weeklyRate: plan.weeklyRate,
+        durationWeeks: weeks,
+        paymentFrequency: plan.paymentFrequency,
+        earlyWithdrawalAllowed: plan.earlyWithdrawalAllowed,
+        earlyWithdrawalPenaltyPercent: plan.earlyWithdrawalPenaltyPercent,
+        startDate: startIso,
+        maturityDate: maturityIso,
+        accumulatedEarningsUSD: 0,
+        expectedTotalEarningsUSD: round2(principal * plan.weeklyRate * weeks),
+        lastAccrualDate: startIso,
+        nextAccrualDate: nextAccrualIso,
+        status: 'ACTIVE',
+        termsApproved: true,
+        termsVersion: '2026.1',
+        createdAt: startIso,
+      };
+      const nextBalance = round2(currentBal - principal);
+      const entry: LedgerEntry = {
+        id: generateId('led'),
+        customerId: syncedUserSnapshot.customerId,
+        type: 'INVESTMENT_COMMITTED',
+        amountUSD: -principal,
+        referenceId: investment.id,
+        description: `Activated ${plan.name} (${weeks} weeks)`,
+        balanceAfterUSD: nextBalance,
+        timestamp: startIso,
+      };
+      await syncSnapshotToRedis({
+        balance: nextBalance,
+        investments: [investment, ...(syncedUserSnapshot.investments || [])],
+        transactions: [entry, ...(syncedUserSnapshot.transactions || [])],
+      });
+      return {
+        investment,
+        message: `Investment of $${investment.principalAmountUSD.toLocaleString()} USD activated successfully.`,
+      };
+    }
+  },
 
-  withdrawInvestment: async (investmentId: string, mode: 'MATURED' | 'EARLY') =>
-    serverFetch<{
-      investment: Investment;
-      releasedUSD: number;
-      penaltyUSD: number;
-      message: string;
-    }>(`/api/client/investments/${encodeURIComponent(investmentId)}/withdraw`, {
-      method: 'POST',
-      body: JSON.stringify({ mode }),
-    }),
+  withdrawInvestment: async (investmentId: string, mode: 'MATURED' | 'EARLY') => {
+    try {
+      const res = await serverFetch<{
+        investment: Investment;
+        releasedUSD: number;
+        penaltyUSD: number;
+        message: string;
+      }>(`/api/client/investments/${encodeURIComponent(investmentId)}/withdraw`, {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      });
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const target = (syncedUserSnapshot.investments || []).find((i) => i.id === investmentId);
+      if (!target || target.status !== 'ACTIVE') throw new Error('Active investment not found.');
+      const penaltyPct = mode === 'EARLY' ? target.earlyWithdrawalPenaltyPercent || 10 : 0;
+      const penaltyUSD = round2((target.principalAmountUSD * penaltyPct) / 100);
+      const releasedUSD = round2(target.principalAmountUSD + target.accumulatedEarningsUSD - penaltyUSD);
+      const now = new Date().toISOString();
+      const updatedInv: Investment = {
+        ...target,
+        status: mode === 'EARLY' ? 'EARLY_WITHDRAWN' : 'MATURED',
+        closedAt: now,
+      };
+      const nextBalance = round2((syncedUserSnapshot.balance ?? 0) + releasedUSD);
+      const entry: LedgerEntry = {
+        id: generateId('led'),
+        customerId: syncedUserSnapshot.customerId,
+        type: mode === 'EARLY' ? 'INVESTMENT_EARLY_EXIT' : 'INVESTMENT_PRINCIPAL_RELEASE',
+        amountUSD: releasedUSD,
+        referenceId: updatedInv.id,
+        description: `Released investment ${target.planName || target.id}`,
+        balanceAfterUSD: nextBalance,
+        timestamp: now,
+      };
+      await syncSnapshotToRedis({
+        balance: nextBalance,
+        investments: (syncedUserSnapshot.investments || []).map((i) =>
+          i.id === investmentId ? updatedInv : i
+        ),
+        transactions: [entry, ...(syncedUserSnapshot.transactions || [])],
+      });
+      return {
+        investment: updatedInv,
+        releasedUSD,
+        penaltyUSD,
+        message: `Released $${releasedUSD.toLocaleString()} USD to your available balance.`,
+      };
+    }
+  },
 
   // --- Client Withdrawals ---
   getWithdrawalMethods: async (): Promise<{ methods: WithdrawalMethod[] }> =>
     withClientFallback(
       () => serverFetch<{ methods: WithdrawalMethod[] }>('/api/client/withdrawal-methods'),
-      () => ({ methods: [] })
+      () => ({ methods: syncedUserSnapshot?.withdrawalMethods || [] })
     ),
 
   saveWithdrawalMethod: async (payload: {
@@ -602,21 +801,62 @@ export const api = {
     network: string;
     destinationAddress: string;
     isDefault?: boolean;
-  }) =>
-    serverFetch<{ method: WithdrawalMethod; message: string }>('/api/client/withdrawal-methods', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ method: WithdrawalMethod; message: string }>(
+        '/api/client/withdrawal-methods',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const method: WithdrawalMethod = {
+        id: generateId('wm'),
+        customerId: syncedUserSnapshot.customerId,
+        label: payload.label,
+        type: 'CRYPTO',
+        currency: payload.currency,
+        network: payload.network,
+        destinationAddress: payload.destinationAddress,
+        isDefault: Boolean(payload.isDefault),
+        createdAt: new Date().toISOString(),
+      };
+      await syncSnapshotToRedis({
+        withdrawalMethods: [method, ...(syncedUserSnapshot.withdrawalMethods || [])],
+      });
+      return { method, message: 'Beneficiary withdrawal method saved.' };
+    }
+  },
 
-  deleteWithdrawalMethod: async (id: string) =>
-    serverFetch<{ success: boolean }>(`/api/client/withdrawal-methods/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    }),
+  deleteWithdrawalMethod: async (id: string) => {
+    try {
+      const res = await serverFetch<{ success: boolean }>(
+        `/api/client/withdrawal-methods/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+        }
+      );
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      await syncSnapshotToRedis({
+        withdrawalMethods: (syncedUserSnapshot.withdrawalMethods || []).filter((m) => m.id !== id),
+      });
+      return { success: true };
+    }
+  },
 
   getWithdrawals: async (): Promise<{ withdrawals: WithdrawalRequest[] }> =>
     withClientFallback(
       () => serverFetch<{ withdrawals: WithdrawalRequest[] }>('/api/client/withdrawals'),
-      () => ({ withdrawals: [] })
+      () => ({ withdrawals: syncedUserSnapshot?.withdrawals || [] })
     ),
 
   submitWithdrawal: async (payload: {
@@ -625,11 +865,62 @@ export const api = {
     destinationAddress: string;
     beneficiaryLabel?: string;
     amountUSD: number;
-  }) =>
-    serverFetch<{ withdrawal: WithdrawalRequest; message: string }>('/api/client/withdrawals', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ withdrawal: WithdrawalRequest; message: string }>(
+        '/api/client/withdrawals',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const amountUSD = round2(payload.amountUSD);
+      const currentBal = round2(syncedUserSnapshot.balance ?? 0);
+      if (amountUSD <= 0 || amountUSD > currentBal) {
+        throw new Error('Insufficient available balance for withdrawal.');
+      }
+      const feeUSD = round2(amountUSD * (DEFAULT_PLATFORM_SETTINGS.withdrawalFeePercentage || 0.01));
+      const netAmountUSD = round2(amountUSD - feeUSD);
+      const now = new Date().toISOString();
+      const withdrawal: WithdrawalRequest = {
+        id: generateId('wth'),
+        referenceNumber: generateRef('WTH'),
+        customerId: syncedUserSnapshot.customerId,
+        userEmail: syncedUserSnapshot.email,
+        currency: payload.currency as WithdrawalRequest['currency'],
+        network: payload.network,
+        destinationAddress: payload.destinationAddress,
+        beneficiaryLabel: payload.beneficiaryLabel,
+        amountUSD,
+        feeUSD,
+        netAmountUSD,
+        status: 'PENDING_REVIEW',
+        submittedAt: now,
+      };
+      const nextBalance = round2(currentBal - amountUSD);
+      const entry: LedgerEntry = {
+        id: generateId('led'),
+        customerId: syncedUserSnapshot.customerId,
+        type: 'WITHDRAWAL_LOCK',
+        amountUSD: -amountUSD,
+        referenceId: withdrawal.referenceNumber || withdrawal.id,
+        description: `Withdrawal request (${payload.currency} ${payload.network})`,
+        balanceAfterUSD: nextBalance,
+        timestamp: now,
+      };
+      await syncSnapshotToRedis({
+        balance: nextBalance,
+        withdrawals: [withdrawal, ...(syncedUserSnapshot.withdrawals || [])],
+        transactions: [entry, ...(syncedUserSnapshot.transactions || [])],
+      });
+      return { withdrawal, message: 'Withdrawal request submitted for review.' };
+    }
+  },
 
   // --- Client Loans ---
   getLoanOffers: async (): Promise<{ offers: LoanOffer[] }> =>
@@ -641,14 +932,60 @@ export const api = {
   getLoans: async (): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> =>
     withClientFallback(
       () => serverFetch<{ loans: LoanApplication[]; repayments: LoanRepayment[] }>('/api/client/loans'),
-      () => ({ loans: [], repayments: [] })
+      () => ({
+        loans: syncedUserSnapshot?.loans || [],
+        repayments: syncedUserSnapshot?.loanRepayments || [],
+      })
     ),
 
   assessLoanLimit: async (offerId?: string): Promise<{ assessment: LoanLimitAssessment }> =>
-    serverFetch<{ assessment: LoanLimitAssessment }>('/api/client/loans/assess-limit', {
-      method: 'POST',
-      body: JSON.stringify({ offerId }),
-    }),
+    withClientFallback(
+      () =>
+        serverFetch<{ assessment: LoanLimitAssessment }>('/api/client/loans/assess-limit', {
+          method: 'POST',
+          body: JSON.stringify({ offerId }),
+        }),
+      () => {
+        const offer = DEFAULT_LOAN_OFFERS.find((o) => o.id === offerId) || DEFAULT_LOAN_OFFERS[0];
+        const balance = round2(syncedUserSnapshot?.balance ?? 0);
+        const activeInvestmentsUSD = round2(
+          (syncedUserSnapshot?.investments || [])
+            .filter((i) => i.status === 'ACTIVE')
+            .reduce((s, i) => s + i.principalAmountUSD, 0)
+        );
+        const completedTx = (syncedUserSnapshot?.transactions || []).length;
+        return {
+          assessment: {
+            assessedLimitUSD: Math.min(offer.maxLoanUSD, Math.max(offer.minLoanUSD, round2((balance + activeInvestmentsUSD) * 0.8))),
+            minLoanUSD: offer.minLoanUSD,
+            maxLoanUSD: offer.maxLoanUSD,
+            eligibleForDirectBorrow: isUserVerified(syncedUserSnapshot || {}),
+            hasRequiredHistory: completedTx >= (offer.minRequiredTransactions || 0),
+            kycOk: isUserVerified(syncedUserSnapshot || {}),
+            completedTransactions: completedTx,
+            requiredTransactions: offer.minRequiredTransactions || 0,
+            completedVolumeUSD: 0,
+            requiredVolumeUSD: 0,
+            accountAgeDays: 1,
+            availableBalanceUSD: balance,
+            activeInvestmentsUSD,
+            totalDepositsUSD: 0,
+            totalRepaidUSD: 0,
+            outstandingLoanBalanceUSD: 0,
+            breakdown: {
+              baseLimitUSD: offer.minLoanUSD,
+              activityBonusUSD: 0,
+              capitalStandingBonusUSD: round2((balance + activeInvestmentsUSD) * 0.8),
+              repaymentBonusUSD: 0,
+              kycBonusUSD: 0,
+              existingDebtDeductionUSD: 0,
+            },
+            factors: ['Standard account credit assessment'],
+            assessedAt: new Date().toISOString(),
+          },
+        };
+      }
+    ),
 
   applyForLoan: async (payload: {
     offerId?: string;
@@ -656,11 +993,57 @@ export const api = {
     durationMonths: number;
     purpose: string;
     proceedWithCollateralArrangement?: boolean;
-  }) =>
-    serverFetch<{ loan: LoanApplication; message: string }>('/api/client/loans', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ loan: LoanApplication; message: string }>('/api/client/loans', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const offer = DEFAULT_LOAN_OFFERS.find((o) => o.id === payload.offerId) || DEFAULT_LOAN_OFFERS[0];
+      const quote = calculateLoanQuote(
+        payload.principalAmountUSD,
+        payload.durationMonths,
+        offer.monthlyInterestRatePercent,
+        offer.repaymentFrequency
+      );
+      const col = calculateRequiredCollateral(payload.principalAmountUSD);
+      const now = new Date().toISOString();
+      const loan: LoanApplication = {
+        id: generateId('loan'),
+        referenceNumber: generateRef('LN'),
+        customerId: syncedUserSnapshot.customerId,
+        userEmail: syncedUserSnapshot.email,
+        offerId: offer.id,
+        offerName: offer.name,
+        principalAmountUSD: round2(payload.principalAmountUSD),
+        durationMonths: payload.durationMonths,
+        monthlyInterestRatePercent: offer.monthlyInterestRatePercent,
+        repaymentFrequency: offer.repaymentFrequency,
+        monthlyRepaymentUSD: quote.monthlyRepaymentUSD,
+        totalInterestPayableUSD: quote.totalInterestPayableUSD,
+        totalRepaymentUSD: quote.totalRepaymentUSD,
+        outstandingBalanceUSD: quote.totalRepaymentUSD,
+        totalPaidUSD: 0,
+        purpose: payload.purpose,
+        collateralRequired: col.collateralRequired,
+        collateralPercent: col.collateralPercent,
+        collateralRequiredUSD: col.collateralRequiredUSD,
+        collateralStatus: col.collateralRequired ? 'AWAITING_PAYMENT' : 'NOT_REQUIRED',
+        collateralArrangementAccepted: payload.proceedWithCollateralArrangement === true,
+        status: 'PENDING',
+        schedule: quote.schedule,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await syncSnapshotToRedis({ loans: [loan, ...(syncedUserSnapshot.loans || [])] });
+      return { loan, message: `Loan application ${loan.referenceNumber} submitted for review.` };
+    }
+  },
 
   submitLoanCollateral: async (
     loanId: string,
@@ -672,32 +1055,41 @@ export const api = {
       txHash?: string;
       proofNote?: string;
     }
-  ) =>
-    serverFetch<{ loan: LoanApplication; message: string }>(
+  ) => {
+    const res = await serverFetch<{ loan: LoanApplication; message: string }>(
       `/api/client/loans/${encodeURIComponent(loanId)}/collateral`,
       {
         method: 'POST',
         body: JSON.stringify(payload),
       }
-    ),
+    );
+    void syncAllClientCollectionsToRedis();
+    return res;
+  },
 
-  respondLoanInfo: async (loanId: string, response: string) =>
-    serverFetch<{ loan: LoanApplication; message: string }>(
+  respondLoanInfo: async (loanId: string, response: string) => {
+    const res = await serverFetch<{ loan: LoanApplication; message: string }>(
       `/api/client/loans/${encodeURIComponent(loanId)}/respond-info`,
       {
         method: 'POST',
         body: JSON.stringify({ response }),
       }
-    ),
+    );
+    void syncAllClientCollectionsToRedis();
+    return res;
+  },
 
-  repayLoan: async (loanId: string, amountUSD: number, note?: string) =>
-    serverFetch<{ loan: LoanApplication; repayment: LoanRepayment; message: string }>(
+  repayLoan: async (loanId: string, amountUSD: number, note?: string) => {
+    const res = await serverFetch<{ loan: LoanApplication; repayment: LoanRepayment; message: string }>(
       `/api/client/loans/${encodeURIComponent(loanId)}/repay`,
       {
         method: 'POST',
         body: JSON.stringify({ amountUSD, note }),
       }
-    ),
+    );
+    void syncAllClientCollectionsToRedis();
+    return res;
+  },
 
   // --- Client Transfers ---
   lookupTransferRecipient: async (
@@ -710,7 +1102,7 @@ export const api = {
   getTransfers: async (): Promise<{ transfers: InternalTransfer[] }> =>
     withClientFallback(
       () => serverFetch<{ transfers: InternalTransfer[] }>('/api/client/transfers'),
-      () => ({ transfers: [] })
+      () => ({ transfers: syncedUserSnapshot?.transfers || [] })
     ),
 
   executeTransfer: async (payload: {
@@ -718,11 +1110,17 @@ export const api = {
     amountUSD: number;
     note?: string;
     idempotencyKey?: string;
-  }) =>
-    serverFetch<{ transfer: InternalTransfer; message: string }>('/api/client/transfers', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    const res = await serverFetch<{ transfer: InternalTransfer; message: string }>(
+      '/api/client/transfers',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    void syncAllClientCollectionsToRedis();
+    return res;
+  },
 
   // --- Client Mining ---
   getMiningState: async (): Promise<{ mining: PersistentMiningStatus }> =>
@@ -730,34 +1128,152 @@ export const api = {
       () => serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state'),
       () => ({
         mining: {
-          aethelBalance: 0,
-          miningActive: false,
-          miningStartedAt: null,
-          miningLastCheckpointAt: null,
-          miningPackageId: 'mp-standard',
+          aethelBalance: syncedUserSnapshot?.fintechState?.aethelBalance ?? 0,
+          miningActive: Boolean(syncedUserSnapshot?.fintechState?.miningActive),
+          miningStartedAt: syncedUserSnapshot?.fintechState?.miningStartedAt ?? null,
+          miningLastCheckpointAt: syncedUserSnapshot?.fintechState?.miningLastCheckpointAt ?? null,
+          miningPackageId: syncedUserSnapshot?.fintechState?.miningPackageId || 'mp-standard',
           hashRateTH: BASE_HASH_RATE_TH,
           ratePerSecond: AETHEL_PER_SECOND,
-          referralsCount: 0,
+          referralsCount: syncedUserSnapshot?.fintechState?.referralsCount ?? 0,
           serverNowMs: Date.now(),
         },
       })
     ),
 
-  startMining: async (packageId?: string): Promise<{ mining: PersistentMiningStatus }> =>
-    serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/start', {
-      method: 'POST',
-      body: JSON.stringify({ packageId }),
-    }),
+  startMining: async (packageId?: string): Promise<{ mining: PersistentMiningStatus }> => {
+    try {
+      const res = await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/start', {
+        method: 'POST',
+        body: JSON.stringify({ packageId }),
+      });
+      void syncSnapshotToRedis({
+        fintechState: {
+          ...(syncedUserSnapshot?.fintechState || {}),
+          aethelBalance: res.mining.aethelBalance,
+          miningActive: res.mining.miningActive,
+          miningStartedAt: res.mining.miningStartedAt,
+          miningLastCheckpointAt: res.mining.miningLastCheckpointAt,
+          miningPackageId: res.mining.miningPackageId,
+        },
+      });
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const nowMs = Date.now();
+      const prev = syncedUserSnapshot?.fintechState;
+      const mining: PersistentMiningStatus = {
+        aethelBalance: prev?.aethelBalance ?? 0,
+        miningActive: true,
+        miningStartedAt: nowMs,
+        miningLastCheckpointAt: nowMs,
+        miningPackageId: packageId || prev?.miningPackageId || 'mp-standard',
+        hashRateTH: BASE_HASH_RATE_TH,
+        ratePerSecond: AETHEL_PER_SECOND,
+        referralsCount: prev?.referralsCount ?? 0,
+        serverNowMs: nowMs,
+      };
+      await syncSnapshotToRedis({
+        fintechState: {
+          ...(prev || {}),
+          aethelBalance: mining.aethelBalance,
+          miningActive: true,
+          miningStartedAt: nowMs,
+          miningLastCheckpointAt: nowMs,
+          miningPackageId: mining.miningPackageId,
+        },
+      });
+      return { mining };
+    }
+  },
 
-  syncMining: async (): Promise<{ mining: PersistentMiningStatus }> =>
-    serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/sync', {
-      method: 'POST',
-    }),
+  syncMining: async (): Promise<{ mining: PersistentMiningStatus }> => {
+    try {
+      const res = await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/sync', {
+        method: 'POST',
+      });
+      void syncSnapshotToRedis({
+        fintechState: {
+          ...(syncedUserSnapshot?.fintechState || {}),
+          aethelBalance: res.mining.aethelBalance,
+          miningActive: res.mining.miningActive,
+          miningStartedAt: res.mining.miningStartedAt,
+          miningLastCheckpointAt: res.mining.miningLastCheckpointAt,
+          miningPackageId: res.mining.miningPackageId,
+        },
+      });
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const nowMs = Date.now();
+      const prev = syncedUserSnapshot?.fintechState;
+      const last = prev?.miningLastCheckpointAt || prev?.miningStartedAt || nowMs;
+      const elapsedSec = prev?.miningActive ? Math.max(0, (nowMs - last) / 1000) : 0;
+      const nextAethel = round4((prev?.aethelBalance ?? 0) + elapsedSec * AETHEL_PER_SECOND);
+      const mining: PersistentMiningStatus = {
+        aethelBalance: nextAethel,
+        miningActive: Boolean(prev?.miningActive),
+        miningStartedAt: prev?.miningStartedAt ?? null,
+        miningLastCheckpointAt: nowMs,
+        miningPackageId: prev?.miningPackageId || 'mp-standard',
+        hashRateTH: BASE_HASH_RATE_TH,
+        ratePerSecond: AETHEL_PER_SECOND,
+        referralsCount: prev?.referralsCount ?? 0,
+        serverNowMs: nowMs,
+      };
+      await syncSnapshotToRedis({
+        fintechState: {
+          ...(prev || {}),
+          aethelBalance: nextAethel,
+          miningLastCheckpointAt: nowMs,
+        },
+      });
+      return { mining };
+    }
+  },
 
-  stopMining: async (): Promise<{ mining: PersistentMiningStatus }> =>
-    serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/stop', {
-      method: 'POST',
-    }),
+  stopMining: async (): Promise<{ mining: PersistentMiningStatus }> => {
+    try {
+      const res = await serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/stop', {
+        method: 'POST',
+      });
+      void syncSnapshotToRedis({
+        fintechState: {
+          ...(syncedUserSnapshot?.fintechState || {}),
+          aethelBalance: res.mining.aethelBalance,
+          miningActive: false,
+          miningStartedAt: null,
+          miningLastCheckpointAt: res.mining.miningLastCheckpointAt,
+          miningPackageId: res.mining.miningPackageId,
+        },
+      });
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      const nowMs = Date.now();
+      const prev = syncedUserSnapshot?.fintechState;
+      const mining: PersistentMiningStatus = {
+        aethelBalance: prev?.aethelBalance ?? 0,
+        miningActive: false,
+        miningStartedAt: null,
+        miningLastCheckpointAt: nowMs,
+        miningPackageId: prev?.miningPackageId || 'mp-standard',
+        hashRateTH: BASE_HASH_RATE_TH,
+        ratePerSecond: AETHEL_PER_SECOND,
+        referralsCount: prev?.referralsCount ?? 0,
+        serverNowMs: nowMs,
+      };
+      await syncSnapshotToRedis({
+        fintechState: {
+          ...(prev || {}),
+          miningActive: false,
+          miningStartedAt: null,
+          miningLastCheckpointAt: nowMs,
+        },
+      });
+      return { mining };
+    }
+  },
 
   getMiningPackages: async (): Promise<{ packages: MiningPackage[] }> =>
     withClientFallback(
@@ -768,7 +1284,7 @@ export const api = {
   getMiningLogs: async (): Promise<{ logs: MiningActivityRecord[] }> =>
     withClientFallback(
       () => serverFetch<{ logs: MiningActivityRecord[] }>('/api/client/mining/logs'),
-      () => ({ logs: [] })
+      () => ({ logs: syncedUserSnapshot?.miningLogs || [] })
     ),
 
   recordMiningLog: async (payload: {
@@ -778,23 +1294,47 @@ export const api = {
     aethelEarned: number;
     hashRateTH?: number;
     startedAt?: string;
-  }) =>
-    serverFetch<{ log: MiningActivityRecord }>('/api/client/mining/logs', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
+  }) => {
+    try {
+      const res = await serverFetch<{ log: MiningActivityRecord }>('/api/client/mining/logs', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      void syncAllClientCollectionsToRedis();
+      return res;
+    } catch (err) {
+      if (!isBackendUnavailableError(err)) throw err;
+      if (!syncedUserSnapshot) throw new Error('Authentication required. Please sign in.');
+      const log: MiningActivityRecord = {
+        id: generateId('mlog'),
+        customerId: syncedUserSnapshot.customerId,
+        packageId: payload.packageId,
+        packageName: payload.packageName || 'Standard Hash Core',
+        durationSeconds: payload.durationSeconds,
+        aethelEarned: round4(payload.aethelEarned),
+        usdtEquivalent: round2(payload.aethelEarned * TOKEN_PRICE_USDT),
+        hashRateTH: payload.hashRateTH ?? BASE_HASH_RATE_TH,
+        startedAt: payload.startedAt || new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+      };
+      await syncSnapshotToRedis({
+        miningLogs: [log, ...(syncedUserSnapshot.miningLogs || [])],
+      });
+      return { log };
+    }
+  },
 
   // --- Client Ledger, Notifications, Overview, Referrals & Support ---
   getLedger: async (): Promise<{ ledger: LedgerEntry[] }> =>
     withClientFallback(
       () => serverFetch<{ ledger: LedgerEntry[] }>('/api/client/ledger'),
-      () => ({ ledger: [] })
+      () => ({ ledger: syncedUserSnapshot?.transactions || [] })
     ),
 
   getNotifications: async (): Promise<{ notifications: NotificationItem[] }> =>
     withClientFallback(
       () => serverFetch<{ notifications: NotificationItem[] }>('/api/client/notifications'),
-      () => ({ notifications: [] })
+      () => ({ notifications: syncedUserSnapshot?.notifications || [] })
     ),
 
   markNotificationRead: async (id: string) =>
@@ -803,7 +1343,16 @@ export const api = {
         serverFetch<{ success: boolean }>(`/api/client/notifications/${encodeURIComponent(id)}/read`, {
           method: 'PUT',
         }),
-      () => ({ success: true })
+      async () => {
+        if (syncedUserSnapshot) {
+          await syncSnapshotToRedis({
+            notifications: (syncedUserSnapshot.notifications || []).map((n) =>
+              n.id === id ? { ...n, read: true } : n
+            ),
+          });
+        }
+        return { success: true };
+      }
     ),
 
   markAllNotificationsRead: async () =>
@@ -812,7 +1361,14 @@ export const api = {
         serverFetch<{ success: boolean }>('/api/client/notifications/read-all', {
           method: 'PUT',
         }),
-      () => ({ success: true })
+      async () => {
+        if (syncedUserSnapshot) {
+          await syncSnapshotToRedis({
+            notifications: (syncedUserSnapshot.notifications || []).map((n) => ({ ...n, read: true })),
+          });
+        }
+        return { success: true };
+      }
     ),
 
   getOverview: async (): Promise<{ overview: ClientFinancialOverview; settings: PlatformSettings }> =>
@@ -821,19 +1377,19 @@ export const api = {
         serverFetch<{ overview: ClientFinancialOverview; settings: PlatformSettings }>(
           '/api/client/overview'
         ),
-      () => getSupabaseOverviewPayload()
+      () => buildOverviewFromSnapshot(syncedUserSnapshot)
     ),
 
   getReferrals: async (): Promise<ReferralSummary> =>
     withClientFallback(
       () => serverFetch<ReferralSummary>('/api/client/referrals'),
-      async () => {
-        const uid = supabase ? (await supabase.auth.getSession()).data.session?.user?.id || '' : '';
-        const cid = uid ? generateCustomerId(uid) : 'CLT-0000';
+      () => {
+        const cid = syncedUserSnapshot?.customerId || generateCustomerId('guest');
         return {
-          referralCode: generateOwnReferralCode(cid, uid),
-          verifiedReferralsCount: 0,
-          totalReferralEarningsUSD: 0,
+          referralCode:
+            syncedUserSnapshot?.ownReferralCode || generateOwnReferralCode(cid, syncedUserSnapshot?.id),
+          verifiedReferralsCount: syncedUserSnapshot?.fintechState?.referralsCount ?? 0,
+          totalReferralEarningsUSD: syncedUserSnapshot?.referralEarningsUSD ?? 0,
           commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
           referrals: [],
         };
@@ -864,10 +1420,6 @@ export const api = {
     onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void,
     onError?: (err: Error) => void
   ): (() => void) => {
-    if (authStorage.getMode() === 'supabase') {
-      onUpdate({ thread: null, messages: [] });
-      return () => {};
-    }
     let active = true;
     let timer = 0;
     const poll = async () => {
@@ -900,24 +1452,18 @@ export const api = {
   },
 
   subscribeUserStatus: (
-    uid: string,
+    _uid: string,
     onBlockedOrDeleted: (reason: string) => void
   ): (() => void) => {
-    if (!supabase) return () => {};
     let active = true;
-    const client = supabase;
     const check = async () => {
       try {
-        const { data } = await client
-          .from('profiles')
-          .select('status')
-          .eq('id', uid)
-          .maybeSingle<{ status?: string | null }>();
-        if (active && String(data?.status || '').toUpperCase() === 'SUSPENDED') {
+        const res = await serverFetch<{ user: User }>('/api/auth/me');
+        if (active && res.user?.status === 'SUSPENDED') {
           onBlockedOrDeleted('Your account has been restricted by compliance oversight.');
         }
       } catch {
-        // ignore transient status poll failures
+        // ignore transient poll failures
       }
     };
     const timer = window.setInterval(() => {

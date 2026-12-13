@@ -1663,6 +1663,215 @@ class StorageEngine {
     return this.verifySessionWithStatus(token).user;
   }
 
+  public ensureRedisUserSynced(redisUser: User): User {
+    const cleanEmail = (redisUser.email || '').trim().toLowerCase();
+    let userRecord =
+      this.findUserByEmail(cleanEmail) || this.findUserByCustomerId(redisUser.customerId);
+    const now = new Date().toISOString();
+
+    if (!userRecord) {
+      const phoneNorm = redisUser.phone ? normalizePhoneToE164(redisUser.phone) : { valid: false, e164: '' };
+      userRecord = {
+        id: redisUser.id,
+        customerId: redisUser.customerId,
+        fullName: redisUser.fullName || cleanEmail.split('@')[0] || 'HSBC Client',
+        email: cleanEmail,
+        phone: phoneNorm.valid ? phoneNorm.e164 : redisUser.phone || '',
+        phoneE164: phoneNorm.valid ? phoneNorm.e164 : redisUser.phoneE164 || redisUser.phone || '',
+        country: redisUser.country || 'United Kingdom',
+        role: redisUser.role || 'CLIENT',
+        kycStatus: redisUser.kycStatus || 'UNVERIFIED',
+        isVerified: Boolean(redisUser.isVerified || redisUser.kycStatus === 'VERIFIED'),
+        kycDetails: redisUser.kycDetails,
+        status: redisUser.status || 'ACTIVE',
+        twoFactorEnabled: Boolean(redisUser.twoFactorEnabled),
+        referralCode: redisUser.referralCode,
+        ownReferralCode:
+          redisUser.ownReferralCode || generateOwnReferralCode(redisUser.customerId, redisUser.id),
+        referralEarningsUSD: redisUser.referralEarningsUSD || 0,
+        balance: round2(redisUser.balance ?? 0),
+        createdAt: redisUser.createdAt || now,
+        salt: '',
+        passwordHash: '',
+        fintechState: redisUser.fintechState
+          ? {
+              sampleBalanceUSDT: round2(redisUser.fintechState.sampleBalanceUSDT ?? redisUser.balance ?? 0),
+              investedBalanceUSDT: round2(redisUser.fintechState.investedBalanceUSDT ?? 0),
+              aethelBalance: round4(redisUser.fintechState.aethelBalance ?? 0),
+              referralsCount: redisUser.fintechState.referralsCount ?? 0,
+              miningActive: Boolean(redisUser.fintechState.miningActive),
+              miningStartedAt: redisUser.fintechState.miningStartedAt ?? null,
+              miningLastCheckpointAt: redisUser.fintechState.miningLastCheckpointAt ?? null,
+              miningSessionEarnedAethel: redisUser.fintechState.miningSessionEarnedAethel ?? 0,
+              miningPackageId: redisUser.fintechState.miningPackageId || 'mp-standard',
+            }
+          : {
+              sampleBalanceUSDT: round2(redisUser.balance ?? 0),
+              investedBalanceUSDT: 0,
+              aethelBalance: 0,
+              referralsCount: 0,
+            },
+      };
+      this.data.users.push(userRecord);
+
+      if (redisUser.referralCode) {
+        const referrer = this.resolveReferrerByCode(redisUser.referralCode, {
+          id: userRecord.id,
+          customerId: userRecord.customerId,
+          email: userRecord.email,
+        });
+        if (referrer && referrer.ownReferralCode) {
+          userRecord.referredBy = referrer.customerId;
+          userRecord.referredByUserId = referrer.id;
+          userRecord.referredByCustomerId = referrer.customerId;
+          userRecord.referredByCode = referrer.ownReferralCode;
+          const masked = maskReferralEmail(userRecord.email);
+          this.data.referrals.push({
+            id: generateId('ref'),
+            referrerUserId: referrer.id,
+            referrerCustomerId: referrer.customerId,
+            referrerCode: referrer.ownReferralCode,
+            refereeUserId: userRecord.id,
+            refereeCustomerId: userRecord.customerId,
+            refereeName: userRecord.fullName,
+            refereeIdentifier: masked ? `${userRecord.customerId} · ${masked}` : userRecord.customerId,
+            registeredAt: userRecord.createdAt,
+            verificationStatus: userRecord.isVerified ? 'VERIFIED' : 'PENDING',
+            investmentStatus: 'NONE',
+            totalInvestedUSD: 0,
+            totalProfitGeneratedUSD: 0,
+            commissionEarnedUSD: 0,
+            createdAt: now,
+            updatedAt: now,
+          });
+        }
+      }
+    } else {
+      if (redisUser.status === 'SUSPENDED') {
+        userRecord.status = 'SUSPENDED';
+      }
+      if (redisUser.kycStatus === 'VERIFIED' && userRecord.kycStatus !== 'VERIFIED') {
+        userRecord.kycStatus = 'VERIFIED';
+        userRecord.isVerified = true;
+        if (redisUser.kycDetails) userRecord.kycDetails = redisUser.kycDetails;
+      }
+      if (
+        redisUser.fintechState &&
+        (!userRecord.fintechState ||
+          (redisUser.fintechState.aethelBalance || 0) > (userRecord.fintechState.aethelBalance || 0))
+      ) {
+        userRecord.fintechState = {
+          sampleBalanceUSDT: userRecord.fintechState?.sampleBalanceUSDT ?? round2(redisUser.balance ?? 0),
+          investedBalanceUSDT:
+            userRecord.fintechState?.investedBalanceUSDT ??
+            round2(redisUser.fintechState.investedBalanceUSDT ?? 0),
+          aethelBalance: round4(redisUser.fintechState.aethelBalance ?? 0),
+          referralsCount: Math.max(
+            userRecord.fintechState?.referralsCount ?? 0,
+            redisUser.fintechState.referralsCount ?? 0
+          ),
+          miningActive:
+            userRecord.fintechState?.miningActive ?? Boolean(redisUser.fintechState.miningActive),
+          miningStartedAt:
+            userRecord.fintechState?.miningStartedAt ?? redisUser.fintechState.miningStartedAt ?? null,
+          miningLastCheckpointAt:
+            userRecord.fintechState?.miningLastCheckpointAt ??
+            redisUser.fintechState.miningLastCheckpointAt ??
+            null,
+          miningSessionEarnedAethel:
+            userRecord.fintechState?.miningSessionEarnedAethel ??
+            redisUser.fintechState.miningSessionEarnedAethel ??
+            0,
+          miningPackageId:
+            userRecord.fintechState?.miningPackageId ||
+            redisUser.fintechState.miningPackageId ||
+            'mp-standard',
+        };
+      }
+    }
+
+    const cid = userRecord.customerId;
+    const mergeById = <T extends { id: string }>(target: T[], incoming?: T[]) => {
+      if (!Array.isArray(incoming) || incoming.length === 0) return;
+      const seen = new Set(target.map((item) => item.id));
+      for (const item of incoming) {
+        if (item?.id && !seen.has(item.id)) {
+          target.push(item);
+          seen.add(item.id);
+        }
+      }
+    };
+
+    mergeById(this.data.deposits, redisUser.deposits);
+    mergeById(this.data.investments, redisUser.investments);
+    mergeById(this.data.withdrawalMethods, redisUser.withdrawalMethods);
+    mergeById(this.data.withdrawals, redisUser.withdrawals);
+    mergeById(this.data.loans, redisUser.loans);
+    mergeById(this.data.loanRepayments, redisUser.loanRepayments);
+    mergeById(this.data.transfers, redisUser.transfers);
+    mergeById(this.data.miningLogs, redisUser.miningLogs);
+    mergeById(this.data.notifications, redisUser.notifications);
+    mergeById(this.data.ledger, redisUser.transactions);
+
+    const hasLedger = this.data.ledger.some((l) => l.customerId === cid);
+    if (!hasLedger && typeof redisUser.balance === 'number' && redisUser.balance > 0) {
+      this.data.ledger.push({
+        id: `led-sync-${cid}`,
+        customerId: cid,
+        type: 'ADMIN_BALANCE_ADJUSTMENT',
+        amountUSD: round2(redisUser.balance),
+        referenceId: `SYNC-${cid}`,
+        description: 'Account balance restored from cloud profile',
+        balanceAfterUSD: round2(redisUser.balance),
+        timestamp: redisUser.updatedAt || redisUser.createdAt || now,
+      });
+    }
+
+    const overview = this.getClientFinancialOverview(cid, false);
+    userRecord.balance = overview.availableBalanceUSD;
+    this.saveData();
+    return this.sanitizeUser(userRecord);
+  }
+
+  public buildRedisSyncSnapshot(customerId: string): Partial<User> | null {
+    const user = this.findUserByCustomerId(customerId);
+    if (!user) return null;
+    const overview = this.getClientFinancialOverview(customerId, false);
+    const fintech = this.getUserFintechState(customerId);
+    const { loans, repayments } = this.getClientLoans(customerId);
+    return {
+      fullName: user.fullName,
+      country: user.country,
+      status: user.status,
+      twoFactorEnabled: user.twoFactorEnabled,
+      kycStatus: user.kycStatus,
+      isVerified: Boolean(user.isVerified || user.kycStatus === 'VERIFIED'),
+      kycDetails: user.kycDetails,
+      balance: overview.availableBalanceUSD,
+      transactions: this.getClientLedger(customerId),
+      investments: this.getClientInvestments(customerId),
+      deposits: this.getClientDeposits(customerId),
+      withdrawals: this.getClientWithdrawals(customerId),
+      transfers: this.getClientTransfers(customerId),
+      loans,
+      loanRepayments: repayments,
+      miningLogs: this.getClientMiningLogs(customerId),
+      withdrawalMethods: this.getWithdrawalMethods(customerId),
+      notifications: this.getNotifications(customerId),
+      fintechState: {
+        sampleBalanceUSDT: overview.availableBalanceUSD,
+        investedBalanceUSDT: overview.activeInvestmentsUSD,
+        aethelBalance: fintech.aethelBalance,
+        referralsCount: fintech.referralsCount,
+        miningActive: fintech.miningActive,
+        miningStartedAt: fintech.miningStartedAt,
+        miningLastCheckpointAt: fintech.miningLastCheckpointAt,
+        miningPackageId: fintech.miningPackageId,
+      },
+      updatedAt: new Date().toISOString(),
+    };
+  }
+
   public updateClientProfile(
     customerId: string,
     updates: { fullName?: string; phone?: string; country?: string; twoFactorEnabled?: boolean }

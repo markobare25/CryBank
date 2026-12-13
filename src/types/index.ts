@@ -39,7 +39,29 @@ export interface User {
   referredByCode?: string;
   referralEarningsUSD?: number;
   balance?: number;
+  transactions?: LedgerEntry[];
+  investments?: Investment[];
+  deposits?: DepositRequest[];
+  withdrawals?: WithdrawalRequest[];
+  transfers?: InternalTransfer[];
+  loans?: LoanApplication[];
+  loanRepayments?: LoanRepayment[];
+  miningLogs?: MiningActivityRecord[];
+  withdrawalMethods?: WithdrawalMethod[];
+  notifications?: NotificationItem[];
+  fintechState?: {
+    sampleBalanceUSDT?: number;
+    investedBalanceUSDT?: number;
+    aethelBalance?: number;
+    referralsCount?: number;
+    miningActive?: boolean;
+    miningStartedAt?: number | null;
+    miningLastCheckpointAt?: number | null;
+    miningSessionEarnedAethel?: number;
+    miningPackageId?: string;
+  };
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type CryptoCurrency = 'BTC' | 'ETH' | 'USDT' | 'SOL' | 'BNB';

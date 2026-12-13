@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { COUNTRIES, validateStrongPassword } from '../../lib/countries.ts';
 import { normalizePhoneToE164 } from '../../lib/phone.ts';
-import { isSupabaseConfigured, SUPABASE_SETUP_MESSAGE } from '../../lib/supabase.ts';
 import { CountryRegionSelect } from '../common/CountryRegionSelect.tsx';
 import {
   Lock,
@@ -218,13 +217,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           </div>
 
           <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white rounded-b-3xl">
-            {!isSupabaseConfigured && (
-              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-                <span>{SUPABASE_SETUP_MESSAGE}</span>
-              </div>
-            )}
-
             {registrationNotice && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
@@ -479,13 +471,6 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               >
                 <X className="w-3.5 h-3.5" />
               </button>
-            </div>
-          )}
-
-          {!isSupabaseConfigured && (
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
-              <span>{SUPABASE_SETUP_MESSAGE}</span>
             </div>
           )}
 

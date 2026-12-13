@@ -1,4 +1,4 @@
-export type AuthSessionMode = 'supabase' | 'backend' | 'firebase';
+export type AuthSessionMode = 'backend';
 
 const LEGACY_LOCAL_AUTH_KEYS = [
   'hsbc_local_db_v2',
@@ -136,6 +136,9 @@ export function isBackendUnavailableError(err: unknown): err is BackendUnavailab
 }
 
 const SILENT_401_PATHS = new Set([
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/register',
   '/api/admin/auth/me',
   '/api/admin/auth/login',
   '/api/admin/auth/setup',

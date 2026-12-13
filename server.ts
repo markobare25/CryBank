@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
@@ -5,7 +6,13 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
-import { verifyFirebaseIdToken } from './src/server/firebaseTokenVerify.ts';
+import { getRedisClient } from './api/_lib/redis.js';
+import { verifySessionToken as verifyRedisSessionToken, sanitizeUser as sanitizeRedisUser } from './api/_lib/auth.js';
+import { handleRegister } from './api/auth/register.js';
+import { handleLogin } from './api/auth/login.js';
+import { handleMe } from './api/auth/me.js';
+import { handleLogout } from './api/auth/logout.js';
+import { handleUserSync } from './api/user/sync.js';
 import type { User } from './src/types/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -114,7 +121,27 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 interface AuthenticatedRequest extends Request {
   user?: User;
-  firebaseEmailVerified?: boolean;
+}
+
+async function syncStorageUserToRedis(customerIdOrEmail: string): Promise<void> {
+  try {
+    const clean = (customerIdOrEmail || '').trim();
+    if (!clean) return;
+    const userRecord = clean.includes('@')
+      ? storage.findUserByEmail(clean)
+      : storage.findUserByCustomerId(clean);
+    if (!userRecord) return;
+    const snapshot = storage.buildRedisSyncSnapshot(userRecord.customerId);
+    if (!snapshot) return;
+    const redis = getRedisClient();
+    const key = `user:email:${userRecord.email.trim().toLowerCase()}`;
+    const existing = await redis.get<Record<string, any>>(key);
+    if (existing) {
+      await redis.set(key, { ...existing, ...snapshot });
+    }
+  } catch {
+    // Non-blocking sync to Redis
+  }
 }
 
 function extractRequestToken(
@@ -157,47 +184,32 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
 
     if (sessionCheck.user) {
       req.user = sessionCheck.user;
-      req.firebaseEmailVerified =
-        sessionCheck.user.role === 'ADMIN' &&
-        sessionCheck.user.email.trim().toLowerCase() === storage.getSuperAdminEmail();
       next();
       return;
     }
 
-    // Optional fallback for Firebase Google Sign-In tokens (e.g. Admin Google OAuth)
-    if (token.split('.').length === 3) {
-      const fbIdentity = await verifyFirebaseIdToken(token);
-      if (fbIdentity) {
-        const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
-        if (localMatch && localMatch.status === 'SUSPENDED') {
-          res.status(403).json({
-            error: 'This account has been restricted by compliance oversight. Active session terminated.',
-            code: 'ACCOUNT_BLOCKED',
-          });
+    try {
+      const redis = getRedisClient();
+      const claims = await verifyRedisSessionToken(token, redis);
+      if (claims?.email) {
+        const redisRecord = await redis.get<Record<string, any>>(`user:email:${claims.email}`);
+        if (redisRecord) {
+          if (redisRecord.status === 'SUSPENDED') {
+            clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+            res.status(403).json({
+              error: 'This account has been restricted by compliance oversight. Active session terminated.',
+              code: 'ACCOUNT_BLOCKED',
+            });
+            return;
+          }
+          const safeRedisUser = sanitizeRedisUser(redisRecord) as User;
+          req.user = storage.ensureRedisUserSynced(safeRedisUser);
+          next();
           return;
         }
-
-        const isBootstrappedAdmin =
-          fbIdentity.email === storage.getSuperAdminEmail() && fbIdentity.emailVerified;
-
-        req.firebaseEmailVerified = fbIdentity.emailVerified;
-        req.user = localMatch || {
-          id: fbIdentity.uid,
-          customerId: fbIdentity.uid,
-          fullName: fbIdentity.name || (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client'),
-          email: fbIdentity.email,
-          phone: '',
-          country: 'United Kingdom',
-          role: isBootstrappedAdmin ? 'ADMIN' : 'CLIENT',
-          kycStatus: 'UNVERIFIED',
-          status: 'ACTIVE',
-          twoFactorEnabled: false,
-          balance: 0,
-          createdAt: new Date().toISOString(),
-        };
-        next();
-        return;
       }
+    } catch {
+      // Fall through to 401 below
     }
 
     if (viaCookie) {
@@ -217,8 +229,7 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
   void requireAdminAuth(req, res, () => {
     if (
       req.user?.role !== 'ADMIN' ||
-      req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail() ||
-      !req.firebaseEmailVerified
+      req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail()
     ) {
       res.status(403).json({ error: 'Super Administrator clearance required for this operation.' });
       return;
@@ -229,74 +240,20 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 // --- SELF-CONTAINED BACKEND AUTHENTICATION ROUTES ---
 
-app.post('/api/auth/register', async (req: Request, res: Response) => {
-  try {
-    const {
-      fullName,
-      email,
-      phone,
-      phoneDialCode,
-      country,
-      password,
-      confirmPassword,
-      referralCode,
-      termsAccepted,
-      privacyAccepted,
-    } = req.body || {};
-
-    if (confirmPassword !== undefined && password !== confirmPassword) {
-      res.status(400).json({ error: 'Passwords do not match.' });
-      return;
-    }
-    if (termsAccepted === false || privacyAccepted === false) {
-      res.status(400).json({
-        error: 'You must accept both the Terms & Conditions and Privacy Policy to open an account.',
-      });
-      return;
-    }
-
-    const result = await storage.registerUser({
-      fullName: String(fullName || ''),
-      email: String(email || ''),
-      phone: typeof phone === 'string' ? phone : '',
-      phoneDialCode: typeof phoneDialCode === 'string' ? phoneDialCode : undefined,
-      country: typeof country === 'string' ? country : undefined,
-      password: String(password || ''),
-      referralCode: typeof referralCode === 'string' ? referralCode : undefined,
-    });
-
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
-    res.status(201).json({
-      user: result.user,
-      token: result.token,
-      message: 'Account successfully registered.',
-    });
-  } catch (err: any) {
-    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
-    res.status(status).json({ error: err?.message || 'Unable to create account.' });
-  }
+app.post('/api/auth/register', (req: Request, res: Response) => {
+  void handleRegister(req, res);
 });
 
-app.post('/api/auth/login', async (req: Request, res: Response) => {
-  try {
-    const { email, identifier, password } = req.body || {};
-    const loginId = String(identifier || email || '');
-    const result = await storage.loginUser(loginId, String(password || ''));
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
-    res.json({
-      user: result.user,
-      token: result.token,
-      message: 'Authenticated successfully.',
-    });
-  } catch (err: any) {
-    const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
-    res.status(status).json({ error: err?.message || 'Incorrect email or password.' });
-  }
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  void handleLogin(req, res);
 });
 
-app.post('/api/auth/logout', (_req: Request, res: Response) => {
-  clearSessionCookie(res, CLIENT_COOKIE_NAME);
-  res.json({ success: true, message: 'Signed out successfully.' });
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  void handleLogout(req, res);
+});
+
+app.post('/api/user/sync', (req: Request, res: Response) => {
+  void handleUserSync(req, res);
 });
 
 app.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
@@ -355,13 +312,14 @@ app.post('/api/admin/auth/change-password', requireAdmin, async (req: Authentica
   }
 });
 
-app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  res.json({ user: req.user });
+app.get('/api/auth/me', (req: Request, res: Response) => {
+  void handleMe(req, res);
 });
 
 app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const updated = storage.updateClientProfile(req.user!.customerId, req.body || {});
+    void syncStorageUserToRedis(updated.customerId);
     res.json({ user: updated, message: 'Profile preferences saved.' });
   } catch (err: any) {
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
@@ -388,6 +346,7 @@ app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
 app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const updated = storage.updateKycStatus(req.user!.customerId, 'SUBMITTED', req.user!);
+    void syncStorageUserToRedis(updated.customerId);
     res.json({ user: updated, message: 'Identity documentation submitted for compliance review.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -397,6 +356,7 @@ app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: R
 app.post('/api/auth/kyc/complete', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const updated = storage.completeIdentityVerification(req.user!.customerId, req.body || {});
+    void syncStorageUserToRedis(updated.customerId);
     res.json({
       user: updated,
       message: 'Congratulations! You have been fully verified.',
@@ -441,24 +401,25 @@ async function resolveReviewActor(req: Request): Promise<
     };
   }
 
-  if (token.split('.').length === 3) {
-    const fbIdentity = await verifyFirebaseIdToken(token);
-    if (fbIdentity) {
-      const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
-      if (localMatch && localMatch.status === 'SUSPENDED') {
-        return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+  try {
+    const redis = getRedisClient();
+    const claims = await verifyRedisSessionToken(token, redis);
+    if (claims?.email) {
+      const redisRecord = await redis.get<Record<string, any>>(`user:email:${claims.email}`);
+      if (redisRecord) {
+        if (redisRecord.status === 'SUSPENDED') {
+          return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+        }
+        return {
+          ok: true,
+          userId: String(redisRecord.id || claims.sub || claims.email),
+          customerId: String(redisRecord.customerId || claims.customerId || claims.email),
+          displayName: String(redisRecord.fullName || claims.email.split('@')[0] || 'HSBC Client'),
+        };
       }
-      const fallbackName =
-        fbIdentity.name ||
-        localMatch?.fullName ||
-        (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client');
-      return {
-        ok: true,
-        userId: fbIdentity.uid,
-        customerId: localMatch?.customerId || fbIdentity.uid,
-        displayName: fallbackName,
-      };
     }
+  } catch {
+    // ignore lookup failure
   }
 
   return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
@@ -1021,6 +982,7 @@ app.put('/api/admin/clients/:id/status', requireAdmin, (req: AuthenticatedReques
   try {
     const { status } = req.body;
     const client = storage.updateClientStatus(req.params.id, status, req.user!);
+    void syncStorageUserToRedis(client.customerId);
     res.json({ client });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1031,15 +993,28 @@ app.put('/api/admin/clients/:id/kyc', requireAdmin, (req: AuthenticatedRequest, 
   try {
     const { kycStatus } = req.body;
     const client = storage.updateKycStatus(req.params.id, kycStatus, req.user!);
+    void syncStorageUserToRedis(client.customerId);
     res.json({ client });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
   }
 });
 
-app.delete('/api/admin/clients/:id', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+app.delete('/api/admin/clients/:id', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const existing = storage.findUserByCustomerId(req.params.id);
     const result = storage.deleteClient(req.params.id, req.user!);
+    try {
+      const redis = getRedisClient();
+      if (result.email) {
+        await redis.del(`user:email:${result.email.trim().toLowerCase()}`);
+      }
+      if (existing?.phoneE164 || existing?.phone) {
+        await redis.del(`user:phone:${(existing.phoneE164 || existing.phone).trim()}`);
+      }
+    } catch {
+      // non-blocking
+    }
     res.json({ ...result, message: 'Client account permanently deleted.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Unable to delete client account.' });
@@ -1055,6 +1030,7 @@ app.post('/api/admin/clients/:id/balance-adjust', requireAdmin, (req: Authentica
       description: String(description || ''),
       actor: req.user!,
     });
+    void syncStorageUserToRedis(req.params.id);
     res.status(201).json({
       ...result,
       message: `Added $${Number(amountUSD).toLocaleString()} USD (${result.referenceNumber}).`,
@@ -1074,6 +1050,7 @@ app.post('/api/admin/clients/:id/mining-adjust', requireAdmin, (req: Authenticat
       idempotencyKey: typeof idempotencyKey === 'string' ? idempotencyKey : undefined,
       actor: req.user!,
     });
+    void syncStorageUserToRedis(req.params.id);
     res.status(201).json({
       ...result,
       message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC (${result.referenceNumber}).`,
@@ -1123,6 +1100,7 @@ app.post('/api/admin/deposits/:id/approve', requireAdmin, (req: AuthenticatedReq
   try {
     const { notes } = req.body;
     const deposit = storage.approveDeposit(req.params.id, req.user!, notes);
+    void syncStorageUserToRedis(deposit.customerId);
     res.json({ deposit, message: 'Deposit confirmed and credited to client ledger.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1133,6 +1111,7 @@ app.post('/api/admin/deposits/:id/reject', requireAdmin, (req: AuthenticatedRequ
   try {
     const { reason } = req.body;
     const deposit = storage.rejectDeposit(req.params.id, req.user!, reason || 'Failed verification');
+    void syncStorageUserToRedis(deposit.customerId);
     res.json({ deposit, message: 'Deposit rejected.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1171,6 +1150,7 @@ app.get('/api/admin/withdrawals', requireAdmin, (_req: AuthenticatedRequest, res
 app.post('/api/admin/withdrawals/:id/approve', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
   try {
     const w = storage.approveWithdrawal(req.params.id, req.user!);
+    void syncStorageUserToRedis(w.customerId);
     res.json({ withdrawal: w, message: 'Withdrawal approved for processing.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1185,6 +1165,7 @@ app.post('/api/admin/withdrawals/:id/complete', requireAdmin, (req: Authenticate
       return;
     }
     const w = storage.completeWithdrawal(req.params.id, blockchainTxRef, req.user!);
+    void syncStorageUserToRedis(w.customerId);
     res.json({ withdrawal: w, message: 'Withdrawal marked completed.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1195,6 +1176,7 @@ app.post('/api/admin/withdrawals/:id/reject', requireAdmin, (req: AuthenticatedR
   try {
     const { reason } = req.body;
     const w = storage.rejectWithdrawal(req.params.id, reason || 'Compliance check rejection', req.user!);
+    void syncStorageUserToRedis(w.customerId);
     res.json({ withdrawal: w, message: 'Withdrawal rejected and funds refunded to client ledger.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
@@ -1248,6 +1230,7 @@ app.post('/api/admin/loans/:id/reject', requireAdmin, (req: AuthenticatedRequest
 app.post('/api/admin/loans/:id/disburse', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
   try {
     const loan = storage.disburseLoan(req.params.id, req.user!);
+    void syncStorageUserToRedis(loan.customerId);
     res.json({ loan, message: 'Loan principal disbursed to client available balance.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message });
