@@ -8,15 +8,28 @@ import {
   isBackendUnavailableError,
 } from './httpClient.ts';
 
+import {
+  setFreeModeActive,
+  hasFreeAccountDuplicate,
+  saveFreeAccount,
+  loginFreeAccount,
+  mergeFreeUserRecord,
+  getActiveFreeUser,
+} from './freeLocalStore.ts';
+
 const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export interface AuthResult {
   user: User | null;
   token: string;
   message: string;
+  storageMode?: string;
 }
 
-async function postAuthJson<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
+async function postAuthJson<T extends { storageMode?: string }>(
+  endpoint: string,
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: T & { error?: string } }> {
   let res: Response;
   try {
     res = await fetch(endpoint, {
@@ -42,17 +55,14 @@ async function postAuthJson<T>(endpoint: string, payload: Record<string, unknown
     }
   }
 
-  if (!res.ok) {
-    if (typeof data?.error === 'string' && data.error.trim()) {
-      throw new Error(data.error);
-    }
+  if (!res.ok && !data?.error) {
     const contentType = res.headers.get('content-type') || 'unknown';
     throw new Error(
       `Server returned HTTP ${res.status} (${contentType}) for ${endpoint}. Check vercel.json API routing or Vercel function logs.`
     );
   }
 
-  return data as T;
+  return { ok: res.ok, status: res.status, data: data as T & { error?: string } };
 }
 
 export async function loginClientAccount(payload: {
@@ -83,17 +93,52 @@ export async function loginClientAccount(payload: {
 
   adminAuthStorage.clearAll();
 
-  const res = await postAuthJson<{ user: User; token: string; message: string }>('/api/auth/login', {
-    identifier: normalizedIdentifier,
-    email: normalizedIdentifier,
-    password: payload.password,
-  });
+  const response = await postAuthJson<{ user: User; token: string; message: string; storageMode?: string }>(
+    '/api/auth/login',
+    {
+      identifier: normalizedIdentifier,
+      email: normalizedIdentifier,
+      password: payload.password,
+    }
+  );
+
+  if (response.data?.storageMode === 'local-ephemeral') {
+    setFreeModeActive(true);
+    if (response.ok && response.data.user) {
+      const merged = mergeFreeUserRecord(response.data.user, payload.password);
+      authStorage.setMode('backend');
+      if (response.data.token) authStorage.setToken(response.data.token);
+      return {
+        user: merged,
+        token: response.data.token,
+        message: response.data.message || 'Authenticated successfully.',
+      };
+    }
+    if (response.status === 401) {
+      const freeMatch = await loginFreeAccount(normalizedIdentifier, payload.password);
+      if (freeMatch) {
+        authStorage.setMode('backend');
+        authStorage.setToken(freeMatch.token);
+        return {
+          user: freeMatch.user,
+          token: freeMatch.token,
+          message: 'Authenticated successfully.',
+        };
+      }
+    }
+    throw new Error(response.data?.error || 'Incorrect email/phone or password.');
+  }
+
+  setFreeModeActive(false);
+  if (!response.ok) {
+    throw new Error(response.data?.error || 'Incorrect email/phone or password.');
+  }
 
   authStorage.setMode('backend');
-  if (res.token) {
-    authStorage.setToken(res.token);
+  if (response.data.token) {
+    authStorage.setToken(response.data.token);
   }
-  return res;
+  return response.data;
 }
 
 export async function loginAdminAccount(payload: {
@@ -169,9 +214,13 @@ export async function registerClientAccount(payload: {
     throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
   }
 
+  if (hasFreeAccountDuplicate(emailKey, phoneNorm.e164)) {
+    throw new Error('This email or phone number is already registered.');
+  }
+
   adminAuthStorage.clearAll();
 
-  const res = await postAuthJson<{ user: User; token: string; message: string }>(
+  const response = await postAuthJson<{ user: User; token: string; message: string; storageMode?: string }>(
     '/api/auth/register',
     {
       fullName: cleanName,
@@ -187,11 +236,28 @@ export async function registerClientAccount(payload: {
     }
   );
 
-  authStorage.setMode('backend');
-  if (res.token) {
-    authStorage.setToken(res.token);
+  if (!response.ok) {
+    throw new Error(response.data?.error || 'Registration failed.');
   }
-  return res;
+
+  if (response.data?.storageMode === 'local-ephemeral') {
+    setFreeModeActive(true);
+    if (response.data.user) {
+      await saveFreeAccount(response.data.user, payload.password);
+    }
+  } else {
+    setFreeModeActive(false);
+  }
+
+  authStorage.setMode('backend');
+  if (response.data.token) {
+    authStorage.setToken(response.data.token);
+  }
+  return response.data;
+}
+
+export async function restoreFreeSessionFallback(): Promise<User | null> {
+  return getActiveFreeUser();
 }
 
 export async function requestPasswordReset(email: string): Promise<{ message: string }> {

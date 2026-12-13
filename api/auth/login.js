@@ -1,4 +1,4 @@
-import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
+import { getRedisClient, getStorageMode, parseRedisValue } from '../_lib/redis.js';
 import {
   normalizeEmail,
   isValidEmail,
@@ -17,6 +17,8 @@ export async function handleLogin(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
   }
+
+  const storageMode = getStorageMode();
 
   try {
     const body = await readJsonBody(req);
@@ -43,7 +45,7 @@ export async function handleLogin(req, res) {
       const rawPhoneLookup = await redis.get(`user:phone:${phoneNorm.e164}`);
       const phoneLookup = parseRedisValue(rawPhoneLookup);
       if (!phoneLookup) {
-        return res.status(401).json({ error: 'Incorrect email/phone or password.' });
+        return res.status(401).json({ error: 'Incorrect email/phone or password.', storageMode });
       }
       email =
         typeof phoneLookup === 'string'
@@ -52,23 +54,24 @@ export async function handleLogin(req, res) {
     }
 
     if (!email) {
-      return res.status(401).json({ error: 'Incorrect email/phone or password.' });
+      return res.status(401).json({ error: 'Incorrect email/phone or password.', storageMode });
     }
 
     const rawUserRecord = await redis.get(`user:email:${email}`);
     const userRecord = parseRedisValue(rawUserRecord);
     if (!userRecord || !userRecord.passwordHash) {
-      return res.status(401).json({ error: 'Incorrect email/phone or password.' });
+      return res.status(401).json({ error: 'Incorrect email/phone or password.', storageMode });
     }
 
     if (!verifyPassword(password, userRecord.passwordHash)) {
-      return res.status(401).json({ error: 'Incorrect email/phone or password.' });
+      return res.status(401).json({ error: 'Incorrect email/phone or password.', storageMode });
     }
 
     if (userRecord.status === 'SUSPENDED') {
       return res.status(403).json({
         error: 'This account has been suspended by compliance oversight. Please contact support.',
         code: 'ACCOUNT_BLOCKED',
+        storageMode,
       });
     }
 
@@ -79,14 +82,14 @@ export async function handleLogin(req, res) {
     return res.status(200).json({
       user: safeUser,
       token,
+      storageMode,
       message: 'Authenticated successfully.',
     });
   } catch (err) {
     console.error('Login error:', err);
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-    const message =
-      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
-    return res.status(status).json({ error: message });
+    const message = err?.message && err.message.trim().length > 0 ? err.message : 'Server sign in error.';
+    return res.status(status).json({ error: message, storageMode });
   }
 }
 

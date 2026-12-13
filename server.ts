@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
-import { getRedisClient, parseRedisValue } from './api/_lib/redis.js';
+import { getRedisClient, getStorageMode, isRedisConfigured, parseRedisValue } from './api/_lib/redis.js';
 import { verifySessionToken as verifyRedisSessionToken, sanitizeUser as sanitizeRedisUser } from './api/_lib/auth.js';
 import { handleRegister } from './api/auth/register.js';
 import { handleLogin } from './api/auth/login.js';
@@ -116,7 +116,13 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
 });
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ ok: true, status: 'healthy', timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    status: 'healthy',
+    redisConfigured: isRedisConfigured(),
+    storageMode: getStorageMode(),
+    timestamp: new Date().toISOString(),
+  });
 });
 
 interface AuthenticatedRequest extends Request {

@@ -1,4 +1,4 @@
-import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
+import { getRedisClient, getStorageMode, parseRedisValue } from '../_lib/redis.js';
 import {
   extractRequestToken,
   isCookieMutationCsrfSafe,
@@ -24,33 +24,36 @@ export async function handleUserSync(req, res) {
     return res.status(405).json({ error: 'Method not allowed.' });
   }
 
+  const storageMode = getStorageMode();
+
   try {
     const { token, viaCookie } = extractRequestToken(req);
     if (!token) {
-      return res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return res.status(401).json({ error: 'Authentication required. Please sign in.', storageMode });
     }
     if (viaCookie && !isCookieMutationCsrfSafe(req)) {
-      return res.status(403).json({ error: 'Cross-site request validation failed.' });
+      return res.status(403).json({ error: 'Cross-site request validation failed.', storageMode });
     }
 
     const redis = getRedisClient();
     const claims = await verifySessionToken(token, redis);
     if (!claims?.email) {
       if (viaCookie) clearSessionCookie(res);
-      return res.status(401).json({ error: 'Session expired or invalid.', code: 'SESSION_INVALID' });
+      return res.status(401).json({ error: 'Session expired or invalid.', code: 'SESSION_INVALID', storageMode });
     }
 
     const key = `user:email:${claims.email}`;
     const rawExisting = await redis.get(key);
     const existing = parseRedisValue(rawExisting);
     if (!existing) {
-      return res.status(404).json({ error: 'Account record not found.' });
+      return res.status(404).json({ error: 'Account record not found.', storageMode });
     }
     if (existing.status === 'SUSPENDED') {
       if (viaCookie) clearSessionCookie(res);
       return res.status(403).json({
         error: 'This account has been restricted by compliance oversight.',
         code: 'ACCOUNT_BLOCKED',
+        storageMode,
       });
     }
 
@@ -119,13 +122,13 @@ export async function handleUserSync(req, res) {
     return res.status(200).json({
       user: sanitizeUser(updatedUser),
       syncedAt: now,
+      storageMode,
     });
   } catch (err) {
     console.error('User sync error:', err);
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-    const message =
-      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
-    return res.status(status).json({ error: message });
+    const message = err?.message && err.message.trim().length > 0 ? err.message : 'Unable to synchronize user data.';
+    return res.status(status).json({ error: message, storageMode });
   }
 }
 

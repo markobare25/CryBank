@@ -7,24 +7,58 @@ export const MISSING_REDIS_ERROR =
 
 let cachedUpstash = null;
 let cachedKey = '';
+const memoryEphemeralStore = new Map();
 
 function resolveRedisEnv() {
-  const url = (
+  const directUrl = (
     process.env.KV_REST_API_URL ||
     process.env.UPSTASH_REDIS_REST_URL ||
     ''
   ).trim();
-  const token = (
+  const directToken = (
     process.env.KV_REST_API_TOKEN ||
     process.env.UPSTASH_REDIS_REST_TOKEN ||
     ''
   ).trim();
-  return { url, token };
+  if (directUrl && directToken) {
+    return { url: directUrl, token: directToken };
+  }
+
+  // Scan prefixed Vercel Storage / Upstash environment variables automatically
+  const envKeys = Object.keys(process.env);
+  for (const key of envKeys) {
+    if (key.endsWith('_KV_REST_API_URL')) {
+      const prefix = key.slice(0, -'_KV_REST_API_URL'.length);
+      const u = (process.env[key] || '').trim();
+      const t = (process.env[`${prefix}_KV_REST_API_TOKEN`] || '').trim();
+      if (u && t) return { url: u, token: t };
+    }
+    if (key.endsWith('_UPSTASH_REDIS_REST_URL')) {
+      const prefix = key.slice(0, -'_UPSTASH_REDIS_REST_URL'.length);
+      const u = (process.env[key] || '').trim();
+      const t = (process.env[`${prefix}_UPSTASH_REDIS_REST_TOKEN`] || '').trim();
+      if (u && t) return { url: u, token: t };
+    }
+    if (key.endsWith('_REDIS_REST_URL')) {
+      const prefix = key.slice(0, -'_REDIS_REST_URL'.length);
+      const u = (process.env[key] || '').trim();
+      const t = (process.env[`${prefix}_REDIS_REST_TOKEN`] || '').trim();
+      if (u && t) return { url: u, token: t };
+    }
+  }
+
+  return { url: '', token: '' };
 }
 
 export function isRedisConfigured() {
   const { url, token } = resolveRedisEnv();
   return Boolean(url && token);
+}
+
+export function getStorageMode() {
+  if (isRedisConfigured()) return 'upstash-redis';
+  if (process.env.VERCEL || process.env.VERCEL_ENV) return 'local-ephemeral';
+  return 'local-disk';
 }
 
 export function parseRedisValue(value) {
@@ -41,24 +75,45 @@ export function parseRedisValue(value) {
   return value;
 }
 
-const localStorePath = path.resolve(process.cwd(), 'data', 'redis-local.json');
+function getLocalStorePath() {
+  if (process.env.VERCEL || process.env.VERCEL_ENV) {
+    return '/tmp/hsbc-redis-local.json';
+  }
+  return path.resolve(process.cwd(), 'data', 'redis-local.json');
+}
 
 function readLocalStore() {
+  const filePath = getLocalStorePath();
   try {
-    if (!fs.existsSync(localStorePath)) return {};
-    const raw = fs.readFileSync(localStorePath, 'utf-8');
-    return raw ? JSON.parse(raw) : {};
+    if (fs.existsSync(filePath)) {
+      const raw = fs.readFileSync(filePath, 'utf-8');
+      const parsed = raw ? JSON.parse(raw) : {};
+      for (const [k, v] of Object.entries(parsed)) {
+        memoryEphemeralStore.set(k, v);
+      }
+      return parsed;
+    }
   } catch {
-    return {};
+    // Fall back to in-memory map
   }
+  return Object.fromEntries(memoryEphemeralStore.entries());
 }
 
 function writeLocalStore(data) {
-  const dir = path.dirname(localStorePath);
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  memoryEphemeralStore.clear();
+  for (const [k, v] of Object.entries(data)) {
+    memoryEphemeralStore.set(k, v);
   }
-  fs.writeFileSync(localStorePath, JSON.stringify(data, null, 2), 'utf-8');
+  const filePath = getLocalStorePath();
+  try {
+    const dir = path.dirname(filePath);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8');
+  } catch {
+    // Non-fatal if filesystem is read-only; memoryEphemeralStore retains data
+  }
 }
 
 export function getRedisClient() {
@@ -67,19 +122,10 @@ export function getRedisClient() {
   if (url && token) {
     const key = `${url}::${token}`;
     if (!cachedUpstash || cachedKey !== key) {
-      cachedUpstash =
-        process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN && !process.env.KV_REST_API_URL
-          ? Redis.fromEnv()
-          : new Redis({ url, token });
+      cachedUpstash = new Redis({ url, token });
       cachedKey = key;
     }
     return cachedUpstash;
-  }
-
-  if (process.env.VERCEL || process.env.VERCEL_ENV) {
-    const err = new Error(MISSING_REDIS_ERROR);
-    err.statusCode = 500;
-    throw err;
   }
 
   return {

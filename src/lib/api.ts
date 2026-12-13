@@ -61,6 +61,14 @@ import {
   requestPasswordReset,
 } from './authService.ts';
 import {
+  isFreeModeActive,
+  setFreeModeActive,
+  getActiveFreeUser,
+  mergeFreeUserRecord,
+  syncFreeUser,
+  clearActiveFreeUser,
+} from './freeLocalStore.ts';
+import {
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_WALLETS,
   generateCustomerId,
@@ -93,17 +101,34 @@ export function setSyncedUserSnapshot(user: User | null): void {
 }
 
 async function syncSnapshotToRedis(patch: Partial<User>): Promise<User | null> {
+  if (isFreeModeActive()) {
+    const localUpdated = syncFreeUser(patch, syncedUserSnapshot);
+    if (localUpdated) {
+      syncedUserSnapshot = localUpdated;
+    }
+    if (authStorage.getToken()?.startsWith('free-session-')) {
+      return syncedUserSnapshot;
+    }
+  }
   try {
-    const res = await serverFetch<{ user: User; syncedAt: string }>('/api/user/sync', {
-      method: 'POST',
-      body: JSON.stringify(patch),
-    });
+    const res = await serverFetch<{ user: User; syncedAt: string; storageMode?: string }>(
+      '/api/user/sync',
+      {
+        method: 'POST',
+        body: JSON.stringify(patch),
+      }
+    );
     if (res?.user) {
-      syncedUserSnapshot = res.user;
-      return res.user;
+      if (res.storageMode === 'local-ephemeral') {
+        setFreeModeActive(true);
+        syncedUserSnapshot = mergeFreeUserRecord(res.user);
+      } else {
+        syncedUserSnapshot = res.user;
+      }
+      return syncedUserSnapshot;
     }
   } catch {
-    // Non-blocking when offline or unauthenticated
+    // Non-blocking when offline or on unlinked serverless cold start
   }
   return syncedUserSnapshot;
 }
@@ -353,14 +378,40 @@ export const api = {
   },
 
   syncUser: async (patch: Partial<User>): Promise<{ user: User; syncedAt: string }> => {
-    const res = await serverFetch<{ user: User; syncedAt: string }>('/api/user/sync', {
-      method: 'POST',
-      body: JSON.stringify(patch),
-    });
-    if (res?.user) {
-      syncedUserSnapshot = res.user;
+    let localUpdated: User | null = null;
+    if (isFreeModeActive()) {
+      localUpdated = syncFreeUser(patch, syncedUserSnapshot);
+      if (localUpdated) syncedUserSnapshot = localUpdated;
+      if (authStorage.getToken()?.startsWith('free-session-') && localUpdated) {
+        return {
+          user: localUpdated,
+          syncedAt: localUpdated.updatedAt || new Date().toISOString(),
+        };
+      }
     }
-    return res;
+    try {
+      const res = await serverFetch<{ user: User; syncedAt: string; storageMode?: string }>(
+        '/api/user/sync',
+        {
+          method: 'POST',
+          body: JSON.stringify(patch),
+        }
+      );
+      if (res?.user) {
+        if (res.storageMode === 'local-ephemeral') {
+          setFreeModeActive(true);
+          syncedUserSnapshot = mergeFreeUserRecord(res.user);
+          return { user: syncedUserSnapshot, syncedAt: res.syncedAt };
+        }
+        syncedUserSnapshot = res.user;
+      }
+      return res;
+    } catch (err) {
+      if (isFreeModeActive() && localUpdated) {
+        return { user: localUpdated, syncedAt: localUpdated.updatedAt || new Date().toISOString() };
+      }
+      throw err;
+    }
   },
 
   getAdminAuthStatus: async (): Promise<AdminAuthStatus> =>
@@ -407,16 +458,35 @@ export const api = {
 
   logout: async () => {
     await serverFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    clearActiveFreeUser();
     authStorage.clearToken();
     authStorage.clearMode();
     syncedUserSnapshot = null;
   },
 
   getMe: async (): Promise<{ user: User }> => {
-    const res = await serverFetch<{ user: User }>('/api/auth/me');
-    authStorage.setMode('backend');
-    syncedUserSnapshot = res.user;
-    return res;
+    try {
+      const res = await serverFetch<{ user: User; storageMode?: string }>('/api/auth/me');
+      authStorage.setMode('backend');
+      if (res.storageMode === 'local-ephemeral') {
+        setFreeModeActive(true);
+        syncedUserSnapshot = mergeFreeUserRecord(res.user);
+        return { user: syncedUserSnapshot };
+      }
+      setFreeModeActive(false);
+      syncedUserSnapshot = res.user;
+      return { user: res.user };
+    } catch (err) {
+      if (isFreeModeActive()) {
+        const freeUser = getActiveFreeUser();
+        if (freeUser) {
+          authStorage.setMode('backend');
+          syncedUserSnapshot = freeUser;
+          return { user: freeUser };
+        }
+      }
+      throw err;
+    }
   },
 
   updateProfile: async (updates: {
@@ -1457,6 +1527,9 @@ export const api = {
   ): (() => void) => {
     let active = true;
     const check = async () => {
+      if (isFreeModeActive() && authStorage.getToken()?.startsWith('free-session-')) {
+        return;
+      }
       try {
         const res = await serverFetch<{ user: User }>('/api/auth/me');
         if (active && res.user?.status === 'SUSPENDED') {

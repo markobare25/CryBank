@@ -139,6 +139,7 @@ const SILENT_401_PATHS = new Set([
   '/api/auth/me',
   '/api/auth/login',
   '/api/auth/register',
+  '/api/user/sync',
   '/api/admin/auth/me',
   '/api/admin/auth/login',
   '/api/admin/auth/setup',

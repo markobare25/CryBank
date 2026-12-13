@@ -1,4 +1,4 @@
-import { isRedisConfigured } from './_lib/redis.js';
+import { isRedisConfigured, getStorageMode } from './_lib/redis.js';
 
 export default async function handler(req, res) {
   res.setHeader('Content-Type', 'application/json');
@@ -6,6 +6,7 @@ export default async function handler(req, res) {
     ok: true,
     status: 'healthy',
     redisConfigured: isRedisConfigured(),
+    storageMode: getStorageMode(),
     timestamp: new Date().toISOString(),
   });
 }

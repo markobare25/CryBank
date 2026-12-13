@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
+import { getRedisClient, getStorageMode, parseRedisValue } from '../_lib/redis.js';
 import {
   normalizeEmail,
   isValidEmail,
@@ -20,6 +20,8 @@ export async function handleRegister(req, res) {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
   }
+
+  const storageMode = getStorageMode();
 
   try {
     const body = await readJsonBody(req);
@@ -68,6 +70,7 @@ export async function handleRegister(req, res) {
     if (existingByEmail || existingByPhone) {
       return res.status(409).json({
         error: 'This email or phone number is already registered.',
+        storageMode,
       });
     }
 
@@ -137,14 +140,14 @@ export async function handleRegister(req, res) {
     return res.status(200).json({
       user: safeUser,
       token,
+      storageMode,
       message: 'Account successfully registered.',
     });
   } catch (err) {
     console.error('Register error:', err);
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
-    const message =
-      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
-    return res.status(status).json({ error: message });
+    const message = err?.message && err.message.trim().length > 0 ? err.message : 'Server registration error.';
+    return res.status(status).json({ error: message, storageMode });
   }
 }
 
