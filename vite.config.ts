@@ -97,7 +97,7 @@ export default defineConfig(() => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: /^https:\/\/.*(googleapis|firebaseio|firebaseapp)\.com\/.*/i,
+              urlPattern: /^https:\/\/.*(googleapis|firebaseio|firebaseapp|supabase)\.co(m|\.in)?\/.*/i,
               handler: 'NetworkOnly',
             },
             {

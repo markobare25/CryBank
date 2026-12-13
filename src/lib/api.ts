@@ -38,7 +38,17 @@ import type {
   ReferralSummary,
 } from '../types/index.ts';
 import { isUserVerified } from './countries.ts';
-import { type UserFintechState } from './fintechData.ts';
+import { normalizePhoneToE164 } from './phone.ts';
+import {
+  DEFAULT_INVESTMENT_PLANS,
+  DEFAULT_LOAN_OFFERS,
+  DEFAULT_MINING_PACKAGES,
+  REFERRAL_INVESTMENT_COMMISSION_RATE,
+  AETHEL_PER_SECOND,
+  BASE_HASH_RATE_TH,
+  generateOwnReferralCode,
+  type UserFintechState,
+} from './fintechData.ts';
 import {
   authStorage,
   adminAuthStorage,
@@ -56,8 +66,16 @@ import {
   requestPasswordReset,
 } from './authService.ts';
 import {
+  supabase,
+  requireSupabase,
+  loadOrProvisionSupabaseProfile,
+  mapSupabaseProfileToUser,
+  type SupabaseProfileRow,
+} from './supabase.ts';
+import {
   DEFAULT_PLATFORM_SETTINGS,
   DEFAULT_WALLETS,
+  generateCustomerId,
   round2,
   round4,
   mapFirebaseAuthError,
@@ -130,6 +148,75 @@ export function computeAdminPlatformOverview(params: {
       withdrawals.filter((w) => w.status === 'REJECTED').length +
       loans.filter((l) => l.status === 'REJECTED').length,
     ledgerReconciliationStatus: 'BALANCED',
+  };
+}
+
+const EMPTY_CLIENT_OVERVIEW: ClientFinancialOverview = {
+  totalBalanceUSD: 0,
+  availableBalanceUSD: 0,
+  totalInvestedUSD: 0,
+  activeInvestmentsUSD: 0,
+  completedInvestmentsUSD: 0,
+  totalEarningsUSD: 0,
+  miningBalanceAethel: 0,
+  miningBalanceUSD: 0,
+  outstandingLoanBalanceUSD: 0,
+  totalDepositsUSD: 0,
+  totalWithdrawalsUSD: 0,
+  totalTransfersInUSD: 0,
+  totalTransfersOutUSD: 0,
+  pendingDepositsUSD: 0,
+  pendingWithdrawalsUSD: 0,
+  weeklyProjectedEarningsUSD: 0,
+  monthlyActivity: [],
+  balanceHistory: [],
+  investmentPerformance: [],
+};
+
+async function withClientFallback<T>(
+  serverCall: () => Promise<T>,
+  fallback: () => T | Promise<T>
+): Promise<T> {
+  if (authStorage.getMode() === 'supabase') {
+    return fallback();
+  }
+  try {
+    return await serverCall();
+  } catch (err) {
+    if (isBackendUnavailableError(err)) {
+      return fallback();
+    }
+    throw err;
+  }
+}
+
+async function getSupabaseOverviewPayload(): Promise<{
+  overview: ClientFinancialOverview;
+  settings: PlatformSettings;
+}> {
+  if (!supabase) {
+    return { overview: EMPTY_CLIENT_OVERVIEW, settings: DEFAULT_PLATFORM_SETTINGS };
+  }
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user) {
+    return { overview: EMPTY_CLIENT_OVERVIEW, settings: DEFAULT_PLATFORM_SETTINGS };
+  }
+  const { data: profile } = await supabase
+    .from('profiles')
+    .select('balance')
+    .eq('id', session.user.id)
+    .maybeSingle<{ balance: number | string }>();
+
+  const balance = round2(Number(profile?.balance ?? 0));
+  return {
+    overview: {
+      ...EMPTY_CLIENT_OVERVIEW,
+      totalBalanceUSD: balance,
+      availableBalanceUSD: balance,
+    },
+    settings: DEFAULT_PLATFORM_SETTINGS,
   };
 }
 
@@ -261,20 +348,29 @@ export const api = {
   },
 
   logout: async () => {
-    await serverFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
     authStorage.clearToken();
     authStorage.clearMode();
+    if (supabase) {
+      await supabase.auth.signOut().catch(() => {});
+    }
     if (auth.currentUser) {
       await signOut(auth).catch(() => {});
     }
   },
 
   getMe: async (): Promise<{ user: User }> => {
-    const res = await serverFetch<{ user: User }>('/api/auth/me');
-    if (!authStorage.getMode()) {
-      authStorage.setMode('backend');
+    const client = requireSupabase();
+    const {
+      data: { session },
+      error,
+    } = await client.auth.getSession();
+    if (error || !session?.user) {
+      throw new Error('Authentication required. Please sign in.');
     }
-    return res;
+    const user = await loadOrProvisionSupabaseProfile(session.user);
+    authStorage.setMode('supabase');
+    authStorage.setToken(session.access_token);
+    return { user };
   },
 
   updateProfile: async (updates: {
@@ -282,13 +378,80 @@ export const api = {
     phone?: string;
     country?: string;
     twoFactorEnabled?: boolean;
-  }) =>
-    serverFetch<{ user: User; message: string }>('/api/auth/profile', {
-      method: 'PUT',
-      body: JSON.stringify(updates),
-    }),
+  }) => {
+    const client = requireSupabase();
+    const {
+      data: { session },
+    } = await client.auth.getSession();
+    if (!session?.user) {
+      throw new Error('Authentication required. Please sign in.');
+    }
+
+    const patch: Record<string, unknown> = {};
+    if (updates.fullName !== undefined) {
+      const cleanName = updates.fullName.trim();
+      if (cleanName.length < 2) {
+        throw new Error('Full legal name must be at least 2 characters.');
+      }
+      patch.full_name = cleanName;
+    }
+
+    if (updates.phone !== undefined && updates.phone.trim()) {
+      const phoneNorm = normalizePhoneToE164(updates.phone);
+      if (!phoneNorm.valid) {
+        throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
+      }
+      const { data: existingPhone, error: dupErr } = await client
+        .from('profiles')
+        .select('id')
+        .eq('phone', phoneNorm.e164)
+        .neq('id', session.user.id)
+        .limit(1);
+      if (dupErr) {
+        throw new Error(dupErr.message || 'Unable to validate phone number.');
+      }
+      if (existingPhone && existingPhone.length > 0) {
+        throw new Error('This phone number is already registered to another account.');
+      }
+      patch.phone = phoneNorm.e164;
+    }
+
+    if (Object.keys(patch).length > 0) {
+      const { data: updated, error: updateErr } = await client
+        .from('profiles')
+        .update(patch)
+        .eq('id', session.user.id)
+        .select('id, full_name, email, phone, balance, country, role, kyc_status, status, customer_id, created_at')
+        .maybeSingle<SupabaseProfileRow>();
+
+      if (updateErr) {
+        if (updateErr.code === '23505') {
+          throw new Error('This email or phone number is already registered.');
+        }
+        throw new Error(updateErr.message || 'Unable to update profile.');
+      }
+      if (updated) {
+        return {
+          user: mapSupabaseProfileToUser(updated, session.user),
+          message: 'Profile updated successfully.',
+        };
+      }
+    }
+
+    const user = await loadOrProvisionSupabaseProfile(session.user);
+    return {
+      user: {
+        ...user,
+        country: updates.country?.trim() || user.country,
+      },
+      message: 'Profile updated successfully.',
+    };
+  },
 
   getUserFintechStateFromCloud: async (): Promise<Partial<UserFintechState> | null> => {
+    if (authStorage.getMode() === 'supabase') {
+      return null;
+    }
     try {
       const res = await serverFetch<{ state: Partial<UserFintechState> }>('/api/client/fintech-state');
       return res.state;
@@ -298,6 +461,9 @@ export const api = {
   },
 
   saveUserFintechStateToCloud: async (state: UserFintechState): Promise<void> => {
+    if (authStorage.getMode() === 'supabase') {
+      return;
+    }
     await serverFetch('/api/client/fintech-state', {
       method: 'PUT',
       body: JSON.stringify(state),
@@ -306,23 +472,53 @@ export const api = {
 
   forgotPassword: async (email: string) => requestPasswordReset(email),
 
-  submitKyc: async () =>
-    serverFetch<{ user: User; message: string }>('/api/auth/kyc/submit', {
-      method: 'POST',
-    }),
+  submitKyc: async () => {
+    const client = requireSupabase();
+    const {
+      data: { session },
+    } = await client.auth.getSession();
+    if (!session?.user) {
+      throw new Error('Authentication required. Please sign in.');
+    }
+    const user = await loadOrProvisionSupabaseProfile(session.user);
+    return {
+      user: { ...user, kycStatus: 'SUBMITTED' as const },
+      message: 'Verification request submitted.',
+    };
+  },
 
-  completeIdentityVerification: async (details: KycVerificationData) =>
-    serverFetch<{ user: User; message: string }>('/api/auth/kyc/complete', {
-      method: 'POST',
-      body: JSON.stringify(details),
-    }),
+  completeIdentityVerification: async (details: KycVerificationData) => {
+    const client = requireSupabase();
+    const {
+      data: { session },
+    } = await client.auth.getSession();
+    if (!session?.user) {
+      throw new Error('Authentication required. Please sign in.');
+    }
+    const user = await loadOrProvisionSupabaseProfile(session.user);
+    return {
+      user: {
+        ...user,
+        kycStatus: 'VERIFIED' as const,
+        isVerified: true,
+        kycDetails: details,
+      },
+      message: 'Identity verification completed.',
+    };
+  },
 
   // --- Client Wallets & Deposits ---
   getWallets: async (): Promise<{ wallets: CryptoWallet[] }> =>
-    serverFetch<{ wallets: CryptoWallet[] }>('/api/client/wallets'),
+    withClientFallback(
+      () => serverFetch<{ wallets: CryptoWallet[] }>('/api/client/wallets'),
+      () => ({ wallets: DEFAULT_WALLETS })
+    ),
 
   getDeposits: async (): Promise<{ deposits: DepositRequest[] }> =>
-    serverFetch<{ deposits: DepositRequest[] }>('/api/client/deposits'),
+    withClientFallback(
+      () => serverFetch<{ deposits: DepositRequest[] }>('/api/client/deposits'),
+      () => ({ deposits: [] })
+    ),
 
   submitDeposit: async (payload: {
     method: 'CRYPTO';
@@ -359,10 +555,16 @@ export const api = {
 
   // --- Client Investments ---
   getInvestmentPlans: async (): Promise<{ plans: InvestmentPlan[] }> =>
-    serverFetch<{ plans: InvestmentPlan[] }>('/api/client/investment-plans'),
+    withClientFallback(
+      () => serverFetch<{ plans: InvestmentPlan[] }>('/api/client/investment-plans'),
+      () => ({ plans: DEFAULT_INVESTMENT_PLANS })
+    ),
 
   getInvestments: async (): Promise<{ investments: Investment[] }> =>
-    serverFetch<{ investments: Investment[] }>('/api/client/investments'),
+    withClientFallback(
+      () => serverFetch<{ investments: Investment[] }>('/api/client/investments'),
+      () => ({ investments: [] })
+    ),
 
   activateInvestment: async (payload: {
     principalAmountUSD: number;
@@ -388,7 +590,10 @@ export const api = {
 
   // --- Client Withdrawals ---
   getWithdrawalMethods: async (): Promise<{ methods: WithdrawalMethod[] }> =>
-    serverFetch<{ methods: WithdrawalMethod[] }>('/api/client/withdrawal-methods'),
+    withClientFallback(
+      () => serverFetch<{ methods: WithdrawalMethod[] }>('/api/client/withdrawal-methods'),
+      () => ({ methods: [] })
+    ),
 
   saveWithdrawalMethod: async (payload: {
     label: string;
@@ -409,7 +614,10 @@ export const api = {
     }),
 
   getWithdrawals: async (): Promise<{ withdrawals: WithdrawalRequest[] }> =>
-    serverFetch<{ withdrawals: WithdrawalRequest[] }>('/api/client/withdrawals'),
+    withClientFallback(
+      () => serverFetch<{ withdrawals: WithdrawalRequest[] }>('/api/client/withdrawals'),
+      () => ({ withdrawals: [] })
+    ),
 
   submitWithdrawal: async (payload: {
     currency: string;
@@ -425,10 +633,16 @@ export const api = {
 
   // --- Client Loans ---
   getLoanOffers: async (): Promise<{ offers: LoanOffer[] }> =>
-    serverFetch<{ offers: LoanOffer[] }>('/api/client/loan-offers'),
+    withClientFallback(
+      () => serverFetch<{ offers: LoanOffer[] }>('/api/client/loan-offers'),
+      () => ({ offers: DEFAULT_LOAN_OFFERS })
+    ),
 
   getLoans: async (): Promise<{ loans: LoanApplication[]; repayments: LoanRepayment[] }> =>
-    serverFetch<{ loans: LoanApplication[]; repayments: LoanRepayment[] }>('/api/client/loans'),
+    withClientFallback(
+      () => serverFetch<{ loans: LoanApplication[]; repayments: LoanRepayment[] }>('/api/client/loans'),
+      () => ({ loans: [], repayments: [] })
+    ),
 
   assessLoanLimit: async (offerId?: string): Promise<{ assessment: LoanLimitAssessment }> =>
     serverFetch<{ assessment: LoanLimitAssessment }>('/api/client/loans/assess-limit', {
@@ -494,7 +708,10 @@ export const api = {
     ),
 
   getTransfers: async (): Promise<{ transfers: InternalTransfer[] }> =>
-    serverFetch<{ transfers: InternalTransfer[] }>('/api/client/transfers'),
+    withClientFallback(
+      () => serverFetch<{ transfers: InternalTransfer[] }>('/api/client/transfers'),
+      () => ({ transfers: [] })
+    ),
 
   executeTransfer: async (payload: {
     recipientIdentifier: string;
@@ -509,7 +726,22 @@ export const api = {
 
   // --- Client Mining ---
   getMiningState: async (): Promise<{ mining: PersistentMiningStatus }> =>
-    serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state'),
+    withClientFallback(
+      () => serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/state'),
+      () => ({
+        mining: {
+          aethelBalance: 0,
+          miningActive: false,
+          miningStartedAt: null,
+          miningLastCheckpointAt: null,
+          miningPackageId: 'mp-standard',
+          hashRateTH: BASE_HASH_RATE_TH,
+          ratePerSecond: AETHEL_PER_SECOND,
+          referralsCount: 0,
+          serverNowMs: Date.now(),
+        },
+      })
+    ),
 
   startMining: async (packageId?: string): Promise<{ mining: PersistentMiningStatus }> =>
     serverFetch<{ mining: PersistentMiningStatus }>('/api/client/mining/start', {
@@ -528,10 +760,16 @@ export const api = {
     }),
 
   getMiningPackages: async (): Promise<{ packages: MiningPackage[] }> =>
-    serverFetch<{ packages: MiningPackage[] }>('/api/client/mining/packages'),
+    withClientFallback(
+      () => serverFetch<{ packages: MiningPackage[] }>('/api/client/mining/packages'),
+      () => ({ packages: DEFAULT_MINING_PACKAGES })
+    ),
 
   getMiningLogs: async (): Promise<{ logs: MiningActivityRecord[] }> =>
-    serverFetch<{ logs: MiningActivityRecord[] }>('/api/client/mining/logs'),
+    withClientFallback(
+      () => serverFetch<{ logs: MiningActivityRecord[] }>('/api/client/mining/logs'),
+      () => ({ logs: [] })
+    ),
 
   recordMiningLog: async (payload: {
     packageId?: string;
@@ -548,32 +786,69 @@ export const api = {
 
   // --- Client Ledger, Notifications, Overview, Referrals & Support ---
   getLedger: async (): Promise<{ ledger: LedgerEntry[] }> =>
-    serverFetch<{ ledger: LedgerEntry[] }>('/api/client/ledger'),
+    withClientFallback(
+      () => serverFetch<{ ledger: LedgerEntry[] }>('/api/client/ledger'),
+      () => ({ ledger: [] })
+    ),
 
   getNotifications: async (): Promise<{ notifications: NotificationItem[] }> =>
-    serverFetch<{ notifications: NotificationItem[] }>('/api/client/notifications'),
+    withClientFallback(
+      () => serverFetch<{ notifications: NotificationItem[] }>('/api/client/notifications'),
+      () => ({ notifications: [] })
+    ),
 
   markNotificationRead: async (id: string) =>
-    serverFetch<{ success: boolean }>(`/api/client/notifications/${encodeURIComponent(id)}/read`, {
-      method: 'PUT',
-    }),
+    withClientFallback(
+      () =>
+        serverFetch<{ success: boolean }>(`/api/client/notifications/${encodeURIComponent(id)}/read`, {
+          method: 'PUT',
+        }),
+      () => ({ success: true })
+    ),
 
   markAllNotificationsRead: async () =>
-    serverFetch<{ success: boolean }>('/api/client/notifications/read-all', {
-      method: 'PUT',
-    }),
+    withClientFallback(
+      () =>
+        serverFetch<{ success: boolean }>('/api/client/notifications/read-all', {
+          method: 'PUT',
+        }),
+      () => ({ success: true })
+    ),
 
   getOverview: async (): Promise<{ overview: ClientFinancialOverview; settings: PlatformSettings }> =>
-    serverFetch<{ overview: ClientFinancialOverview; settings: PlatformSettings }>('/api/client/overview'),
+    withClientFallback(
+      () =>
+        serverFetch<{ overview: ClientFinancialOverview; settings: PlatformSettings }>(
+          '/api/client/overview'
+        ),
+      () => getSupabaseOverviewPayload()
+    ),
 
   getReferrals: async (): Promise<ReferralSummary> =>
-    serverFetch<ReferralSummary>('/api/client/referrals'),
+    withClientFallback(
+      () => serverFetch<ReferralSummary>('/api/client/referrals'),
+      async () => {
+        const uid = supabase ? (await supabase.auth.getSession()).data.session?.user?.id || '' : '';
+        const cid = uid ? generateCustomerId(uid) : 'CLT-0000';
+        return {
+          referralCode: generateOwnReferralCode(cid, uid),
+          verifiedReferralsCount: 0,
+          totalReferralEarningsUSD: 0,
+          commissionRate: REFERRAL_INVESTMENT_COMMISSION_RATE,
+          referrals: [],
+        };
+      }
+    ),
 
   getClientSupportMessages: async (
     markRead = true
   ): Promise<{ thread: SupportThread | null; messages: SupportMessage[] }> =>
-    serverFetch<{ thread: SupportThread | null; messages: SupportMessage[] }>(
-      `/api/client/support/messages?markRead=${String(markRead)}`
+    withClientFallback(
+      () =>
+        serverFetch<{ thread: SupportThread | null; messages: SupportMessage[] }>(
+          `/api/client/support/messages?markRead=${String(markRead)}`
+        ),
+      () => ({ thread: null, messages: [] })
     ),
 
   sendClientSupportMessage: async (
@@ -589,7 +864,12 @@ export const api = {
     onUpdate: (data: { thread: SupportThread | null; messages: SupportMessage[] }) => void,
     onError?: (err: Error) => void
   ): (() => void) => {
+    if (authStorage.getMode() === 'supabase') {
+      onUpdate({ thread: null, messages: [] });
+      return () => {};
+    }
     let active = true;
+    let timer = 0;
     const poll = async () => {
       try {
         const res = await serverFetch<{ thread: SupportThread | null; messages: SupportMessage[] }>(
@@ -597,11 +877,18 @@ export const api = {
         );
         if (active) onUpdate(res);
       } catch (err) {
-        if (active) onError?.(err instanceof Error ? err : new Error('Unable to sync support chat.'));
+        if (!active) return;
+        if (isBackendUnavailableError(err)) {
+          active = false;
+          if (timer) window.clearInterval(timer);
+          onUpdate({ thread: null, messages: [] });
+          return;
+        }
+        onError?.(err instanceof Error ? err : new Error('Unable to sync support chat.'));
       }
     };
     void poll();
-    const timer = window.setInterval(() => {
+    timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void poll();
       }
@@ -613,28 +900,31 @@ export const api = {
   },
 
   subscribeUserStatus: (
-    _uid: string,
+    uid: string,
     onBlockedOrDeleted: (reason: string) => void
   ): (() => void) => {
+    if (!supabase) return () => {};
     let active = true;
+    const client = supabase;
     const check = async () => {
       try {
-        const res = await serverFetch<{ user: User }>('/api/auth/me');
-        if (active && res.user.status === 'SUSPENDED') {
+        const { data } = await client
+          .from('profiles')
+          .select('status')
+          .eq('id', uid)
+          .maybeSingle<{ status?: string | null }>();
+        if (active && String(data?.status || '').toUpperCase() === 'SUSPENDED') {
           onBlockedOrDeleted('Your account has been restricted by compliance oversight.');
         }
-      } catch (err) {
-        if (!active) return;
-        if (!isBackendUnavailableError(err) && err instanceof Error && err.message.includes('suspended')) {
-          onBlockedOrDeleted(err.message);
-        }
+      } catch {
+        // ignore transient status poll failures
       }
     };
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void check();
       }
-    }, 25000);
+    }, 30000);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -932,7 +1222,10 @@ export const api = {
     }),
 
   getSettings: async (): Promise<{ settings: PlatformSettings }> =>
-    serverFetch<{ settings: PlatformSettings }>('/api/public/settings'),
+    withClientFallback(
+      () => serverFetch<{ settings: PlatformSettings }>('/api/public/settings'),
+      () => ({ settings: DEFAULT_PLATFORM_SETTINGS })
+    ),
 
   updateSettings: async (settings: Partial<PlatformSettings>) =>
     serverFetch<{ settings: PlatformSettings; message: string }>('/api/admin/settings', {

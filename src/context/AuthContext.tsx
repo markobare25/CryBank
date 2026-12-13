@@ -8,6 +8,13 @@ import {
   onAdminSessionRevoked,
   isBackendUnavailableError,
 } from '../lib/api.ts';
+import { supabase, loadOrProvisionSupabaseProfile } from '../lib/supabase.ts';
+
+export interface RegisterOutcome {
+  user: User | null;
+  requiresEmailConfirmation?: boolean;
+  message: string;
+}
 
 interface AuthContextType {
   user: User | null;
@@ -33,7 +40,7 @@ interface AuthContextType {
     referralCode?: string;
     termsAccepted?: boolean;
     privacyAccepted?: boolean;
-  }) => Promise<User>;
+  }) => Promise<RegisterOutcome>;
   forgotPassword: (email: string) => Promise<string>;
   logout: () => Promise<void>;
   adminLogout: () => Promise<void>;
@@ -55,6 +62,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const refreshUser = useCallback(async () => {
+    if (!supabase) {
+      setIsLoading(false);
+      return;
+    }
     try {
       const res = await api.getMe();
       if (res.user.status === 'SUSPENDED') {
@@ -90,75 +101,103 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Restore client and admin sessions via signed HttpOnly cookies on startup / reload
+  // Restore client session via Supabase Auth + onAuthStateChange and admin session via admin route
   useEffect(() => {
     let mounted = true;
 
-    const restoreSessions = async () => {
+    const syncSupabaseSession = async (session: { access_token: string; user: any } | null) => {
+      if (!mounted) return;
+      if (!session?.user) {
+        authStorage.clearToken();
+        authStorage.clearMode();
+        setUser(null);
+        setIsLoading(false);
+        return;
+      }
+      try {
+        const profileUser = await loadOrProvisionSupabaseProfile(session.user);
+        if (!mounted) return;
+        if (profileUser.status === 'SUSPENDED') {
+          await supabase?.auth.signOut().catch(() => {});
+          authStorage.clearToken();
+          authStorage.clearMode();
+          setUser(null);
+          setBlockedNotice('Your account has been restricted by compliance oversight.');
+        } else {
+          authStorage.setMode('supabase');
+          authStorage.setToken(session.access_token);
+          setUser(profileUser);
+        }
+      } catch {
+        if (mounted) {
+          authStorage.clearToken();
+          authStorage.clearMode();
+          setUser(null);
+        }
+      } finally {
+        if (mounted) setIsLoading(false);
+      }
+    };
+
+    let unsubscribeAuth: (() => void) | undefined;
+
+    if (supabase) {
+      supabase.auth
+        .getSession()
+        .then(({ data }) => syncSupabaseSession(data.session))
+        .catch(() => {
+          if (mounted) {
+            setUser(null);
+            setIsLoading(false);
+          }
+        });
+
+      const { data: subscriptionData } = supabase.auth.onAuthStateChange((_event, session) => {
+        void syncSupabaseSession(session);
+      });
+      unsubscribeAuth = () => subscriptionData.subscription.unsubscribe();
+    } else {
+      setUser(null);
+      setIsLoading(false);
+    }
+
+    const restoreAdmin = async () => {
       const isAdminPath =
         typeof window !== 'undefined' &&
         (window.location.pathname === '/admin' || window.location.pathname.startsWith('/admin/'));
-
-      const clientPromise = (async () => {
-        try {
-          const res = await api.getMe();
-          if (!mounted) return;
-          if (res.user.status === 'SUSPENDED') {
-            await api.logout();
-            if (mounted) {
-              setUser(null);
-              setBlockedNotice('Your account has been restricted by compliance oversight.');
-            }
-          } else {
-            setUser(res.user);
-          }
-        } catch {
-          if (mounted) {
-            authStorage.clearToken();
-            authStorage.clearMode();
-            setUser(null);
-          }
-        } finally {
-          if (mounted) setIsLoading(false);
-        }
-      })();
-
-      const adminPromise = (async () => {
-        if (!isAdminPath && !adminAuthStorage.getToken()) {
-          if (mounted) setIsAdminLoading(false);
+      if (!isAdminPath && !adminAuthStorage.getToken()) {
+        if (mounted) setIsAdminLoading(false);
+        return;
+      }
+      try {
+        const redirectRes = await api.consumeAdminGoogleRedirect().catch(() => null);
+        if (mounted && redirectRes?.user) {
+          setAdminUser(redirectRes.user);
+          setIsAdminAuthenticated(true);
+          setIsAdminLoading(false);
           return;
         }
-        try {
-          const redirectRes = await api.consumeAdminGoogleRedirect().catch(() => null);
-          if (mounted && redirectRes?.user) {
-            setAdminUser(redirectRes.user);
-            setIsAdminAuthenticated(true);
-            setIsAdminLoading(false);
-            return;
-          }
-          const adminRes = await api.getAdminMe();
-          if (mounted) {
-            setAdminUser(adminRes.user);
-            setIsAdminAuthenticated(true);
-          }
-        } catch {
-          if (mounted) {
-            adminAuthStorage.clearAll();
-            setAdminUser(null);
-            setIsAdminAuthenticated(false);
-          }
-        } finally {
-          if (mounted) setIsAdminLoading(false);
+        const adminRes = await api.getAdminMe();
+        if (mounted) {
+          setAdminUser(adminRes.user);
+          setIsAdminAuthenticated(true);
         }
-      })();
-
-      await Promise.all([clientPromise, adminPromise]);
+      } catch {
+        if (mounted) {
+          adminAuthStorage.clearAll();
+          setAdminUser(null);
+          setIsAdminAuthenticated(false);
+        }
+      } finally {
+        if (mounted) setIsAdminLoading(false);
+      }
     };
 
-    void restoreSessions();
+    void restoreAdmin();
 
     return () => {
       mounted = false;
+      unsubscribeAuth?.();
     };
   }, []);
 
@@ -228,11 +267,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     referralCode?: string;
     termsAccepted?: boolean;
     privacyAccepted?: boolean;
-  }): Promise<User> => {
+  }): Promise<RegisterOutcome> => {
     setBlockedNotice(null);
     const res = await api.register(payload);
-    setUser(res.user);
-    return res.user;
+    if (res.user) {
+      setUser(res.user);
+    }
+    return {
+      user: res.user,
+      requiresEmailConfirmation: res.requiresEmailConfirmation,
+      message: res.message,
+    };
   };
 
   const forgotPassword = async (email: string): Promise<string> => {

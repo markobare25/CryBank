@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { COUNTRIES, validateStrongPassword } from '../../lib/countries.ts';
 import { normalizePhoneToE164 } from '../../lib/phone.ts';
+import { isSupabaseConfigured, SUPABASE_SETUP_MESSAGE } from '../../lib/supabase.ts';
 import { CountryRegionSelect } from '../common/CountryRegionSelect.tsx';
 import {
   Lock,
@@ -58,12 +59,14 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  const [registrationNotice, setRegistrationNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     setCurrentMode(initialView);
     setError(null);
     setResetMessage(null);
+    setRegistrationNotice(null);
   }, [initialView]);
 
   const selectedCountry =
@@ -124,8 +127,9 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     }
 
     setLoading(true);
+    setRegistrationNotice(null);
     try {
-      const u = await register({
+      const outcome = await register({
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
         phone: phoneCheck.e164,
@@ -142,7 +146,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       } catch {
         // ignore storage errors
       }
-      onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
+      if (outcome.user) {
+        onNavigate(outcome.user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
+      } else if (outcome.requiresEmailConfirmation) {
+        setRegistrationNotice(outcome.message);
+      }
     } catch (err: any) {
       setError(err?.message || 'Unable to create account.');
     } finally {
@@ -210,6 +218,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           </div>
 
           <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white rounded-b-3xl">
+            {!isSupabaseConfigured && (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                <span>{SUPABASE_SETUP_MESSAGE}</span>
+              </div>
+            )}
+
+            {registrationNotice && (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+                <span>{registrationNotice}</span>
+              </div>
+            )}
+
             {error && (
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#9B1C31]" />
@@ -460,6 +482,13 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             </div>
           )}
 
+          {!isSupabaseConfigured && (
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+              <span>{SUPABASE_SETUP_MESSAGE}</span>
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-2xl bg-rose-50 text-rose-700 text-xs flex items-start gap-2">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -487,7 +516,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     inputMode="email"
                     required
                     autoComplete="username"
-                    placeholder="name@example.com or +44..."
+                    placeholder="name@example.com or +254784846464"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
