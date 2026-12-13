@@ -80,7 +80,8 @@ const isResetPasswordPath = () =>
 
 const readBrowserMode = () => {
   if (typeof window === 'undefined') return false;
-  if (isWebBrowserPath()) return true;
+  if (isWebBrowserPath() || isAppEntryPath()) return true;
+  if (window.location.pathname === '/' || window.location.pathname === '') return false;
   try {
     return sessionStorage.getItem(BROWSER_MODE_STORAGE_KEY) === '1';
   } catch {
@@ -111,8 +112,7 @@ function getInitialRouteView(): string {
   if (isReferralJoinLocation() || isSignUpPath()) return 'sign-up';
   if (isSignInPath()) return 'sign-in';
   if (isResetPasswordPath()) return 'forgot-password';
-  if (isAppEntryPath() || detectStandalone()) return 'client-dashboard';
-  if (isWebBrowserPath() || readBrowserMode()) return 'website-home';
+  if (isAppEntryPath() || detectStandalone() || isWebBrowserPath()) return 'website-home';
   return 'home';
 }
 
@@ -139,12 +139,11 @@ function MainApp() {
         setCurrentView('sign-in');
       } else if (isResetPasswordPath()) {
         setCurrentView('forgot-password');
-      } else if (isAppEntryPath() || detectStandalone()) {
-        setCurrentView('client-dashboard');
-      } else if (isWebBrowserPath() || readBrowserMode()) {
+      } else if (isAppEntryPath() || detectStandalone() || isWebBrowserPath()) {
         setBrowserMode(true);
         setCurrentView('website-home');
       } else {
+        setBrowserMode(false);
         setCurrentView('home');
       }
     };
@@ -342,12 +341,7 @@ function MainApp() {
       setIsAdminRoute(false);
     }
     if (view === 'home') {
-      if (isAppEntryPath() || detectStandalone()) {
-        setCurrentView(user ? 'client-dashboard' : 'sign-in');
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-        return;
-      }
-      if (browserMode || isWebBrowserPath()) {
+      if (isAppEntryPath() || detectStandalone() || browserMode || isWebBrowserPath()) {
         setCurrentView(user ? 'client-dashboard' : 'website-home');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;

@@ -168,15 +168,18 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
   };
 
   const handleOpenAppAction = (e?: React.MouseEvent) => {
-    if (isStandalone) {
+    if (isStandalone || !isAndroid || !hasNativeAndroidInstalled) {
       e?.preventDefault();
-      onNavigate(user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'sign-in');
+      if (typeof window !== 'undefined' && !isStandalone) {
+        window.history.pushState({}, '', '/app');
+      }
+      onNavigate(user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'website-home');
+      if (isAndroid && !hasNativeAndroidInstalled && hasPwaInstalled) {
+        setOpenNotice(
+          'Opened HSBC Capital App view. Launch HSBC Capital from your Home Screen icon for full-screen standalone mode.'
+        );
+      }
       return;
-    }
-    if (isAndroid && !hasNativeAndroidInstalled && hasPwaInstalled) {
-      setOpenNotice(
-        'Launching the installed HSBC Capital Web App. If your browser opens in a tab instead of full-screen mode (no native APK com.hsbc.capital is installed), open HSBC Capital from your device Home Screen icon.'
-      );
     }
   };
 
