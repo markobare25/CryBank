@@ -38,6 +38,7 @@ export interface User {
   referredByCustomerId?: string;
   referredByCode?: string;
   referralEarningsUSD?: number;
+  balance?: number;
   createdAt: string;
 }
 

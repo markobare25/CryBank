@@ -71,18 +71,22 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!loginEmail.trim() || !loginPassword) {
-      setError('Enter your email and password.');
+    const rawIdentifier = loginEmail.trim();
+    if (!rawIdentifier || !loginPassword) {
+      setError('Enter your email or phone number and password.');
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const u = await login(loginEmail.trim().toLowerCase(), loginPassword);
+      const normalizedIdentifier = rawIdentifier.includes('@')
+        ? rawIdentifier.toLowerCase()
+        : rawIdentifier;
+      const u = await login(normalizedIdentifier, loginPassword);
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
-      setError(err?.message || 'Invalid email or password.');
+      setError(err?.message || 'Incorrect email or password.');
     } finally {
       setLoading(false);
     }
@@ -473,14 +477,17 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           {currentMode === 'sign-in' && (
             <form onSubmit={handleSignIn} className="space-y-4">
               <div>
-                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Email</label>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">
+                  Email or Phone Number
+                </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
-                    type="email"
+                    type="text"
+                    inputMode="email"
                     required
-                    autoComplete="email"
-                    placeholder="name@example.com"
+                    autoComplete="username"
+                    placeholder="name@example.com or +44..."
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"

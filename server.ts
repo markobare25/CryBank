@@ -26,7 +26,79 @@ function resolveServerPort(): number {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = resolveServerPort();
+
+const CLIENT_COOKIE_NAME = 'hsbc_session';
+const ADMIN_COOKIE_NAME = 'hsbc_admin_session';
+const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
+
+function parseCookies(cookieHeader?: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!cookieHeader) return result;
+  for (const part of cookieHeader.split(';')) {
+    const eqIdx = part.indexOf('=');
+    if (eqIdx === -1) continue;
+    const key = part.slice(0, eqIdx).trim();
+    const val = part.slice(eqIdx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function appendSetCookie(res: Response, cookieString: string): void {
+  const existing = res.getHeader('Set-Cookie');
+  if (!existing) {
+    res.setHeader('Set-Cookie', cookieString);
+  } else if (Array.isArray(existing)) {
+    res.setHeader('Set-Cookie', [...existing, cookieString]);
+  } else {
+    res.setHeader('Set-Cookie', [String(existing), cookieString]);
+  }
+}
+
+function setSessionCookie(res: Response, name: string, token: string): void {
+  appendSetCookie(
+    res,
+    `${name}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}`
+  );
+}
+
+function clearSessionCookie(res: Response, name: string): void {
+  appendSetCookie(
+    res,
+    `${name}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
+  );
+}
+
+function isCookieMutationCsrfSafe(req: Request): boolean {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return true;
+  }
+  if (typeof req.headers['x-requested-with'] === 'string' && req.headers['x-requested-with'].length > 0) {
+    return true;
+  }
+  const rawOrigin = req.headers.origin;
+  const hostHeader =
+    (typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim()
+      : req.headers.host) || '';
+  if (typeof rawOrigin === 'string' && hostHeader) {
+    try {
+      const originHost = new URL(rawOrigin).host;
+      return originHost === hostHeader;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
 
 app.use(express.json());
 app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
@@ -45,54 +117,104 @@ interface AuthenticatedRequest extends Request {
   firebaseEmailVerified?: boolean;
 }
 
-const requireAuth = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+function extractRequestToken(
+  req: Request,
+  preferAdminCookie = false
+): { token: string | null; viaCookie: boolean } {
   const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    res.status(401).json({ error: 'Authentication required. Please sign in.' });
-    return;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const bearer = authHeader.slice('Bearer '.length).trim();
+    if (bearer) return { token: bearer, viaCookie: false };
   }
+  const cookies = parseCookies(req.headers.cookie);
+  const primary = preferAdminCookie ? cookies[ADMIN_COOKIE_NAME] : cookies[CLIENT_COOKIE_NAME];
+  if (primary) return { token: primary, viaCookie: true };
+  return { token: null, viaCookie: false };
+}
 
-  const token = authHeader.slice('Bearer '.length).trim();
-  const fbIdentity = await verifyFirebaseIdToken(token);
-  if (!fbIdentity) {
+const createAuthMiddleware = (preferAdminCookie = false) => {
+  return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+    const { token, viaCookie } = extractRequestToken(req, preferAdminCookie);
+    if (!token) {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+
+    if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+      res.status(403).json({ error: 'Cross-site request validation failed.' });
+      return;
+    }
+
+    const sessionCheck = storage.verifySessionWithStatus(token);
+    if (sessionCheck.blocked) {
+      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      res.status(403).json({
+        error: 'This account has been restricted by compliance oversight. Active session terminated.',
+        code: 'ACCOUNT_BLOCKED',
+      });
+      return;
+    }
+
+    if (sessionCheck.user) {
+      req.user = sessionCheck.user;
+      req.firebaseEmailVerified =
+        sessionCheck.user.role === 'ADMIN' &&
+        sessionCheck.user.email.trim().toLowerCase() === storage.getSuperAdminEmail();
+      next();
+      return;
+    }
+
+    // Optional fallback for Firebase Google Sign-In tokens (e.g. Admin Google OAuth)
+    if (token.split('.').length === 3) {
+      const fbIdentity = await verifyFirebaseIdToken(token);
+      if (fbIdentity) {
+        const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
+        if (localMatch && localMatch.status === 'SUSPENDED') {
+          res.status(403).json({
+            error: 'This account has been restricted by compliance oversight. Active session terminated.',
+            code: 'ACCOUNT_BLOCKED',
+          });
+          return;
+        }
+
+        const isBootstrappedAdmin =
+          fbIdentity.email === storage.getSuperAdminEmail() && fbIdentity.emailVerified;
+
+        req.firebaseEmailVerified = fbIdentity.emailVerified;
+        req.user = localMatch || {
+          id: fbIdentity.uid,
+          customerId: fbIdentity.uid,
+          fullName: fbIdentity.name || (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client'),
+          email: fbIdentity.email,
+          phone: '',
+          country: 'United Kingdom',
+          role: isBootstrappedAdmin ? 'ADMIN' : 'CLIENT',
+          kycStatus: 'UNVERIFIED',
+          status: 'ACTIVE',
+          twoFactorEnabled: false,
+          balance: 0,
+          createdAt: new Date().toISOString(),
+        };
+        next();
+        return;
+      }
+    }
+
+    if (viaCookie) {
+      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+    }
     res.status(401).json({
       error: 'Session expired or invalid. Please sign in again.',
       code: 'SESSION_INVALID',
     });
-    return;
-  }
-
-  const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
-  if (localMatch && localMatch.status === 'SUSPENDED') {
-    res.status(403).json({
-      error: 'This account has been restricted by compliance oversight. Active session terminated.',
-      code: 'ACCOUNT_BLOCKED',
-    });
-    return;
-  }
-
-  const isBootstrappedAdmin =
-    fbIdentity.email === storage.getSuperAdminEmail() && fbIdentity.emailVerified;
-
-  req.firebaseEmailVerified = fbIdentity.emailVerified;
-  req.user = localMatch || {
-    id: fbIdentity.uid,
-    customerId: fbIdentity.uid,
-    fullName: fbIdentity.name || (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client'),
-    email: fbIdentity.email,
-    phone: '',
-    country: 'United Kingdom',
-    role: isBootstrappedAdmin ? 'ADMIN' : 'CLIENT',
-    kycStatus: 'UNVERIFIED',
-    status: 'ACTIVE',
-    twoFactorEnabled: false,
-    createdAt: new Date().toISOString(),
   };
-  next();
 };
 
+const requireAuth = createAuthMiddleware(false);
+const requireAdminAuth = createAuthMiddleware(true);
+
 const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  void requireAuth(req, res, () => {
+  void requireAdminAuth(req, res, () => {
     if (
       req.user?.role !== 'ADMIN' ||
       req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail() ||
@@ -105,43 +227,132 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
   });
 };
 
-// --- RETIRED LEGACY PASSWORD AUTH ROUTES (Firebase Auth is the exclusive provider) ---
+// --- SELF-CONTAINED BACKEND AUTHENTICATION ROUTES ---
 
-const firebaseOnlyAuthError = {
-  error: 'Authentication is managed exclusively via Firebase Authentication.',
-  code: 'FIREBASE_AUTH_ONLY',
-};
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  try {
+    const {
+      fullName,
+      email,
+      phone,
+      phoneDialCode,
+      country,
+      password,
+      confirmPassword,
+      referralCode,
+      termsAccepted,
+      privacyAccepted,
+    } = req.body || {};
 
-app.post('/api/auth/register', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+    if (confirmPassword !== undefined && password !== confirmPassword) {
+      res.status(400).json({ error: 'Passwords do not match.' });
+      return;
+    }
+    if (termsAccepted === false || privacyAccepted === false) {
+      res.status(400).json({
+        error: 'You must accept both the Terms & Conditions and Privacy Policy to open an account.',
+      });
+      return;
+    }
+
+    const result = await storage.registerUser({
+      fullName: String(fullName || ''),
+      email: String(email || ''),
+      phone: typeof phone === 'string' ? phone : '',
+      phoneDialCode: typeof phoneDialCode === 'string' ? phoneDialCode : undefined,
+      country: typeof country === 'string' ? country : undefined,
+      password: String(password || ''),
+      referralCode: typeof referralCode === 'string' ? referralCode : undefined,
+    });
+
+    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    res.status(201).json({
+      user: result.user,
+      token: result.token,
+      message: 'Account successfully registered.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err?.message || 'Unable to create account.' });
+  }
 });
 
-app.post('/api/auth/login', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  try {
+    const { email, identifier, password } = req.body || {};
+    const loginId = String(identifier || email || '');
+    const result = await storage.loginUser(loginId, String(password || ''));
+    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    res.json({
+      user: result.user,
+      token: result.token,
+      message: 'Authenticated successfully.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
+    res.status(status).json({ error: err?.message || 'Incorrect email or password.' });
+  }
 });
 
 app.post('/api/auth/logout', (_req: Request, res: Response) => {
+  clearSessionCookie(res, CLIENT_COOKIE_NAME);
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
 app.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
+  clearSessionCookie(res, ADMIN_COOKIE_NAME);
   res.json({ success: true, message: 'Administrator signed out.' });
 });
 
 app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
-  res.json({ passwordConfigured: true, envConfigured: true });
+  res.json(storage.getAdminAuthStatus());
 });
 
-app.post('/api/admin/auth/setup', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+app.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body || {};
+    const result = await storage.setupSuperAdminPassword(String(email || ''), String(password || ''));
+    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    res.json({
+      user: result.user,
+      token: result.token,
+      message: 'Super Administrator credentials configured.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err?.message || 'Administrator setup failed.' });
+  }
 });
 
-app.post('/api/admin/auth/login', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+app.post('/api/admin/auth/login', async (req: Request, res: Response) => {
+  try {
+    const { email, password } = req.body || {};
+    const result = await storage.loginAdmin(String(email || ''), String(password || ''));
+    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    res.json({
+      user: result.user,
+      token: result.token,
+      message: 'Administrator session established.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
+    res.status(status).json({ error: err?.message || 'Incorrect email or password.' });
+  }
 });
 
-app.post('/api/admin/auth/change-password', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+app.get('/api/admin/auth/me', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ user: req.user });
+});
+
+app.post('/api/admin/auth/change-password', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    await storage.changeAdminPassword(req.user!, String(currentPassword || ''), String(newPassword || ''));
+    res.json({ success: true, message: 'Administrator password updated securely.' });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err?.message || 'Unable to update administrator password.' });
+  }
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -153,12 +364,25 @@ app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Respo
     const updated = storage.updateClientProfile(req.user!.customerId, req.body || {});
     res.json({ user: updated, message: 'Profile preferences saved.' });
   } catch (err: any) {
-    res.status(400).json({ error: err.message });
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err.message });
   }
 });
 
-app.post('/api/auth/forgot-password', (_req: Request, res: Response) => {
-  res.status(410).json(firebaseOnlyAuthError);
+app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!email) {
+    res.status(400).json({ error: 'Enter your registered email.' });
+    return;
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    res.status(400).json({ error: 'Please enter a valid email address.' });
+    return;
+  }
+  res.json({
+    message:
+      'If an account exists for that email address, please contact HSBC Capital compliance support to complete verified credential recovery.',
+  });
 });
 
 app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -196,36 +420,48 @@ async function resolveReviewActor(req: Request): Promise<
   | { ok: true; userId: string; customerId: string; displayName: string }
   | { ok: false; status: number; error: string }
 > {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const { token, viaCookie } = extractRequestToken(req, false);
+  if (!token) {
     return { ok: false, status: 401, error: 'Please sign in to submit a verified review.' };
   }
-  const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
-    return { ok: false, status: 401, error: 'Authentication token is missing.' };
+  if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+    return { ok: false, status: 403, error: 'Cross-site request validation failed.' };
   }
 
-  const fbIdentity = await verifyFirebaseIdToken(token);
-  if (!fbIdentity) {
-    return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
-  }
-
-  const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
-  if (localMatch && localMatch.status === 'SUSPENDED') {
+  const sessionCheck = storage.verifySessionWithStatus(token);
+  if (sessionCheck.blocked) {
     return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
   }
+  if (sessionCheck.user) {
+    return {
+      ok: true,
+      userId: sessionCheck.user.id,
+      customerId: sessionCheck.user.customerId,
+      displayName: sessionCheck.user.fullName,
+    };
+  }
 
-  const fallbackName =
-    fbIdentity.name ||
-    localMatch?.fullName ||
-    (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client');
+  if (token.split('.').length === 3) {
+    const fbIdentity = await verifyFirebaseIdToken(token);
+    if (fbIdentity) {
+      const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
+      if (localMatch && localMatch.status === 'SUSPENDED') {
+        return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+      }
+      const fallbackName =
+        fbIdentity.name ||
+        localMatch?.fullName ||
+        (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client');
+      return {
+        ok: true,
+        userId: fbIdentity.uid,
+        customerId: localMatch?.customerId || fbIdentity.uid,
+        displayName: fallbackName,
+      };
+    }
+  }
 
-  return {
-    ok: true,
-    userId: fbIdentity.uid,
-    customerId: localMatch?.customerId || fbIdentity.uid,
-    displayName: fallbackName,
-  };
+  return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
 }
 
 function resolveAnonymousVoterKey(req: Request, voterToken?: string): string | null {
@@ -268,11 +504,9 @@ app.get('/api/public/reviews', async (req: Request, res: Response) => {
     const offset = req.query.offset ? Number(req.query.offset) : 0;
 
     let voterKey: string | null = null;
-    if (req.headers.authorization?.startsWith('Bearer ')) {
-      const actor = await resolveReviewActor(req);
-      if (actor.ok) {
-        voterKey = `user:${actor.userId}`;
-      }
+    const actor = await resolveReviewActor(req);
+    if (actor.ok) {
+      voterKey = `user:${actor.userId}`;
     }
     if (!voterKey && typeof req.query.voterToken === 'string') {
       voterKey = resolveAnonymousVoterKey(req, req.query.voterToken);
@@ -295,11 +529,9 @@ app.post('/api/public/reviews/:id/helpful', async (req: Request, res: Response) 
   try {
     const helpful = req.body?.helpful !== false;
     let voterKey: string | null = null;
-    if (req.headers.authorization?.startsWith('Bearer ')) {
-      const actor = await resolveReviewActor(req);
-      if (actor.ok) {
-        voterKey = `user:${actor.userId}`;
-      }
+    const actor = await resolveReviewActor(req);
+    if (actor.ok) {
+      voterKey = `user:${actor.userId}`;
     }
     if (!voterKey) {
       voterKey = resolveAnonymousVoterKey(req, req.body?.voterToken);

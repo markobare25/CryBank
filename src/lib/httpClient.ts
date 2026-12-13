@@ -1,16 +1,15 @@
-export type AuthSessionMode = 'firebase';
-
-const TOKEN_KEY = 'aethelgard_auth_token';
-const AUTH_MODE_KEY = 'aethelgard_auth_mode';
-const ADMIN_TOKEN_KEY = 'hsbc_admin_auth_token';
-const ADMIN_MODE_KEY = 'hsbc_admin_auth_mode';
-const ADMIN_AUTH_FLAG_KEY = 'isAdminAuthenticated';
+export type AuthSessionMode = 'backend' | 'firebase';
 
 const LEGACY_LOCAL_AUTH_KEYS = [
   'hsbc_local_db_v2',
   'hsbc_local_db_v1',
   'aethelgard_local_db_v2',
   'aethelgard_local_db_v1',
+  'aethelgard_auth_token',
+  'aethelgard_auth_mode',
+  'hsbc_admin_auth_token',
+  'hsbc_admin_auth_mode',
+  'isAdminAuthenticated',
 ];
 
 type SessionRevokedListener = (reason: string) => void;
@@ -31,89 +30,66 @@ export const onAdminSessionRevoked = (listener: SessionRevokedListener) => {
   };
 };
 
-const memoryAuthStorage: Record<string, string> = {};
-
-function safeStorageGet(key: string): string | null {
-  try {
-    return typeof localStorage !== 'undefined'
-      ? localStorage.getItem(key)
-      : memoryAuthStorage[key] || null;
-  } catch {
-    return memoryAuthStorage[key] || null;
-  }
-}
-
-function safeStorageSet(key: string, value: string): void {
-  memoryAuthStorage[key] = value;
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(key, value);
-    }
-  } catch {
-    // ignore storage restriction errors
-  }
-}
-
-function safeStorageRemove(key: string): void {
-  delete memoryAuthStorage[key];
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(key);
-    }
-  } catch {
-    // ignore storage restriction errors
-  }
-}
+// Keep session tokens in JS memory only (persistent cross-reload auth uses signed HttpOnly cookies).
+let clientTokenMemory: string | null = null;
+let clientModeMemory: AuthSessionMode | null = null;
+let adminTokenMemory: string | null = null;
+let adminModeMemory: AuthSessionMode | null = null;
+let adminAuthenticatedMemory = false;
 
 function purgeLegacyLocalAuthStorage(): void {
+  if (typeof localStorage === 'undefined') return;
   for (const key of LEGACY_LOCAL_AUTH_KEYS) {
-    safeStorageRemove(key);
-  }
-  const clientMode = safeStorageGet(AUTH_MODE_KEY);
-  if (clientMode && clientMode !== 'firebase') {
-    safeStorageRemove(TOKEN_KEY);
-    safeStorageRemove(AUTH_MODE_KEY);
-  }
-  const adminMode = safeStorageGet(ADMIN_MODE_KEY);
-  if (adminMode && adminMode !== 'firebase') {
-    safeStorageRemove(ADMIN_TOKEN_KEY);
-    safeStorageRemove(ADMIN_MODE_KEY);
-    safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // ignore storage restriction errors
+    }
   }
 }
 
 purgeLegacyLocalAuthStorage();
 
 export const authStorage = {
-  getToken: () => safeStorageGet(TOKEN_KEY),
-  setToken: (token: string) => safeStorageSet(TOKEN_KEY, token),
-  clearToken: () => safeStorageRemove(TOKEN_KEY),
-  getMode: (): AuthSessionMode | null =>
-    safeStorageGet(AUTH_MODE_KEY) === 'firebase' ? 'firebase' : null,
-  setMode: (mode: AuthSessionMode) => safeStorageSet(AUTH_MODE_KEY, mode),
-  clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
+  getToken: () => clientTokenMemory,
+  setToken: (token: string) => {
+    clientTokenMemory = token;
+  },
+  clearToken: () => {
+    clientTokenMemory = null;
+  },
+  getMode: (): AuthSessionMode | null => clientModeMemory,
+  setMode: (mode: AuthSessionMode) => {
+    clientModeMemory = mode;
+  },
+  clearMode: () => {
+    clientModeMemory = null;
+  },
 };
 
 export const adminAuthStorage = {
-  getToken: () => safeStorageGet(ADMIN_TOKEN_KEY),
-  setToken: (token: string) => safeStorageSet(ADMIN_TOKEN_KEY, token),
-  clearToken: () => safeStorageRemove(ADMIN_TOKEN_KEY),
-  getMode: (): AuthSessionMode | null =>
-    safeStorageGet(ADMIN_MODE_KEY) === 'firebase' ? 'firebase' : null,
-  setMode: (mode: AuthSessionMode) => safeStorageSet(ADMIN_MODE_KEY, mode),
-  clearMode: () => safeStorageRemove(ADMIN_MODE_KEY),
-  isAuthenticated: () =>
-    safeStorageGet(ADMIN_MODE_KEY) === 'firebase' &&
-    safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' &&
-    Boolean(safeStorageGet(ADMIN_TOKEN_KEY)),
+  getToken: () => adminTokenMemory,
+  setToken: (token: string) => {
+    adminTokenMemory = token;
+  },
+  clearToken: () => {
+    adminTokenMemory = null;
+  },
+  getMode: (): AuthSessionMode | null => adminModeMemory,
+  setMode: (mode: AuthSessionMode) => {
+    adminModeMemory = mode;
+  },
+  clearMode: () => {
+    adminModeMemory = null;
+  },
+  isAuthenticated: () => adminAuthenticatedMemory,
   setAuthenticated: (value: boolean) => {
-    if (value) safeStorageSet(ADMIN_AUTH_FLAG_KEY, 'true');
-    else safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+    adminAuthenticatedMemory = value;
   },
   clearAll: () => {
-    safeStorageRemove(ADMIN_TOKEN_KEY);
-    safeStorageRemove(ADMIN_MODE_KEY);
-    safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+    adminTokenMemory = null;
+    adminModeMemory = null;
+    adminAuthenticatedMemory = false;
   },
 };
 
@@ -159,6 +135,15 @@ export function isBackendUnavailableError(err: unknown): err is BackendUnavailab
   );
 }
 
+const SILENT_401_PATHS = new Set([
+  '/api/auth/me',
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/admin/auth/me',
+  '/api/admin/auth/login',
+  '/api/admin/auth/setup',
+]);
+
 export async function serverFetch<T>(
   path: string,
   init: RequestInit & { useAdminAuth?: boolean } = {}
@@ -171,8 +156,10 @@ export async function serverFetch<T>(
     : isAdminRequest
     ? adminAuthStorage.getToken()
     : authStorage.getToken();
+
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
+    'X-Requested-With': 'XMLHttpRequest',
     ...((fetchInit.headers as Record<string, string>) || {}),
   };
   if (token) {
@@ -200,6 +187,7 @@ export async function serverFetch<T>(
 
   const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
+    const cleanPath = path.split('?')[0];
     if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
       if (isAdminRequest) {
         notifyAdminSessionRevoked(
@@ -208,7 +196,7 @@ export async function serverFetch<T>(
       } else {
         notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
       }
-    } else if (res.status === 401) {
+    } else if (res.status === 401 && !SILENT_401_PATHS.has(cleanPath)) {
       if (isAdminRequest) {
         notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
       } else {

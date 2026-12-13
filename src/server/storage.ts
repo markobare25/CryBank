@@ -1,6 +1,8 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import { normalizePhoneToE164 } from '../lib/phone.ts';
 import type {
   User,
   KycVerificationData,
@@ -175,6 +177,25 @@ function timingSafeTextEqual(a: string, b: string): boolean {
 
 function hashPassword(password: string, salt: string): string {
   return crypto.pbkdf2Sync(password, salt, 10000, 64, 'sha512').toString('hex');
+}
+
+async function hashPasswordBcrypt(password: string): Promise<string> {
+  return bcrypt.hash(password, 10);
+}
+
+async function verifyStoredPassword(
+  password: string,
+  storedHash?: string,
+  legacySalt?: string
+): Promise<{ matched: boolean; needsRehash: boolean }> {
+  if (!storedHash) return { matched: false, needsRehash: false };
+  if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
+    const matched = await bcrypt.compare(password, storedHash);
+    return { matched, needsRehash: false };
+  }
+  if (!legacySalt) return { matched: false, needsRehash: false };
+  const computed = hashPassword(password, legacySalt);
+  return { matched: timingSafeTextEqual(computed, storedHash), needsRehash: true };
 }
 
 function generateSalt(): string {
@@ -386,7 +407,9 @@ class StorageEngine {
         } else if (
           nextRecord.role === 'ADMIN' &&
           nextRecord.email.trim().toLowerCase() === superAdminEmail &&
-          (nextRecord.passwordUnclaimed || !nextRecord.passwordHash || !nextRecord.salt)
+          (nextRecord.passwordUnclaimed ||
+            !nextRecord.passwordHash ||
+            (!nextRecord.passwordHash.startsWith('$2') && !nextRecord.salt))
         ) {
           nextRecord = {
             ...nextRecord,
@@ -833,12 +856,15 @@ class StorageEngine {
     const {
       passwordHash: _,
       salt: __,
-      fintechState: ___,
+      fintechState,
       passwordUnclaimed: ____,
       passwordRotated: _____,
       ...clean
     } = u;
-    return clean;
+    return {
+      ...clean,
+      balance: round2(u.balance ?? fintechState?.sampleBalanceUSDT ?? 0),
+    };
   }
 
   public getSuperAdminEmail(): string {
@@ -860,23 +886,32 @@ class StorageEngine {
     };
   }
 
-  private verifySuperAdminPassword(adminRecord: StoredUserRecord | undefined, password: string): boolean {
-    const permanentComputed = hashPassword(password, PERMANENT_ADMIN_SALT);
-    if (timingSafeTextEqual(permanentComputed, PERMANENT_ADMIN_HASH)) {
-      return true;
-    }
+  private async verifySuperAdminPassword(
+    adminRecord: StoredUserRecord | undefined,
+    password: string
+  ): Promise<boolean> {
     const envPassword = process.env.ADMIN_PASSWORD;
-    // If admin explicitly set or rotated password in DB, verify DB hash as well
-    if (adminRecord?.passwordRotated && adminRecord.passwordHash && adminRecord.salt) {
-      const computed = hashPassword(password, adminRecord.salt);
-      return timingSafeTextEqual(computed, adminRecord.passwordHash);
-    }
     if (envPassword && envPassword.length > 0) {
-      return timingSafeTextEqual(password, envPassword);
+      if (timingSafeTextEqual(password, envPassword)) {
+        return true;
+      }
     }
-    if (adminRecord && !adminRecord.passwordUnclaimed && adminRecord.passwordHash && adminRecord.salt) {
-      const computed = hashPassword(password, adminRecord.salt);
-      return timingSafeTextEqual(computed, adminRecord.passwordHash);
+    if (adminRecord && !adminRecord.passwordUnclaimed && adminRecord.passwordHash) {
+      const check = await verifyStoredPassword(password, adminRecord.passwordHash, adminRecord.salt);
+      if (check.matched) {
+        if (check.needsRehash) {
+          adminRecord.passwordHash = await hashPasswordBcrypt(password);
+          adminRecord.salt = '';
+          this.saveData();
+        }
+        return true;
+      }
+    }
+    if (!adminRecord?.passwordRotated) {
+      const permanentComputed = hashPassword(password, PERMANENT_ADMIN_SALT);
+      if (timingSafeTextEqual(permanentComputed, PERMANENT_ADMIN_HASH)) {
+        return true;
+      }
     }
     return false;
   }
@@ -885,7 +920,29 @@ class StorageEngine {
 
   public findUserByEmail(email: string) {
     const clean = email.trim().toLowerCase();
+    if (!clean) return undefined;
     return this.data.users.find((u) => u.email.trim().toLowerCase() === clean);
+  }
+
+  public findUserByPhone(rawPhone: string, dialCode?: string) {
+    const norm = normalizePhoneToE164(rawPhone, dialCode);
+    if (!norm.valid) return undefined;
+    return this.data.users.find((u) => {
+      const candidateRaw = u.phoneE164 || u.phone || '';
+      if (!candidateRaw) return false;
+      if (candidateRaw.trim() === norm.e164) return true;
+      const candidateNorm = normalizePhoneToE164(candidateRaw);
+      return candidateNorm.valid && candidateNorm.e164 === norm.e164;
+    });
+  }
+
+  public findUserByLoginIdentifier(identifier: string) {
+    const clean = (identifier || '').trim();
+    if (!clean) return undefined;
+    if (clean.includes('@')) {
+      return this.findUserByEmail(clean);
+    }
+    return this.findUserByPhone(clean) || this.findUserByEmail(clean);
   }
 
   public findUserByCustomerId(customerId: string) {
@@ -1165,17 +1222,45 @@ class StorageEngine {
     };
   }
 
-  public registerUser(params: {
+  public async registerUser(params: {
     fullName: string;
     email: string;
     phone?: string;
+    phoneDialCode?: string;
     country?: string;
     password: string;
     referralCode?: string;
-  }): { user: User; token: string } {
-    const existing = this.findUserByEmail(params.email);
-    if (existing) {
-      throw new Error('Email already in use. Please sign in instead.');
+  }): Promise<{ user: User; token: string }> {
+    const cleanName = (params.fullName || '').trim().slice(0, 120);
+    const cleanEmail = (params.email || '').trim().toLowerCase().slice(0, 200);
+    if (!cleanName || cleanName.length < 2 || !cleanEmail || !params.password || !params.phone?.trim()) {
+      throw new Error('All mandatory registration fields must be completed.');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      throw new Error('Please enter a valid email address.');
+    }
+
+    const phoneNorm = normalizePhoneToE164(params.phone, params.phoneDialCode);
+    if (!phoneNorm.valid) {
+      throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
+    }
+
+    const existingEmail = this.findUserByEmail(cleanEmail);
+    if (existingEmail) {
+      const err = new Error('This email address is already registered. Please sign in instead.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 409;
+      throw err;
+    }
+
+    const existingPhone = this.findUserByPhone(phoneNorm.e164);
+    if (existingPhone) {
+      const err = new Error('This phone number is already registered to an existing account.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 409;
+      throw err;
     }
 
     const pwCheck = validateStrongPassword(params.password);
@@ -1183,8 +1268,7 @@ class StorageEngine {
       throw new Error(pwCheck.error || 'Password does not meet security requirements.');
     }
 
-    const salt = generateSalt();
-    const passwordHash = hashPassword(params.password, salt);
+    const passwordHash = await hashPasswordBcrypt(params.password);
     const numericIndices = this.data.users
       .map((u) => {
         const match = u.customerId.match(/^CLT-(\d+)$/);
@@ -1199,7 +1283,6 @@ class StorageEngine {
       ownReferralCode = generateOwnReferralCode(customerId, userId);
     }
 
-    const cleanEmail = params.email.trim().toLowerCase().slice(0, 200);
     const referrer = this.resolveReferrerByCode(params.referralCode, {
       email: cleanEmail,
       customerId,
@@ -1209,9 +1292,10 @@ class StorageEngine {
     const newUser: DatabaseSchema['users'][0] = {
       id: userId,
       customerId,
-      fullName: params.fullName.trim().slice(0, 120),
+      fullName: cleanName,
       email: cleanEmail,
-      phone: (params.phone || '').trim().slice(0, 40),
+      phone: phoneNorm.e164,
+      phoneE164: phoneNorm.e164,
       country: (params.country || 'United Kingdom').trim().slice(0, 80),
       role: 'CLIENT',
       kycStatus: 'UNVERIFIED',
@@ -1225,8 +1309,9 @@ class StorageEngine {
       referredByCustomerId: referrer?.customerId,
       referredByCode: referrer?.ownReferralCode,
       referralEarningsUSD: 0,
+      balance: 0,
       createdAt: now,
-      salt,
+      salt: '',
       passwordHash,
       fintechState: {
         sampleBalanceUSDT: 0,
@@ -1284,22 +1369,43 @@ class StorageEngine {
     return { user: cleanUser, token };
   }
 
-  public loginUser(email: string, password: string): { user: User; token: string } {
-    const cleanEmail = email.trim().toLowerCase();
-    const userRecord = this.findUserByEmail(cleanEmail);
-    if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash || !userRecord.salt) {
-      throw new Error('Invalid email or password.');
-    }
-    if (userRecord.status === 'SUSPENDED') {
-      const err = new Error('This account has been suspended by compliance oversight. Please contact support.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
+  public async loginUser(identifier: string, password: string): Promise<{ user: User; token: string }> {
+    const cleanIdentifier = (identifier || '').trim();
+    if (!cleanIdentifier || !password) {
+      const err = new Error('Enter your email or phone number and password.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 400;
       throw err;
     }
 
-    const computed = hashPassword(password, userRecord.salt);
-    if (!timingSafeTextEqual(computed, userRecord.passwordHash)) {
-      throw new Error('Invalid email or password.');
+    const userRecord = this.findUserByLoginIdentifier(cleanIdentifier);
+    if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash) {
+      const err = new Error('Incorrect email or password.') as Error & { statusCode?: number };
+      err.statusCode = 401;
+      throw err;
     }
+    if (userRecord.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight. Please contact support.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const pwCheck = await verifyStoredPassword(password, userRecord.passwordHash, userRecord.salt);
+    if (!pwCheck.matched) {
+      const err = new Error('Incorrect email or password.') as Error & { statusCode?: number };
+      err.statusCode = 401;
+      throw err;
+    }
+
+    if (pwCheck.needsRehash) {
+      userRecord.passwordHash = await hashPasswordBcrypt(password);
+      userRecord.salt = '';
+    }
+    const overview = this.getClientFinancialOverview(userRecord.customerId, false);
+    userRecord.balance = overview.availableBalanceUSD;
 
     this.logAudit({
       actorId: userRecord.id,
@@ -1310,25 +1416,33 @@ class StorageEngine {
       targetId: userRecord.customerId,
       details: 'Successful authenticated session started.',
     });
+    this.saveData();
 
     const cleanUser = this.sanitizeUser(userRecord);
     const token = this.generateSessionToken(cleanUser);
     return { user: cleanUser, token };
   }
 
-  public setupSuperAdminPassword(email: string, password: string): { user: User; token: string } {
+  public async setupSuperAdminPassword(
+    email: string,
+    password: string
+  ): Promise<{ user: User; token: string }> {
     const cleanEmail = email.trim().toLowerCase();
     const superEmail = getConfiguredSuperAdminEmail();
     if (!timingSafeTextEqual(cleanEmail, superEmail)) {
-      const err = new Error('Only the designated Super Administrator account may be initialized.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
+      const err = new Error('Only the designated Super Administrator account may be initialized.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
       throw err;
     }
 
     const status = this.getAdminAuthStatus();
     if (status.passwordConfigured) {
-      const err = new Error('Super Administrator credentials are already configured. Please sign in.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
+      const err = new Error('Super Administrator credentials are already configured. Please sign in.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
       throw err;
     }
 
@@ -1337,8 +1451,7 @@ class StorageEngine {
       throw new Error(pwCheck.error || 'Password does not meet security requirements.');
     }
 
-    const salt = generateSalt();
-    const passwordHash = hashPassword(password, salt);
+    const passwordHash = await hashPasswordBcrypt(password);
     let adminRecord = this.getSuperAdminRecord();
     if (!adminRecord) {
       adminRecord = {
@@ -1353,15 +1466,16 @@ class StorageEngine {
         isVerified: true,
         status: 'ACTIVE',
         twoFactorEnabled: true,
+        balance: 0,
         createdAt: new Date().toISOString(),
-        salt,
+        salt: '',
         passwordHash,
         passwordUnclaimed: false,
         passwordRotated: true,
       };
       this.data.users.unshift(adminRecord);
     } else {
-      adminRecord.salt = salt;
+      adminRecord.salt = '';
       adminRecord.passwordHash = passwordHash;
       adminRecord.passwordUnclaimed = false;
       adminRecord.passwordRotated = true;
@@ -1382,19 +1496,21 @@ class StorageEngine {
     return { user: cleanUser, token: this.generateSessionToken(cleanUser) };
   }
 
-  public loginAdmin(email: string, password: string): { user: User; token: string } {
+  public async loginAdmin(email: string, password: string): Promise<{ user: User; token: string }> {
     const cleanEmail = email.trim().toLowerCase();
     const superEmail = getConfiguredSuperAdminEmail();
 
     if (!timingSafeTextEqual(cleanEmail, superEmail)) {
       const userRecord = this.findUserByEmail(cleanEmail);
       if (userRecord && userRecord.role === 'CLIENT') {
-        const err = new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.');
-        (err as Error & { statusCode?: number }).statusCode = 403;
+        const err = new Error('Administrator clearance required. Regular user accounts cannot access the admin portal.') as Error & {
+          statusCode?: number;
+        };
+        err.statusCode = 403;
         throw err;
       }
-      const err = new Error('Invalid email or password.');
-      (err as Error & { statusCode?: number }).statusCode = 401;
+      const err = new Error('Incorrect email or password.') as Error & { statusCode?: number };
+      err.statusCode = 401;
       throw err;
     }
 
@@ -1404,8 +1520,10 @@ class StorageEngine {
     }
 
     let adminRecord = this.getSuperAdminRecord();
-    if (!this.verifySuperAdminPassword(adminRecord, password)) {
-      throw new Error('Invalid email or password.');
+    if (!(await this.verifySuperAdminPassword(adminRecord, password))) {
+      const err = new Error('Incorrect email or password.') as Error & { statusCode?: number };
+      err.statusCode = 401;
+      throw err;
     }
 
     if (!adminRecord) {
@@ -1421,6 +1539,7 @@ class StorageEngine {
         isVerified: true,
         status: 'ACTIVE',
         twoFactorEnabled: true,
+        balance: 0,
         createdAt: new Date().toISOString(),
         salt: '',
         passwordHash: '',
@@ -1430,7 +1549,11 @@ class StorageEngine {
     }
 
     if (adminRecord.status === 'SUSPENDED') {
-      throw new Error('This administrator account has been suspended.');
+      const err = new Error('This administrator account has been suspended.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
     }
 
     this.logAudit({
@@ -1449,22 +1572,24 @@ class StorageEngine {
     return { user: cleanUser, token };
   }
 
-  public changeAdminPassword(
+  public async changeAdminPassword(
     actor: User,
     currentPassword: string,
     newPassword: string
-  ): { success: true } {
+  ): Promise<{ success: true }> {
     const superEmail = getConfiguredSuperAdminEmail();
     if (actor.role !== 'ADMIN' || !timingSafeTextEqual(actor.email.trim().toLowerCase(), superEmail)) {
-      const err = new Error('Only the Super Administrator can change administrator credentials.');
-      (err as Error & { statusCode?: number }).statusCode = 403;
+      const err = new Error('Only the Super Administrator can change administrator credentials.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
       throw err;
     }
 
     const adminRecord = this.getSuperAdminRecord();
-    if (!this.verifySuperAdminPassword(adminRecord, currentPassword)) {
-      const err = new Error('Current password is incorrect.');
-      (err as Error & { statusCode?: number }).statusCode = 401;
+    if (!(await this.verifySuperAdminPassword(adminRecord, currentPassword))) {
+      const err = new Error('Current password is incorrect.') as Error & { statusCode?: number };
+      err.statusCode = 401;
       throw err;
     }
 
@@ -1476,10 +1601,9 @@ class StorageEngine {
       throw new Error('New password must be different from your current password.');
     }
 
-    const salt = generateSalt();
-    const passwordHash = hashPassword(newPassword, salt);
+    const passwordHash = await hashPasswordBcrypt(newPassword);
     if (adminRecord) {
-      adminRecord.salt = salt;
+      adminRecord.salt = '';
       adminRecord.passwordHash = passwordHash;
       adminRecord.passwordUnclaimed = false;
       adminRecord.passwordRotated = true;
@@ -1499,21 +1623,27 @@ class StorageEngine {
   }
 
   public generateSessionToken(user: User): string {
-    const payload = `${user.id}:${user.customerId}:${user.role}:${Date.now()}`;
+    const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000;
+    const payload = `${user.id}:${user.customerId}:${user.role}:${expiresAtMs}`;
     const sign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
-    return Buffer.from(`${payload}:${sign}`).toString('base64');
+    return Buffer.from(`${payload}:${sign}`).toString('base64url');
   }
 
   public verifySessionWithStatus(token: string): { user: User | null; blocked: boolean } {
     try {
-      const decoded = Buffer.from(token, 'base64').toString('utf-8');
+      const decoded = Buffer.from(token, 'base64url').toString('utf-8');
       const parts = decoded.split(':');
       if (parts.length < 5) return { user: null, blocked: false };
-      const [userId, customerId, role, timestamp, sign] = parts;
+      const [userId, customerId, role, expOrTimestamp, sign] = parts;
 
-      const payload = `${userId}:${customerId}:${role}:${timestamp}`;
+      const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}`;
       const expectedSign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
-      if (sign !== expectedSign) return { user: null, blocked: false };
+      if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
+
+      const expMs = Number(expOrTimestamp);
+      if (!Number.isFinite(expMs) || expMs < Date.now()) {
+        return { user: null, blocked: false };
+      }
 
       const userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
       if (!userRecord) return { user: null, blocked: false };
@@ -1521,6 +1651,8 @@ class StorageEngine {
         return { user: null, blocked: true };
       }
 
+      const overview = this.getClientFinancialOverview(userRecord.customerId, false);
+      userRecord.balance = overview.availableBalanceUSD;
       return { user: this.sanitizeUser(userRecord), blocked: false };
     } catch {
       return { user: null, blocked: false };
@@ -1540,8 +1672,21 @@ class StorageEngine {
     if (typeof updates.fullName === 'string' && updates.fullName.trim().length >= 2) {
       user.fullName = updates.fullName.trim().slice(0, 120);
     }
-    if (typeof updates.phone === 'string') {
-      user.phone = updates.phone.trim().slice(0, 40);
+    if (typeof updates.phone === 'string' && updates.phone.trim()) {
+      const phoneNorm = normalizePhoneToE164(updates.phone);
+      if (!phoneNorm.valid) {
+        throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
+      }
+      const existingOther = this.findUserByPhone(phoneNorm.e164);
+      if (existingOther && existingOther.id !== user.id && existingOther.customerId !== user.customerId) {
+        const err = new Error('This phone number is already registered to an existing account.') as Error & {
+          statusCode?: number;
+        };
+        err.statusCode = 409;
+        throw err;
+      }
+      user.phone = phoneNorm.e164;
+      user.phoneE164 = phoneNorm.e164;
     }
     if (typeof updates.country === 'string' && updates.country.trim()) {
       user.country = updates.country.trim().slice(0, 80);

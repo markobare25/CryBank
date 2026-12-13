@@ -377,7 +377,7 @@ function MainApp() {
     isProtectedPublicGate ||
     effectiveView === 'admin-dashboard';
 
-  const hasPersistedClientSession = authStorage.getMode() === 'firebase';
+  const hasPersistedClientSession = authStorage.getMode() === 'backend' || authStorage.getMode() === 'firebase';
   const showAuthLoadingGate = isLoading && (isAuthOrProtectedView || (!user && hasPersistedClientSession));
 
   const hideMobileChromeForPortal = Boolean(!isLoading && user && isClientDashboardView);

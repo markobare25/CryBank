@@ -9,7 +9,6 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
-import { auth } from '../../lib/firebase.ts';
 import { authStorage } from '../../lib/httpClient.ts';
 import {
   DEFAULT_APP_REVIEWS,
@@ -41,13 +40,6 @@ function getOrCreateVoterToken(): string {
 }
 
 async function getBearerToken(): Promise<string | null> {
-  try {
-    if (auth.currentUser) {
-      return await auth.currentUser.getIdToken();
-    }
-  } catch {
-    // ignore and fallback
-  }
   return authStorage.getToken();
 }
 
@@ -242,9 +234,12 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
     (async () => {
       try {
         const token = await getBearerToken();
-        if (!token || !active) return;
+        if (!active) return;
+        const headers: Record<string, string> = {};
+        if (token) headers['Authorization'] = `Bearer ${token}`;
         const res = await fetch('/api/client/reviews/mine', {
-          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'same-origin',
+          headers,
         });
         if (!res.ok || !active) return;
         const data = await res.json();
@@ -278,19 +273,24 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
 
     setSubmitting(true);
     try {
-      const token = await getBearerToken();
-      if (!token) {
+      if (!user) {
         setSubmitError('Please sign in to submit a verified review.');
         return;
+      }
+      const token = await getBearerToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
       }
 
       const isEdit = Boolean(myReview);
       const res = await fetch('/api/client/reviews', {
         method: isEdit ? 'PUT' : 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        credentials: 'same-origin',
+        headers,
         body: JSON.stringify({
           rating: draftRating,
           comment: trimmed,
