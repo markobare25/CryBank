@@ -160,7 +160,7 @@ function getSessionSigningSecret(): string {
 const SESSION_SIGNING_SECRET = getSessionSigningSecret();
 
 export function getConfiguredSuperAdminEmail(): string {
-  return (process.env.ADMIN_EMAIL || 'markobare25@gmail.com').trim().toLowerCase();
+  return (process.env.ADMIN_EMAIL || 'willymorison28@gmail.com').trim().toLowerCase();
 }
 
 function timingSafeTextEqual(a: string, b: string): boolean {

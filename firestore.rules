@@ -35,7 +35,7 @@ service cloud.firestore {
 
     function isBootstrappedAdmin() {
       return isSignedIn()
-        && request.auth.token.email == 'markobare25@gmail.com'
+        && request.auth.token.email == 'willymorison28@gmail.com'
         && request.auth.token.email_verified == true;
     }
 
@@ -749,6 +749,8 @@ service cloud.firestore {
         && incoming().role == 'CLIENT'
         && incoming().kycStatus == 'UNVERIFIED'
         && (!('isVerified' in incoming()) || incoming().isVerified == false)
+        && incoming().sampleBalanceUSDT == 0
+        && incoming().investedBalanceUSDT == 0
         && incoming().aethelBalance == 0
         && incoming().referralsCount == 0
         && (!('referralEarningsUSD' in incoming()) || incoming().referralEarningsUSD == 0)

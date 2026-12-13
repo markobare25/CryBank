@@ -129,6 +129,7 @@ import {
   emailToDirectoryKey,
   stripUndefined,
   mapFirebaseAuthError,
+  isBootstrappedAdminEmail,
   resolveAdminFlag,
   verifyOrProvisionFirebaseAdmin,
   mapDocToUser,
@@ -2828,7 +2829,7 @@ export const api = {
           const emailLower = String(d.email || '').trim().toLowerCase();
           const isAdminRecord =
             d.role === 'ADMIN' ||
-            emailLower === 'markobare25@gmail.com' ||
+            isBootstrappedAdminEmail(emailLower) ||
             docSnap.id === auth.currentUser?.uid;
           const user = mapDocToUser(docSnap.id, d, isAdminRecord);
           const cid = user.customerId;

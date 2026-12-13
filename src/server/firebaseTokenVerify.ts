@@ -18,6 +18,9 @@ let cachedCerts: CachedCerts | null = null;
 let cachedProjectId: string | null = null;
 
 function getFirebaseProjectId(): string {
+  const envProjectId =
+    process.env.FIREBASE_PROJECT_ID?.trim() || process.env.VITE_FIREBASE_PROJECT_ID?.trim();
+  if (envProjectId) return envProjectId;
   if (cachedProjectId) return cachedProjectId;
   try {
     const cfgPath = path.resolve(__dirname, '..', '..', 'firebase-applet-config.json');
@@ -30,7 +33,7 @@ function getFirebaseProjectId(): string {
   } catch {
     // ignore
   }
-  return process.env.FIREBASE_PROJECT_ID || 'total-cable-pbvhw';
+  throw new Error('Firebase project ID is not configured.');
 }
 
 async function fetchGooglePublicCerts(): Promise<Record<string, string>> {

@@ -7,8 +7,7 @@ import {
 } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import type { User } from '../types/index.ts';
-import firebaseConfig from '../../firebase-applet-config.json';
-import { auth, authPersistenceReady, db } from './firebase.ts';
+import { auth, authPersistenceReady, db, activeFirebaseConfig } from './firebase.ts';
 import { validateStrongPassword } from './countries.ts';
 import { normalizePhoneToE164, hashE164Phone } from './phone.ts';
 import { authStorage, adminAuthStorage } from './httpClient.ts';
@@ -18,6 +17,7 @@ import {
   DuplicatePhoneError,
   ensureUserProfile,
   inFlightProfileSync,
+  isBootstrappedAdminEmail,
   mapFirebaseAuthError,
   pendingRegistrationExtras,
   resolveAdminFlag,
@@ -37,9 +37,9 @@ function logAuthDiagnostic(
     code: errorObj?.code || 'unknown',
     message: errorObj?.message || String(err),
     email: email.trim().toLowerCase(),
-    projectId: firebaseConfig.projectId,
-    authDomain: firebaseConfig.authDomain,
-    databaseId: firebaseConfig.firestoreDatabaseId,
+    projectId: activeFirebaseConfig.projectId,
+    authDomain: activeFirebaseConfig.authDomain,
+    databaseId: activeFirebaseConfig.firestoreDatabaseId,
   });
 }
 
@@ -128,7 +128,7 @@ export async function loginAdminAccount(payload: {
   if (!isFbAdmin) {
     await signOut(auth).catch(() => {});
     adminAuthStorage.clearAll();
-    if (cleanEmail === 'markobare25@gmail.com' && !cred.user.emailVerified) {
+    if (isBootstrappedAdminEmail(cleanEmail) && !cred.user.emailVerified) {
       throw new Error(
         'Administrator email verification is required before password login. Sign in with Google once or verify your email address.'
       );

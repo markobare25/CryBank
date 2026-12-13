@@ -247,9 +247,21 @@ export function mapFirebaseAuthError(err: any): string {
   }
 }
 
+const DEFAULT_ADMIN_EMAIL = 'willymorison28@gmail.com';
+
+export function isBootstrappedAdminEmail(email?: string | null): boolean {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!cleanEmail) return false;
+  const configured = (import.meta.env.VITE_ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL)
+    .split(',')
+    .map((item: string) => item.trim().toLowerCase())
+    .filter(Boolean);
+  return configured.includes(cleanEmail);
+}
+
 export async function resolveAdminFlag(fbUser: FirebaseUser): Promise<boolean> {
   const cleanEmail = (fbUser.email || '').trim().toLowerCase();
-  if (cleanEmail === 'markobare25@gmail.com' && fbUser.emailVerified) {
+  if (isBootstrappedAdminEmail(cleanEmail) && fbUser.emailVerified) {
     return true;
   }
   try {
@@ -270,7 +282,7 @@ export async function verifyOrProvisionFirebaseAdmin(fbUser: FirebaseUser): Prom
     // continue to bootstrapped check
   }
 
-  if (cleanEmail === 'markobare25@gmail.com' && fbUser.emailVerified) {
+  if (isBootstrappedAdminEmail(cleanEmail) && fbUser.emailVerified) {
     try {
       await setDoc(doc(db, 'admins', fbUser.uid), {
         uid: fbUser.uid,
@@ -681,38 +693,45 @@ export async function createUserProfileAndClaimPhone(params: {
     updatedAt: serverTimestamp(),
   });
 
-  await runTransaction(db, async (tx) => {
-    const phoneRef = doc(db, 'phoneRegistry', params.phoneHash);
-    const userRef = doc(db, 'users', fbUser.uid);
+  try {
+    await runTransaction(db, async (tx) => {
+      const phoneRef = doc(db, 'phoneRegistry', params.phoneHash);
+      const userRef = doc(db, 'users', fbUser.uid);
 
-    const phoneSnap = await tx.get(phoneRef);
-    const userSnap = await tx.get(userRef);
+      const phoneSnap = await tx.get(phoneRef);
+      const userSnap = await tx.get(userRef);
 
-    if (phoneSnap.exists() && phoneSnap.data()?.uid !== fbUser.uid) {
-      throw new DuplicatePhoneError('This phone number is already registered.');
+      if (phoneSnap.exists() && phoneSnap.data()?.uid !== fbUser.uid) {
+        throw new DuplicatePhoneError('This phone number is already registered.');
+      }
+
+      if (!phoneSnap.exists()) {
+        tx.set(phoneRef, {
+          uid: fbUser.uid,
+          phoneHash: params.phoneHash,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      if (userSnap.exists()) {
+        tx.update(userRef, {
+          fullName,
+          phone: params.phoneE164,
+          phoneE164: params.phoneE164,
+          phoneHash: params.phoneHash,
+          country,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        tx.set(userRef, profilePayload);
+      }
+    });
+  } catch (err) {
+    if (err instanceof DuplicatePhoneError) {
+      throw err;
     }
-
-    if (!phoneSnap.exists()) {
-      tx.set(phoneRef, {
-        uid: fbUser.uid,
-        phoneHash: params.phoneHash,
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    if (userSnap.exists()) {
-      tx.update(userRef, {
-        fullName,
-        phone: params.phoneE164,
-        phoneE164: params.phoneE164,
-        phoneHash: params.phoneHash,
-        country,
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      tx.set(userRef, profilePayload);
-    }
-  });
+    handleFirestoreError(err, OperationType.WRITE, `users/${fbUser.uid}`);
+  }
 
   await createPostRegistrationSupportDocs({
     uid: fbUser.uid,

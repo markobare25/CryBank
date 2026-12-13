@@ -1,4 +1,4 @@
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   setPersistence,
@@ -7,10 +7,37 @@ import {
   inMemoryPersistence,
 } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import appletFirebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const envApiKey = import.meta.env.VITE_FIREBASE_API_KEY?.trim();
+const envAuthDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN?.trim();
+const envProjectId = import.meta.env.VITE_FIREBASE_PROJECT_ID?.trim();
+const envAppId = import.meta.env.VITE_FIREBASE_APP_ID?.trim();
+const envStorageBucket = import.meta.env.VITE_FIREBASE_STORAGE_BUCKET?.trim();
+const envMessagingSenderId = import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim();
+const envMeasurementId = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID?.trim();
+const envDatabaseId = import.meta.env.VITE_FIREBASE_DATABASE_ID?.trim();
+
+const hasCompleteEnvConfig = Boolean(envApiKey && envAuthDomain && envProjectId && envAppId);
+
+export const activeFirebaseConfig = hasCompleteEnvConfig
+  ? {
+      projectId: envProjectId!,
+      appId: envAppId!,
+      apiKey: envApiKey!,
+      authDomain: envAuthDomain!,
+      firestoreDatabaseId: envDatabaseId || '(default)',
+      storageBucket: envStorageBucket || `${envProjectId}.firebasestorage.app`,
+      messagingSenderId: envMessagingSenderId || '',
+      measurementId: envMeasurementId || '',
+    }
+  : appletFirebaseConfig;
+
+const app = getApps().length > 0 ? getApp() : initializeApp(activeFirebaseConfig);
+
+const databaseId = activeFirebaseConfig.firestoreDatabaseId?.trim();
+export const db =
+  databaseId && databaseId !== '(default)' ? getFirestore(app, databaseId) : getFirestore(app);
 export const auth = getAuth(app);
 
 export const authPersistenceReady: Promise<void> =
