@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { COUNTRIES, validateStrongPassword } from '../../lib/countries.ts';
+import { normalizePhoneToE164 } from '../../lib/phone.ts';
 import { CountryRegionSelect } from '../common/CountryRegionSelect.tsx';
 import {
   Lock,
@@ -112,14 +113,19 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       return;
     }
 
+    const phoneCheck = normalizePhoneToE164(phoneNumber, selectedCountry.dialCode);
+    if (!phoneCheck.valid) {
+      setError(phoneCheck.error || 'Please enter a valid international phone number.');
+      return;
+    }
+
     setLoading(true);
     try {
-      const cleanLocalPhone = phoneNumber.trim().replace(/^0+/, '');
-      const fullPhone = `${selectedCountry.dialCode} ${cleanLocalPhone || phoneNumber.trim()}`;
       const u = await register({
         fullName: fullName.trim(),
         email: email.trim().toLowerCase(),
-        phone: fullPhone,
+        phone: phoneCheck.e164,
+        phoneDialCode: selectedCountry.dialCode,
         country: selectedCountry.name,
         password,
         confirmPassword,

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from '../types/index.ts';
 import { auth, authPersistenceReady } from '../lib/firebase.ts';
+import { waitForRegistrationLock } from '../lib/firebaseAuthProfile.ts';
 import {
   api,
   authStorage,
@@ -28,6 +29,7 @@ interface AuthContextType {
     fullName: string;
     email: string;
     phone?: string;
+    phoneDialCode?: string;
     country?: string;
     password: string;
     confirmPassword?: string;
@@ -47,9 +49,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [adminUser, setAdminUser] = useState<User | null>(null);
-  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(() =>
-    adminAuthStorage.isAuthenticated()
-  );
+  const [isAdminAuthenticated, setIsAdminAuthenticated] = useState<boolean>(false);
   const [isAdminLoading, setIsAdminLoading] = useState<boolean>(true);
   const [blockedNotice, setBlockedNotice] = useState<string | null>(null);
 
@@ -59,13 +59,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshUser = useCallback(async () => {
     await authPersistenceReady;
-    const mode = authStorage.getMode();
-    if (mode && mode !== 'firebase') {
-      authStorage.clearToken();
-      authStorage.clearMode();
-    }
     const fbUser = auth.currentUser;
     if (!fbUser) {
+      authStorage.clearToken();
+      authStorage.clearMode();
+      setUser(null);
+      setIsLoading(false);
+      return;
+    }
+
+    await waitForRegistrationLock(fbUser.email, fbUser.uid);
+    if (!auth.currentUser || auth.currentUser.uid !== fbUser.uid) {
       authStorage.clearToken();
       authStorage.clearMode();
       setUser(null);
@@ -112,25 +116,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Restore client and admin sessions directly from Firebase Authentication (single source of truth)
+  // Single centralized Firebase Auth listener restoring client and admin sessions
   useEffect(() => {
     let mounted = true;
-
-    const initialAdminMode = adminAuthStorage.getMode();
-    if (initialAdminMode && initialAdminMode !== 'firebase') {
-      adminAuthStorage.clearAll();
-      setAdminUser(null);
-      setIsAdminAuthenticated(false);
-    }
-
-    const initialClientMode = authStorage.getMode();
-    if (initialClientMode && initialClientMode !== 'firebase') {
-      authStorage.clearToken();
-      authStorage.clearMode();
-      setUser(null);
-    }
-
     let unsubscribe: (() => void) | undefined;
+
     authPersistenceReady
       .then(() => api.consumeAdminGoogleRedirect().catch(() => null))
       .then((redirectAdminRes) => {
@@ -159,11 +149,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             return;
           }
 
-          const activeAdminMode = adminAuthStorage.getMode();
-          const isAdminSessionActive =
-            activeAdminMode === 'firebase' || adminAuthStorage.isAuthenticated();
+          await waitForRegistrationLock(fbUser.email, fbUser.uid);
+          if (!mounted || auth.currentUser?.uid !== fbUser.uid) {
+            if (mounted && !auth.currentUser) {
+              adminAuthStorage.clearAll();
+              setAdminUser(null);
+              setIsAdminAuthenticated(false);
+              setIsAdminLoading(false);
+              authStorage.clearToken();
+              authStorage.clearMode();
+              setUser(null);
+              setIsLoading(false);
+            }
+            return;
+          }
 
-          if (isAdminSessionActive) {
+          const activeAdminMode = adminAuthStorage.getMode();
+          if (activeAdminMode === 'firebase') {
             try {
               const adminRes = await api.getAdminMe();
               if (mounted && auth.currentUser?.uid === fbUser.uid) {
@@ -186,7 +188,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const activeClientMode = authStorage.getMode();
-          if (activeClientMode === 'firebase' || !isAdminSessionActive) {
+          if (activeClientMode === 'firebase' || activeAdminMode !== 'firebase') {
             try {
               const token = await fbUser.getIdToken();
               if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
@@ -226,7 +228,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  // Real-time enforcement: immediately log out blocked or deleted accounts
+  // Real-time Firestore enforcement: immediately log out blocked or deleted accounts
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
@@ -240,7 +242,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     };
 
-    if (auth.currentUser && authStorage.getMode() === 'firebase') {
+    if (auth.currentUser) {
       const unsubStatus = api.subscribeUserStatus(user.id, (reason) => {
         void handleRevoked(reason);
       });
@@ -250,28 +252,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const checkSession = () => {
-      if (cancelled) return;
-      api
-        .getMe()
-        .then((res) => {
-          if (!cancelled && res.user.status === 'SUSPENDED') {
-            void handleRevoked('Your account has been restricted by compliance oversight.');
-          }
-        })
-        .catch(() => {
-          // 403 ACCOUNT_BLOCKED / 401 handled via onSessionRevoked
-        });
-    };
-
-    const interval = setInterval(checkSession, 6000);
-    const onFocus = () => checkSession();
-    window.addEventListener('focus', onFocus);
-
     return () => {
       cancelled = true;
-      clearInterval(interval);
-      window.removeEventListener('focus', onFocus);
     };
   }, [user?.id]);
 
@@ -314,6 +296,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     fullName: string;
     email: string;
     phone?: string;
+    phoneDialCode?: string;
     country?: string;
     password: string;
     confirmPassword?: string;

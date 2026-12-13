@@ -13,6 +13,10 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidPhoneHash(id) {
+      return id is string && id.matches('^[a-f0-9]{64}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -78,7 +82,7 @@ service cloud.firestore {
         'referralsCount', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'uid', 'customerId', 'fullName', 'email', 'phone', 'country', 'role',
+        'uid', 'customerId', 'fullName', 'email', 'phone', 'phoneE164', 'phoneHash', 'country', 'role',
         'kycStatus', 'isVerified', 'kycDetails', 'status', 'twoFactorEnabled', 'referralCode',
         'ownReferralCode', 'referredByUserId', 'referredByCustomerId', 'referredByCode', 'referralEarningsUSD',
         'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance',
@@ -91,6 +95,8 @@ service cloud.firestore {
       && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
       && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+      && (!('phoneE164' in data) || (data.phoneE164 is string && data.phoneE164.matches('^\\+[1-9]\\d{6,14}$')))
+      && (!('phoneHash' in data) || isValidPhoneHash(data.phoneHash))
       && (!('country' in data) || (data.country is string && data.country.size() <= 80))
       && data.role in ['CLIENT', 'ADMIN']
       && data.kycStatus in ['UNVERIFIED', 'SUBMITTED', 'VERIFIED', 'REJECTED']
@@ -128,6 +134,14 @@ service cloud.firestore {
       && data.emailLower is string && data.emailLower.size() >= 3 && data.emailLower.size() <= 200
       && data.status in ['ACTIVE', 'SUSPENDED']
       && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneRegistry(data) {
+      return data.keys().hasAll(['uid', 'phoneHash', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'phoneHash', 'createdAt'])
+      && isValidId(data.uid)
+      && isValidPhoneHash(data.phoneHash)
+      && data.createdAt is timestamp;
     }
 
     function isValidWallet(data) {
@@ -741,6 +755,7 @@ service cloud.firestore {
         && (!('miningActive' in incoming()) || incoming().miningActive == false)
         && (!('miningStartedAt' in incoming()) || incoming().miningStartedAt == null)
         && (!('miningLastCheckpointAt' in incoming()) || incoming().miningLastCheckpointAt == null)
+        && (!('phoneHash' in incoming()) || getAfter(/databases/$(database)/documents/phoneRegistry/$(incoming().phoneHash)).data.uid == request.auth.uid)
         && incoming().status == 'ACTIVE'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -799,9 +814,10 @@ service cloud.firestore {
               // Action: Submit KYC or update profile contact info
               || (
                 incoming().diff(existing()).affectedKeys().hasOnly([
-                  'fullName', 'phone', 'country', 'twoFactorEnabled', 'kycStatus', 'updatedAt'
+                  'fullName', 'phone', 'phoneE164', 'phoneHash', 'country', 'twoFactorEnabled', 'kycStatus', 'updatedAt'
                 ])
                 && (incoming().kycStatus == existing().kycStatus || incoming().kycStatus == 'SUBMITTED')
+                && (!('phoneHash' in incoming()) || getAfter(/databases/$(database)/documents/phoneRegistry/$(incoming().phoneHash)).data.uid == request.auth.uid)
               )
               // Action: Complete automated identity verification with full KYC details
               || (
@@ -836,6 +852,22 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (isAdmin() || (incoming().userId == request.auth.uid && isActiveUser()));
       allow delete: if isValidId(lookupKey) && isAdmin();
+    }
+
+    // 1c. Private Phone Uniqueness Index (SHA-256 E.164 key, zero list, atomic uniqueness)
+    match /phoneRegistry/{phoneHash} {
+      allow get: if isValidPhoneHash(phoneHash) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidPhoneHash(phoneHash)
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/phoneRegistry/$(phoneHash))
+        && isValidPhoneRegistry(incoming())
+        && incoming().phoneHash == phoneHash
+        && incoming().createdAt == request.time
+        && (incoming().uid == request.auth.uid || isAdmin());
+      allow update: if false;
+      allow delete: if isValidPhoneHash(phoneHash)
+        && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
     }
 
     // 2. Admins Registry

@@ -10,11 +10,12 @@ import type { User } from '../types/index.ts';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { auth, authPersistenceReady, db } from './firebase.ts';
 import { validateStrongPassword } from './countries.ts';
+import { normalizePhoneToE164, hashE164Phone } from './phone.ts';
+import { authStorage, adminAuthStorage } from './httpClient.ts';
 import {
-  authStorage,
-  adminAuthStorage,
-} from './httpClient.ts';
-import {
+  beginRegistrationLock,
+  createUserProfileAndClaimPhone,
+  DuplicatePhoneError,
   ensureUserProfile,
   inFlightProfileSync,
   mapFirebaseAuthError,
@@ -23,6 +24,8 @@ import {
   verifyOrProvisionFirebaseAdmin,
   type RegistrationExtra,
 } from './firebaseAuthProfile.ts';
+
+const EMAIL_FORMAT_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 function logAuthDiagnostic(
   stage: 'register' | 'login' | 'admin-login' | 'password-reset',
@@ -47,6 +50,9 @@ export async function loginClientAccount(payload: {
   const cleanEmail = payload.email.trim().toLowerCase();
   if (!cleanEmail || !payload.password) {
     throw new Error('Enter your email and password.');
+  }
+  if (!EMAIL_FORMAT_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
   }
 
   await authPersistenceReady;
@@ -98,6 +104,9 @@ export async function loginAdminAccount(payload: {
   const cleanEmail = payload.email.trim().toLowerCase();
   if (!cleanEmail || !payload.password) {
     throw new Error('Enter your administrator email and password.');
+  }
+  if (!EMAIL_FORMAT_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid administrator email address.');
   }
 
   await authPersistenceReady;
@@ -151,6 +160,7 @@ export async function registerClientAccount(payload: {
   fullName: string;
   email: string;
   phone?: string;
+  phoneDialCode?: string;
   country?: string;
   password: string;
   confirmPassword?: string;
@@ -160,12 +170,13 @@ export async function registerClientAccount(payload: {
 }): Promise<{ user: User; token: string; message: string }> {
   const emailKey = payload.email.trim().toLowerCase();
   const cleanName = payload.fullName.trim();
+  const cleanCountry = payload.country?.trim() || 'United Kingdom';
   const cleanReferral = payload.referralCode?.trim() || undefined;
 
-  if (!cleanName || cleanName.length < 2 || !emailKey || !payload.password) {
+  if (!cleanName || cleanName.length < 2 || !emailKey || !payload.password || !payload.phone?.trim()) {
     throw new Error('All mandatory registration fields must be completed.');
   }
-  if (emailKey.length < 3 || !emailKey.includes('@')) {
+  if (!EMAIL_FORMAT_REGEX.test(emailKey)) {
     throw new Error('Please enter a valid email address.');
   }
   if (payload.confirmPassword !== undefined && payload.password !== payload.confirmPassword) {
@@ -181,23 +192,36 @@ export async function registerClientAccount(payload: {
     );
   }
 
+  const phoneNorm = normalizePhoneToE164(payload.phone, payload.phoneDialCode);
+  if (!phoneNorm.valid) {
+    throw new Error(phoneNorm.error || 'Please enter a valid international phone number.');
+  }
+  const phoneHash = await hashE164Phone(phoneNorm.e164);
+
   await authPersistenceReady;
   adminAuthStorage.clearAll();
   inFlightProfileSync.clear();
 
   const extra: RegistrationExtra = {
     fullName: cleanName,
-    phone: payload.phone?.trim() || undefined,
-    country: payload.country?.trim() || undefined,
+    phone: phoneNorm.e164,
+    phoneE164: phoneNorm.e164,
+    phoneHash,
+    country: cleanCountry,
     referralCode: cleanReferral,
   };
   pendingRegistrationExtras.set(emailKey, extra);
+
+  const releaseEmailLock = beginRegistrationLock(emailKey);
+  let releaseUidLock: (() => void) | null = null;
   authStorage.setMode('firebase');
 
   let cred;
   try {
     cred = await createUserWithEmailAndPassword(auth, emailKey, payload.password);
+    releaseUidLock = beginRegistrationLock(cred.user.uid);
   } catch (err: unknown) {
+    releaseEmailLock();
     pendingRegistrationExtras.delete(emailKey);
     authStorage.clearToken();
     authStorage.clearMode();
@@ -207,11 +231,26 @@ export async function registerClientAccount(payload: {
 
   try {
     await updateProfile(cred.user, { displayName: cleanName }).catch(() => {});
-    const { user } = await ensureUserProfile(cred.user, extra);
 
-    // Confirm client profile document actually exists in Firestore before reporting success
-    const verifiedSnap = await getDoc(doc(db, 'users', cred.user.uid));
-    if (!verifiedSnap.exists()) {
+    const { user } = await createUserProfileAndClaimPhone({
+      fbUser: cred.user,
+      fullName: cleanName,
+      phoneE164: phoneNorm.e164,
+      phoneHash,
+      country: cleanCountry,
+      referralCode: cleanReferral,
+    });
+
+    // Confirm both the client profile and atomic phone registry entry exist in Firestore
+    const [verifiedUserSnap, verifiedPhoneSnap] = await Promise.all([
+      getDoc(doc(db, 'users', cred.user.uid)),
+      getDoc(doc(db, 'phoneRegistry', phoneHash)),
+    ]);
+    if (
+      !verifiedUserSnap.exists() ||
+      !verifiedPhoneSnap.exists() ||
+      verifiedPhoneSnap.data()?.uid !== cred.user.uid
+    ) {
       throw new Error('Account profile confirmation failed. Please try again.');
     }
 
@@ -224,7 +263,7 @@ export async function registerClientAccount(payload: {
       message: 'Account successfully registered.',
     };
   } catch (err: unknown) {
-    // Roll back newly created Firebase Auth user if Firestore profile persistence failed
+    // Roll back newly created Firebase Auth account if Firestore profile or phone claim failed
     try {
       await cred.user.delete();
     } catch {
@@ -234,6 +273,10 @@ export async function registerClientAccount(payload: {
     authStorage.clearMode();
     inFlightProfileSync.delete(cred.user.uid);
     logAuthDiagnostic('register', emailKey, err);
+
+    if (err instanceof DuplicatePhoneError) {
+      throw new Error('This phone number is already registered.');
+    }
     throw new Error(
       err instanceof Error && err.message && !err.message.startsWith('{')
         ? err.message
@@ -241,6 +284,8 @@ export async function registerClientAccount(payload: {
     );
   } finally {
     pendingRegistrationExtras.delete(emailKey);
+    releaseUidLock?.();
+    releaseEmailLock();
   }
 }
 
@@ -249,17 +294,27 @@ export async function requestPasswordReset(email: string): Promise<{ message: st
   if (!cleanEmail) {
     throw new Error('Enter your registered email.');
   }
+  if (!EMAIL_FORMAT_REGEX.test(cleanEmail)) {
+    throw new Error('Please enter a valid email address.');
+  }
 
   await authPersistenceReady;
   try {
     await sendPasswordResetEmail(auth, cleanEmail);
-    return {
-      message: `Password reset instructions sent to ${cleanEmail}.`,
-    };
-  } catch (err: unknown) {
+  } catch (err: any) {
+    // Prevent email enumeration when the email has no account
+    if (err?.code === 'auth/user-not-found') {
+      return {
+        message: 'If an account exists for that email address, password reset instructions have been sent.',
+      };
+    }
     logAuthDiagnostic('password-reset', cleanEmail, err);
     throw new Error(mapFirebaseAuthError(err));
   }
+
+  return {
+    message: 'If an account exists for that email address, password reset instructions have been sent.',
+  };
 }
 
 export { resolveAdminFlag };

@@ -11,6 +11,7 @@
 - Administrative balance adjustments (`ADMIN_BALANCE_ADJUSTMENT` ledger entries), administrative mining coin adjustments (`ADMIN_ADJUSTMENT` mining logs), and `/users/{userId}` account deletion or suspension (`status == 'SUSPENDED'`) are restricted exclusively to `isAdmin()`. Suspended accounts are blocked from client-side operational mutations and terminated on active backend requests.
 - Customer support threads at `/supportThreads/{userId}` and `/supportThreads/{userId}/messages/{messageId}` enforce strict owner-or-admin read/create access, forbid arbitrary thread listing by non-admins, and disallow message tampering after creation.
 - Referral attribution uses non-PII `/referralCodes/{code}` lookup (`allow get` only, zero `allow list`), deterministic referee-keyed `/referrals/ref_{refereeUid}` (disallowing self-referrals, duplicate referrals, and pre-KYC verification status), and admin-only immutable `/referralCommissions/{commissionId}` payouts at 1.5% on actual accrued referee investment profits only.
+- Phone number uniqueness uses a private SHA-256 E.164 index at `/phoneRegistry/{phoneHash}` (`allow list: if false`, `allow create` only when `!exists(...)` and `uid == request.auth.uid`), preventing simultaneous or cross-format duplicate registrations without exposing a public directory of phone numbers.
 - Every string field has strict `.size()` bounds and IDs match `^[a-zA-Z0-9_-]+$`.
 
 ## 2. Adversarial Protection Coverage

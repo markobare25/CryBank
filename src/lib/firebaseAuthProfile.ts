@@ -4,15 +4,18 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   collection,
   query,
   limit,
   serverTimestamp,
   writeBatch,
+  runTransaction,
   Timestamp,
 } from 'firebase/firestore';
 import type { User as FirebaseUser } from 'firebase/auth';
 import { auth, db, handleFirestoreError, OperationType } from './firebase.ts';
+import { normalizePhoneToE164, hashE164Phone } from './phone.ts';
 import type {
   User,
   CryptoWallet,
@@ -201,13 +204,20 @@ export function stripUndefined<T extends Record<string, any>>(obj: T): T {
   return result as T;
 }
 
+export class DuplicatePhoneError extends Error {
+  constructor(message = 'This phone number is already registered.') {
+    super(message);
+    this.name = 'DuplicatePhoneError';
+  }
+}
+
 export function mapFirebaseAuthError(err: any): string {
   const code = err?.code || '';
   switch (code) {
     case 'auth/operation-not-allowed':
       return 'Email/password authentication is disabled in Firebase Authentication for this project. Enable Email/Password under Authentication -> Sign-in method in Firebase Console.';
     case 'auth/email-already-in-use':
-      return 'Email already in use. Please sign in instead.';
+      return 'This email address is already registered.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
@@ -288,7 +298,9 @@ export function mapDocToUser(id: string, data: Record<string, any>, isAdminFlag:
     customerId,
     fullName: data.fullName || 'Client Account',
     email: data.email || '',
-    phone: data.phone || '',
+    phone: data.phoneE164 || data.phone || '',
+    phoneE164: data.phoneE164 || undefined,
+    phoneHash: data.phoneHash || undefined,
     country: data.country || 'United Kingdom',
     role: isAdminAccount ? 'ADMIN' : 'CLIENT',
     kycStatus,
@@ -350,12 +362,43 @@ export function mapReferralCommission(id: string, d: Record<string, any>): Refer
 export type RegistrationExtra = {
   fullName?: string;
   phone?: string;
+  phoneE164?: string;
+  phoneHash?: string;
   country?: string;
   referralCode?: string;
 };
 
 export const pendingRegistrationExtras = new Map<string, RegistrationExtra>();
 export const inFlightProfileSync = new Map<string, Promise<{ user: User; fintech: Partial<UserFintechState> }>>();
+
+const activeRegistrationLocks = new Map<string, Promise<void>>();
+
+export function beginRegistrationLock(key: string): () => void {
+  const cleanKey = key.trim().toLowerCase();
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  activeRegistrationLocks.set(cleanKey, promise);
+  return () => {
+    if (activeRegistrationLocks.get(cleanKey) === promise) {
+      activeRegistrationLocks.delete(cleanKey);
+    }
+    release();
+  };
+}
+
+export async function waitForRegistrationLock(email?: string | null, uid?: string | null): Promise<void> {
+  const keys = [email, uid]
+    .filter((k): k is string => Boolean(k && k.trim()))
+    .map((k) => k.trim().toLowerCase());
+  for (const k of keys) {
+    const lock = activeRegistrationLocks.get(k);
+    if (lock) {
+      await lock;
+    }
+  }
+}
 
 export async function syncAccountDirectory(
   userId: string,
@@ -478,6 +521,335 @@ export async function ensureAdminDefaults(fbUser: FirebaseUser): Promise<void> {
   }
 }
 
+async function resolveReferralAttribution(
+  uid: string,
+  ownReferralCode: string,
+  rawReferralCode?: string
+): Promise<{
+  requestedReferralCode?: string;
+  referredByUserId?: string;
+  referredByCustomerId?: string;
+  referredByCode?: string;
+}> {
+  const requestedReferralCode = normalizeReferralCodeInput(rawReferralCode);
+  let referredByUserId: string | undefined;
+  let referredByCustomerId: string | undefined;
+  let referredByCode: string | undefined;
+
+  if (requestedReferralCode && requestedReferralCode !== ownReferralCode) {
+    try {
+      const codeSnap = await getDoc(doc(db, 'referralCodes', requestedReferralCode));
+      if (codeSnap.exists()) {
+        const codeData = codeSnap.data();
+        const candidateUserId = typeof codeData.userId === 'string' ? codeData.userId.trim() : '';
+        const candidateCustomerId = typeof codeData.customerId === 'string' ? codeData.customerId.trim() : '';
+        const validIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
+        if (
+          validIdPattern.test(candidateUserId) &&
+          candidateUserId !== uid &&
+          codeData.status !== 'SUSPENDED' &&
+          validIdPattern.test(candidateCustomerId)
+        ) {
+          referredByUserId = candidateUserId;
+          referredByCustomerId = candidateCustomerId;
+          referredByCode = String(codeData.ownReferralCode || requestedReferralCode).slice(0, 40);
+        }
+      }
+    } catch {
+      // Non-blocking if referral code doesn't exist
+    }
+  }
+
+  return {
+    requestedReferralCode: requestedReferralCode || undefined,
+    referredByUserId,
+    referredByCustomerId,
+    referredByCode,
+  };
+}
+
+async function createPostRegistrationSupportDocs(params: {
+  uid: string;
+  customerId: string;
+  fullName: string;
+  email: string;
+  ownReferralCode: string;
+  referredByUserId?: string;
+  referredByCustomerId?: string;
+  referredByCode?: string;
+}): Promise<void> {
+  await Promise.allSettled([
+    syncAccountDirectory(params.uid, params.customerId, params.fullName, params.email, 'ACTIVE'),
+    syncReferralCodeLookup(params.uid, params.customerId, params.ownReferralCode, 'ACTIVE'),
+  ]);
+
+  if (params.referredByUserId && params.referredByCustomerId && params.referredByCode) {
+    const nowIso = new Date().toISOString();
+    try {
+      await setDoc(doc(db, 'referrals', `ref_${params.uid}`), {
+        referrerUserId: params.referredByUserId,
+        referrerCustomerId: params.referredByCustomerId,
+        referrerCode: params.referredByCode,
+        refereeUserId: params.uid,
+        refereeCustomerId: params.customerId,
+        refereeName: params.fullName,
+        refereeIdentifier: `${params.customerId} · ${maskReferralEmail(params.email)}`,
+        registeredAt: nowIso,
+        verificationStatus: 'PENDING',
+        verifiedAt: null,
+        investmentStatus: 'NONE',
+        totalInvestedUSD: 0,
+        totalProfitGeneratedUSD: 0,
+        commissionEarnedUSD: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking
+    }
+  }
+
+  const notifId = generateId('notif');
+  try {
+    await setDoc(doc(db, 'notifications', notifId), {
+      userId: params.uid,
+      customerId: params.customerId,
+      title: 'Identity Verification Required',
+      message: `Welcome to HSBC Capital (${params.customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
+      type: 'SECURITY',
+      read: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // non-blocking
+  }
+}
+
+export async function createUserProfileAndClaimPhone(params: {
+  fbUser: FirebaseUser;
+  fullName: string;
+  phoneE164: string;
+  phoneHash: string;
+  country: string;
+  referralCode?: string;
+}): Promise<{ user: User; fintech: Partial<UserFintechState> }> {
+  const { fbUser } = params;
+  const emailKey = (fbUser.email || '').trim().toLowerCase();
+  const safeEmail = (
+    emailKey.length >= 3
+      ? emailKey
+      : `${fbUser.uid.slice(0, 12).toLowerCase()}@hsbc-client.local`
+  ).slice(0, 200);
+  const fullName = params.fullName.trim().slice(0, 120) || 'Client User';
+  const country = params.country.trim().slice(0, 80) || 'United Kingdom';
+  const customerId = generateCustomerId(fbUser.uid);
+  const ownReferralCode = generateOwnReferralCode(customerId, fbUser.uid);
+
+  const referral = await resolveReferralAttribution(fbUser.uid, ownReferralCode, params.referralCode);
+  const adminFlag = await resolveAdminFlag(fbUser);
+
+  const profilePayload = stripUndefined({
+    uid: fbUser.uid,
+    customerId,
+    fullName,
+    email: safeEmail,
+    phone: params.phoneE164,
+    phoneE164: params.phoneE164,
+    phoneHash: params.phoneHash,
+    country,
+    role: 'CLIENT' as const,
+    kycStatus: 'UNVERIFIED' as const,
+    isVerified: false,
+    status: 'ACTIVE' as const,
+    twoFactorEnabled: false,
+    referralCode: referral.requestedReferralCode ? referral.requestedReferralCode.slice(0, 40) : undefined,
+    ownReferralCode,
+    referredByUserId: referral.referredByUserId,
+    referredByCustomerId: referral.referredByCustomerId,
+    referredByCode: referral.referredByCode,
+    referralEarningsUSD: 0,
+    sampleBalanceUSDT: 0,
+    investedBalanceUSDT: 0,
+    aethelBalance: 0,
+    referralsCount: 0,
+    miningActive: false,
+    miningStartedAt: null,
+    miningLastCheckpointAt: null,
+    miningPackageId: 'mp-standard',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  await runTransaction(db, async (tx) => {
+    const phoneRef = doc(db, 'phoneRegistry', params.phoneHash);
+    const userRef = doc(db, 'users', fbUser.uid);
+
+    const phoneSnap = await tx.get(phoneRef);
+    const userSnap = await tx.get(userRef);
+
+    if (phoneSnap.exists() && phoneSnap.data()?.uid !== fbUser.uid) {
+      throw new DuplicatePhoneError('This phone number is already registered.');
+    }
+
+    if (!phoneSnap.exists()) {
+      tx.set(phoneRef, {
+        uid: fbUser.uid,
+        phoneHash: params.phoneHash,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (userSnap.exists()) {
+      tx.update(userRef, {
+        fullName,
+        phone: params.phoneE164,
+        phoneE164: params.phoneE164,
+        phoneHash: params.phoneHash,
+        country,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      tx.set(userRef, profilePayload);
+    }
+  });
+
+  await createPostRegistrationSupportDocs({
+    uid: fbUser.uid,
+    customerId,
+    fullName,
+    email: safeEmail,
+    ownReferralCode,
+    referredByUserId: referral.referredByUserId,
+    referredByCustomerId: referral.referredByCustomerId,
+    referredByCode: referral.referredByCode,
+  });
+
+  if (adminFlag) {
+    await updateDoc(doc(db, 'users', fbUser.uid), {
+      role: 'ADMIN',
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+    await ensureAdminDefaults(fbUser);
+  }
+
+  const createdUser: User = {
+    id: fbUser.uid,
+    customerId,
+    fullName,
+    email: safeEmail,
+    phone: params.phoneE164,
+    phoneE164: params.phoneE164,
+    phoneHash: params.phoneHash,
+    country,
+    role: adminFlag ? 'ADMIN' : 'CLIENT',
+    kycStatus: 'UNVERIFIED',
+    isVerified: false,
+    status: 'ACTIVE',
+    twoFactorEnabled: false,
+    referralCode: profilePayload.referralCode,
+    ownReferralCode,
+    referredByUserId: referral.referredByUserId,
+    referredByCustomerId: referral.referredByCustomerId,
+    referredByCode: referral.referredByCode,
+    referralEarningsUSD: 0,
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    user: createdUser,
+    fintech: {
+      sampleBalanceUSDT: 0,
+      investedBalanceUSDT: 0,
+      aethelBalance: 0,
+      referralsCount: 0,
+    },
+  };
+}
+
+export async function updatePhoneWithUniqueness(params: {
+  uid: string;
+  rawPhone: string;
+  otherUpdates: Record<string, any>;
+}): Promise<{ phoneE164: string; phoneHash: string }> {
+  const normalized = normalizePhoneToE164(params.rawPhone);
+  if (!normalized.valid) {
+    throw new Error(normalized.error || 'Please enter a valid international phone number (e.g. +447700900077).');
+  }
+  const newPhoneE164 = normalized.e164;
+  const newPhoneHash = await hashE164Phone(newPhoneE164);
+
+  await runTransaction(db, async (tx) => {
+    const userRef = doc(db, 'users', params.uid);
+    const newPhoneRef = doc(db, 'phoneRegistry', newPhoneHash);
+
+    const userSnap = await tx.get(userRef);
+    if (!userSnap.exists()) {
+      throw new Error('User profile not found.');
+    }
+    const existingData = userSnap.data();
+    const oldPhoneHash =
+      typeof existingData.phoneHash === 'string' && /^[a-f0-9]{64}$/.test(existingData.phoneHash)
+        ? existingData.phoneHash
+        : null;
+
+    const newPhoneSnap = await tx.get(newPhoneRef);
+    if (newPhoneSnap.exists() && newPhoneSnap.data()?.uid !== params.uid) {
+      throw new DuplicatePhoneError('This phone number is already registered.');
+    }
+
+    let oldPhoneSnap = null;
+    if (oldPhoneHash && oldPhoneHash !== newPhoneHash) {
+      oldPhoneSnap = await tx.get(doc(db, 'phoneRegistry', oldPhoneHash));
+    }
+
+    if (!newPhoneSnap.exists()) {
+      tx.set(newPhoneRef, {
+        uid: params.uid,
+        phoneHash: newPhoneHash,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    if (oldPhoneHash && oldPhoneHash !== newPhoneHash && oldPhoneSnap?.exists() && oldPhoneSnap.data()?.uid === params.uid) {
+      tx.delete(doc(db, 'phoneRegistry', oldPhoneHash));
+    }
+
+    tx.update(userRef, {
+      ...params.otherUpdates,
+      phone: newPhoneE164,
+      phoneE164: newPhoneE164,
+      phoneHash: newPhoneHash,
+      updatedAt: serverTimestamp(),
+    });
+  });
+
+  return { phoneE164: newPhoneE164, phoneHash: newPhoneHash };
+}
+
+export async function deletePhoneRegistryIfOwned(uid: string, phoneOrHash?: string): Promise<void> {
+  if (!phoneOrHash) return;
+  try {
+    let hash = '';
+    if (/^[a-f0-9]{64}$/.test(phoneOrHash)) {
+      hash = phoneOrHash;
+    } else {
+      const norm = normalizePhoneToE164(phoneOrHash);
+      if (norm.valid) {
+        hash = await hashE164Phone(norm.e164);
+      }
+    }
+    if (!hash) return;
+    const ref = doc(db, 'phoneRegistry', hash);
+    const snap = await getDoc(ref);
+    if (snap.exists() && snap.data()?.uid === uid) {
+      await deleteDoc(ref);
+    }
+  } catch {
+    // Non-blocking cleanup
+  }
+}
+
 export async function ensureUserProfile(
   fbUser: FirebaseUser,
   extra?: RegistrationExtra
@@ -502,7 +874,9 @@ export async function ensureUserProfile(
     if (snap.exists()) {
       const data = snap.data();
       let resolvedFullName = data.fullName;
-      let resolvedPhone = data.phone;
+      let resolvedPhone = data.phoneE164 || data.phone;
+      let resolvedPhoneE164 = data.phoneE164;
+      let resolvedPhoneHash = data.phoneHash;
       let resolvedCountry = data.country;
       let resolvedOwnCode = data.ownReferralCode;
       const existingCustomerId = data.customerId || generateCustomerId(fbUser.uid);
@@ -518,7 +892,12 @@ export async function ensureUserProfile(
         resolvedPhone = cleanPhone;
         profileFixes.phone = cleanPhone;
       }
-      if (mergedExtra?.country && mergedExtra.country.trim() && data.country !== mergedExtra.country.trim() && (!data.country || data.country === 'United Kingdom')) {
+      if (
+        mergedExtra?.country &&
+        mergedExtra.country.trim() &&
+        data.country !== mergedExtra.country.trim() &&
+        (!data.country || data.country === 'United Kingdom')
+      ) {
         const cleanCountry = mergedExtra.country.trim().slice(0, 80);
         resolvedCountry = cleanCountry;
         profileFixes.country = cleanCountry;
@@ -531,6 +910,42 @@ export async function ensureUserProfile(
           });
         } catch {
           // Non-blocking
+        }
+      }
+
+      // Safely backfill phoneRegistry index for pre-existing users without blocking sign-in
+      if (!resolvedPhoneHash && resolvedPhone) {
+        const norm = normalizePhoneToE164(String(resolvedPhone));
+        if (norm.valid) {
+          try {
+            const candidateHash = await hashE164Phone(norm.e164);
+            await runTransaction(db, async (tx) => {
+              const phoneRef = doc(db, 'phoneRegistry', candidateHash);
+              const userRef = doc(db, 'users', fbUser.uid);
+              const pSnap = await tx.get(phoneRef);
+              if (pSnap.exists() && pSnap.data()?.uid !== fbUser.uid) {
+                return;
+              }
+              if (!pSnap.exists()) {
+                tx.set(phoneRef, {
+                  uid: fbUser.uid,
+                  phoneHash: candidateHash,
+                  createdAt: serverTimestamp(),
+                });
+              }
+              tx.update(userRef, {
+                phone: norm.e164,
+                phoneE164: norm.e164,
+                phoneHash: candidateHash,
+                updatedAt: serverTimestamp(),
+              });
+            });
+            resolvedPhone = norm.e164;
+            resolvedPhoneE164 = norm.e164;
+            resolvedPhoneHash = candidateHash;
+          } catch {
+            // Non-blocking backfill for legacy records
+          }
         }
       }
 
@@ -564,6 +979,8 @@ export async function ensureUserProfile(
           ...data,
           fullName: resolvedFullName,
           phone: resolvedPhone,
+          phoneE164: resolvedPhoneE164,
+          phoneHash: resolvedPhoneHash,
           country: resolvedCountry,
           ownReferralCode: resolvedOwnCode,
         },
@@ -614,36 +1031,13 @@ export async function ensureUserProfile(
       (emailKey ? emailKey.split('@')[0] : '') ||
       'Client User';
     const fullName = rawFullName.slice(0, 120) || 'Client User';
-    const safeEmail = (emailKey.length >= 3 ? emailKey : `${fbUser.uid.slice(0, 12).toLowerCase()}@hsbc-client.local`).slice(0, 200);
+    const safeEmail = (
+      emailKey.length >= 3
+        ? emailKey
+        : `${fbUser.uid.slice(0, 12).toLowerCase()}@hsbc-client.local`
+    ).slice(0, 200);
 
-    const requestedReferralCode = normalizeReferralCodeInput(mergedExtra?.referralCode);
-    let referredByUserId: string | undefined;
-    let referredByCustomerId: string | undefined;
-    let referredByCode: string | undefined;
-
-    if (requestedReferralCode && requestedReferralCode !== ownReferralCode) {
-      try {
-        const codeSnap = await getDoc(doc(db, 'referralCodes', requestedReferralCode));
-        if (codeSnap.exists()) {
-          const codeData = codeSnap.data();
-          const candidateUserId = typeof codeData.userId === 'string' ? codeData.userId.trim() : '';
-          const candidateCustomerId = typeof codeData.customerId === 'string' ? codeData.customerId.trim() : '';
-          const validIdPattern = /^[a-zA-Z0-9_-]{1,128}$/;
-          if (
-            validIdPattern.test(candidateUserId) &&
-            candidateUserId !== fbUser.uid &&
-            codeData.status !== 'SUSPENDED' &&
-            validIdPattern.test(candidateCustomerId)
-          ) {
-            referredByUserId = candidateUserId;
-            referredByCustomerId = candidateCustomerId;
-            referredByCode = String(codeData.ownReferralCode || requestedReferralCode).slice(0, 40);
-          }
-        }
-      } catch {
-        // Non-blocking if referral code doesn't exist
-      }
-    }
+    const referral = await resolveReferralAttribution(fbUser.uid, ownReferralCode, mergedExtra?.referralCode);
 
     const profilePayload = stripUndefined({
       uid: fbUser.uid,
@@ -651,17 +1045,19 @@ export async function ensureUserProfile(
       fullName,
       email: safeEmail,
       phone: mergedExtra?.phone ? mergedExtra.phone.trim().slice(0, 40) : undefined,
+      phoneE164: mergedExtra?.phoneE164,
+      phoneHash: mergedExtra?.phoneHash,
       country: mergedExtra?.country ? mergedExtra.country.trim().slice(0, 80) : 'United Kingdom',
       role: 'CLIENT' as const,
       kycStatus: 'UNVERIFIED' as const,
       isVerified: false,
       status: 'ACTIVE' as const,
       twoFactorEnabled: false,
-      referralCode: requestedReferralCode ? requestedReferralCode.slice(0, 40) : undefined,
+      referralCode: referral.requestedReferralCode ? referral.requestedReferralCode.slice(0, 40) : undefined,
       ownReferralCode,
-      referredByUserId,
-      referredByCustomerId,
-      referredByCode,
+      referredByUserId: referral.referredByUserId,
+      referredByCustomerId: referral.referredByCustomerId,
+      referredByCode: referral.referredByCode,
       referralEarningsUSD: 0,
       sampleBalanceUSDT: 0,
       investedBalanceUSDT: 0,
@@ -681,52 +1077,16 @@ export async function ensureUserProfile(
       handleFirestoreError(err, OperationType.CREATE, userPath);
     }
 
-    await Promise.allSettled([
-      syncAccountDirectory(fbUser.uid, customerId, profilePayload.fullName, profilePayload.email, 'ACTIVE'),
-      syncReferralCodeLookup(fbUser.uid, customerId, ownReferralCode, 'ACTIVE'),
-    ]);
-
-    if (referredByUserId && referredByCustomerId && referredByCode) {
-      const nowIso = new Date().toISOString();
-      try {
-        await setDoc(doc(db, 'referrals', `ref_${fbUser.uid}`), {
-          referrerUserId: referredByUserId,
-          referrerCustomerId: referredByCustomerId,
-          referrerCode: referredByCode,
-          refereeUserId: fbUser.uid,
-          refereeCustomerId: customerId,
-          refereeName: profilePayload.fullName,
-          refereeIdentifier: `${customerId} · ${maskReferralEmail(profilePayload.email)}`,
-          registeredAt: nowIso,
-          verificationStatus: 'PENDING',
-          verifiedAt: null,
-          investmentStatus: 'NONE',
-          totalInvestedUSD: 0,
-          totalProfitGeneratedUSD: 0,
-          commissionEarnedUSD: 0,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-blocking
-      }
-    }
-
-    const notifId = generateId('notif');
-    try {
-      await setDoc(doc(db, 'notifications', notifId), {
-        userId: fbUser.uid,
-        customerId,
-        title: 'Identity Verification Required',
-        message: `Welcome to HSBC Capital (${customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
-        type: 'SECURITY',
-        read: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // non-blocking
-    }
+    await createPostRegistrationSupportDocs({
+      uid: fbUser.uid,
+      customerId,
+      fullName: profilePayload.fullName,
+      email: profilePayload.email,
+      ownReferralCode,
+      referredByUserId: referral.referredByUserId,
+      referredByCustomerId: referral.referredByCustomerId,
+      referredByCode: referral.referredByCode,
+    });
 
     if (adminFlag) {
       await updateDoc(doc(db, 'users', fbUser.uid), {
@@ -741,7 +1101,9 @@ export async function ensureUserProfile(
       customerId,
       fullName: profilePayload.fullName,
       email: profilePayload.email,
-      phone: profilePayload.phone || '',
+      phone: profilePayload.phoneE164 || profilePayload.phone || '',
+      phoneE164: profilePayload.phoneE164,
+      phoneHash: profilePayload.phoneHash,
       country: profilePayload.country || 'United Kingdom',
       role: adminFlag ? 'ADMIN' : 'CLIENT',
       kycStatus: 'UNVERIFIED',
@@ -750,9 +1112,9 @@ export async function ensureUserProfile(
       twoFactorEnabled: false,
       referralCode: profilePayload.referralCode,
       ownReferralCode,
-      referredByUserId,
-      referredByCustomerId,
-      referredByCode,
+      referredByUserId: referral.referredByUserId,
+      referredByCustomerId: referral.referredByCustomerId,
+      referredByCode: referral.referredByCode,
       referralEarningsUSD: 0,
       createdAt: new Date().toISOString(),
     };

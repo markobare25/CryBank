@@ -10,6 +10,8 @@
         "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
         "phone": { "type": "string", "maxLength": 40 },
+        "phoneE164": { "type": "string", "maxLength": 20, "pattern": "^\\+[1-9]\\d{6,14}$" },
+        "phoneHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
         "country": { "type": "string", "maxLength": 80 },
         "role": { "type": "string", "enum": ["CLIENT", "ADMIN"] },
         "kycStatus": { "type": "string", "enum": ["UNVERIFIED", "SUBMITTED", "VERIFIED", "REJECTED"] },
@@ -63,6 +65,17 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "customerId", "displayName", "emailLower", "status", "updatedAt"]
+    },
+    "PhoneRegistryEntry": {
+      "title": "PhoneRegistryEntry",
+      "description": "Private SHA-256 E.164 phone uniqueness index preventing duplicate phone registrations.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "phoneHash": { "type": "string", "maxLength": 64, "pattern": "^[a-f0-9]{64}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "phoneHash", "createdAt"]
     },
     "AdminRole": {
       "title": "AdminRole",
@@ -587,6 +600,10 @@
     "/accountDirectory/{lookupKey}": {
       "schema": { "$ref": "#/entities/AccountDirectoryEntry" },
       "description": "Minimal non-sensitive recipient lookup index for internal transfers."
+    },
+    "/phoneRegistry/{phoneHash}": {
+      "schema": { "$ref": "#/entities/PhoneRegistryEntry" },
+      "description": "Private SHA-256 E.164 phone uniqueness registry."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRole" },

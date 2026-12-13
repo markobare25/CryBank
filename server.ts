@@ -6,7 +6,6 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
 import { verifyFirebaseIdToken } from './src/server/firebaseTokenVerify.ts';
-import { validateStrongPassword } from './src/lib/countries.ts';
 import type { User } from './src/types/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,25 +42,19 @@ app.get('/api/health', (_req: Request, res: Response) => {
 
 interface AuthenticatedRequest extends Request {
   user?: User;
+  firebaseEmailVerified?: boolean;
 }
 
-const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
+const requireAuth = async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   const authHeader = req.headers.authorization;
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     res.status(401).json({ error: 'Authentication required. Please sign in.' });
     return;
   }
 
-  const token = authHeader.split(' ')[1];
-  const { user, blocked } = storage.verifySessionWithStatus(token);
-  if (blocked) {
-    res.status(403).json({
-      error: 'This account has been restricted by compliance oversight. Active session terminated.',
-      code: 'ACCOUNT_BLOCKED',
-    });
-    return;
-  }
-  if (!user) {
+  const token = authHeader.slice('Bearer '.length).trim();
+  const fbIdentity = await verifyFirebaseIdToken(token);
+  if (!fbIdentity) {
     res.status(401).json({
       error: 'Session expired or invalid. Please sign in again.',
       code: 'SESSION_INVALID',
@@ -69,15 +62,41 @@ const requireAuth = (req: AuthenticatedRequest, res: Response, next: NextFunctio
     return;
   }
 
-  req.user = user;
+  const localMatch = fbIdentity.email ? storage.findUserByEmail(fbIdentity.email) : undefined;
+  if (localMatch && localMatch.status === 'SUSPENDED') {
+    res.status(403).json({
+      error: 'This account has been restricted by compliance oversight. Active session terminated.',
+      code: 'ACCOUNT_BLOCKED',
+    });
+    return;
+  }
+
+  const isBootstrappedAdmin =
+    fbIdentity.email === storage.getSuperAdminEmail() && fbIdentity.emailVerified;
+
+  req.firebaseEmailVerified = fbIdentity.emailVerified;
+  req.user = localMatch || {
+    id: fbIdentity.uid,
+    customerId: fbIdentity.uid,
+    fullName: fbIdentity.name || (fbIdentity.email ? fbIdentity.email.split('@')[0] : 'HSBC Client'),
+    email: fbIdentity.email,
+    phone: '',
+    country: 'United Kingdom',
+    role: isBootstrappedAdmin ? 'ADMIN' : 'CLIENT',
+    kycStatus: 'UNVERIFIED',
+    status: 'ACTIVE',
+    twoFactorEnabled: false,
+    createdAt: new Date().toISOString(),
+  };
   next();
 };
 
 const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-  requireAuth(req, res, () => {
+  void requireAuth(req, res, () => {
     if (
       req.user?.role !== 'ADMIN' ||
-      req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail()
+      req.user?.email.trim().toLowerCase() !== storage.getSuperAdminEmail() ||
+      !req.firebaseEmailVerified
     ) {
       res.status(403).json({ error: 'Super Administrator clearance required for this operation.' });
       return;
@@ -86,70 +105,19 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
   });
 };
 
-// --- AUTH ROUTES ---
+// --- RETIRED LEGACY PASSWORD AUTH ROUTES (Firebase Auth is the exclusive provider) ---
 
-app.post('/api/auth/register', (req: Request, res: Response) => {
-  try {
-    const {
-      fullName,
-      email,
-      phone,
-      country,
-      password,
-      confirmPassword,
-      referralCode,
-      termsAccepted,
-      privacyAccepted,
-    } = req.body;
-    if (!fullName || !email || !password) {
-      res.status(400).json({ error: 'All mandatory registration fields must be completed.' });
-      return;
-    }
-    if (confirmPassword !== undefined && password !== confirmPassword) {
-      res.status(400).json({ error: 'Passwords do not match.' });
-      return;
-    }
-    const pwCheck = validateStrongPassword(typeof password === 'string' ? password : '');
-    if (!pwCheck.valid) {
-      res.status(400).json({ error: pwCheck.error || 'Password does not meet security requirements.' });
-      return;
-    }
-    if (termsAccepted !== true || privacyAccepted !== true) {
-      res.status(400).json({
-        error: 'You must accept both the Terms & Conditions and Privacy Policy to open an account.',
-      });
-      return;
-    }
+const firebaseOnlyAuthError = {
+  error: 'Authentication is managed exclusively via Firebase Authentication.',
+  code: 'FIREBASE_AUTH_ONLY',
+};
 
-    const { user, token } = storage.registerUser({
-      fullName,
-      email,
-      phone,
-      country,
-      password,
-      referralCode,
-    });
-
-    res.status(201).json({ user, token, message: 'Account successfully registered.' });
-  } catch (err: any) {
-    res.status(400).json({ error: err.message || 'Registration failed.' });
-  }
+app.post('/api/auth/register', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
-app.post('/api/auth/login', (req: Request, res: Response) => {
-  try {
-    const { email, password } = req.body || {};
-    if (!email || !password) {
-      res.status(400).json({ error: 'Email and password are required.' });
-      return;
-    }
-
-    const { user, token } = storage.loginUser(email, password);
-    res.json({ user, token, message: 'Authenticated successfully.' });
-  } catch (err: any) {
-    const status = err?.statusCode === 403 ? 403 : 401;
-    res.status(status).json({ error: err.message || 'Authentication failed.' });
-  }
+app.post('/api/auth/login', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
 app.post('/api/auth/logout', (_req: Request, res: Response) => {
@@ -161,53 +129,19 @@ app.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
 });
 
 app.get('/api/admin/auth/status', (_req: Request, res: Response) => {
-  res.json(storage.getAdminAuthStatus());
+  res.json({ passwordConfigured: true, envConfigured: true });
 });
 
-app.post('/api/admin/auth/setup', (req: Request, res: Response) => {
-  try {
-    const { email, password } = req.body || {};
-    if (!email || !password) {
-      res.status(400).json({ error: 'Administrator email and password are required.' });
-      return;
-    }
-    const { user, token } = storage.setupSuperAdminPassword(email, password);
-    res.status(201).json({ user, token, message: 'Super Administrator credentials initialized.' });
-  } catch (err: any) {
-    const status = err?.statusCode === 403 ? 403 : 400;
-    res.status(status).json({ error: err.message || 'Administrator initialization failed.' });
-  }
+app.post('/api/admin/auth/setup', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
-app.post('/api/admin/auth/login', (req: Request, res: Response) => {
-  try {
-    const { email, password } = req.body || {};
-    if (!email || !password) {
-      res.status(400).json({ error: 'Administrator email and password are required.' });
-      return;
-    }
-
-    const { user, token } = storage.loginAdmin(email, password);
-    res.json({ user, token, message: 'Administrator session established.' });
-  } catch (err: any) {
-    const status = err?.statusCode === 403 ? 403 : 401;
-    res.status(status).json({ error: err.message || 'Administrator authentication failed.' });
-  }
+app.post('/api/admin/auth/login', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
-app.post('/api/admin/auth/change-password', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
-  try {
-    const { currentPassword, newPassword } = req.body || {};
-    if (!currentPassword || !newPassword) {
-      res.status(400).json({ error: 'Current password and new password are required.' });
-      return;
-    }
-    storage.changeAdminPassword(req.user!, String(currentPassword), String(newPassword));
-    res.json({ success: true, message: 'Super Administrator password updated securely.' });
-  } catch (err: any) {
-    const status = err?.statusCode === 403 ? 403 : err?.statusCode === 401 ? 401 : 400;
-    res.status(status).json({ error: err.message || 'Unable to change administrator password.' });
-  }
+app.post('/api/admin/auth/change-password', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
 app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -223,16 +157,8 @@ app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Respo
   }
 });
 
-app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
-  const { email } = req.body;
-  const user = storage.findUserByEmail(email);
-  if (!user) {
-    res.json({ message: 'If this email is registered, password recovery instructions have been sent.' });
-    return;
-  }
-  res.json({
-    message: `Password reset instructions dispatched to ${email}.`,
-  });
+app.post('/api/auth/forgot-password', (_req: Request, res: Response) => {
+  res.status(410).json(firebaseOnlyAuthError);
 });
 
 app.post('/api/auth/kyc/submit', requireAuth, (req: AuthenticatedRequest, res: Response) => {
@@ -277,19 +203,6 @@ async function resolveReviewActor(req: Request): Promise<
   const token = authHeader.slice('Bearer '.length).trim();
   if (!token) {
     return { ok: false, status: 401, error: 'Authentication token is missing.' };
-  }
-
-  const sessionCheck = storage.verifySessionWithStatus(token);
-  if (sessionCheck.blocked) {
-    return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
-  }
-  if (sessionCheck.user) {
-    return {
-      ok: true,
-      userId: sessionCheck.user.id,
-      customerId: sessionCheck.user.customerId,
-      displayName: sessionCheck.user.fullName,
-    };
   }
 
   const fbIdentity = await verifyFirebaseIdToken(token);

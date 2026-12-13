@@ -22,6 +22,8 @@ export interface User {
   fullName: string;
   email: string;
   phone: string;
+  phoneE164?: string;
+  phoneHash?: string;
   country: string;
   role: Role;
   kycStatus: KycStatus;

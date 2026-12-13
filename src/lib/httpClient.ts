@@ -1,10 +1,17 @@
-export type AuthSessionMode = 'firebase' | 'server' | 'local';
+export type AuthSessionMode = 'firebase';
 
 const TOKEN_KEY = 'aethelgard_auth_token';
 const AUTH_MODE_KEY = 'aethelgard_auth_mode';
 const ADMIN_TOKEN_KEY = 'hsbc_admin_auth_token';
 const ADMIN_MODE_KEY = 'hsbc_admin_auth_mode';
 const ADMIN_AUTH_FLAG_KEY = 'isAdminAuthenticated';
+
+const LEGACY_LOCAL_AUTH_KEYS = [
+  'hsbc_local_db_v2',
+  'hsbc_local_db_v1',
+  'aethelgard_local_db_v2',
+  'aethelgard_local_db_v1',
+];
 
 type SessionRevokedListener = (reason: string) => void;
 const sessionRevokedListeners = new Set<SessionRevokedListener>();
@@ -28,7 +35,9 @@ const memoryAuthStorage: Record<string, string> = {};
 
 function safeStorageGet(key: string): string | null {
   try {
-    return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryAuthStorage[key] || null;
+    return typeof localStorage !== 'undefined'
+      ? localStorage.getItem(key)
+      : memoryAuthStorage[key] || null;
   } catch {
     return memoryAuthStorage[key] || null;
   }
@@ -56,11 +65,31 @@ function safeStorageRemove(key: string): void {
   }
 }
 
+function purgeLegacyLocalAuthStorage(): void {
+  for (const key of LEGACY_LOCAL_AUTH_KEYS) {
+    safeStorageRemove(key);
+  }
+  const clientMode = safeStorageGet(AUTH_MODE_KEY);
+  if (clientMode && clientMode !== 'firebase') {
+    safeStorageRemove(TOKEN_KEY);
+    safeStorageRemove(AUTH_MODE_KEY);
+  }
+  const adminMode = safeStorageGet(ADMIN_MODE_KEY);
+  if (adminMode && adminMode !== 'firebase') {
+    safeStorageRemove(ADMIN_TOKEN_KEY);
+    safeStorageRemove(ADMIN_MODE_KEY);
+    safeStorageRemove(ADMIN_AUTH_FLAG_KEY);
+  }
+}
+
+purgeLegacyLocalAuthStorage();
+
 export const authStorage = {
   getToken: () => safeStorageGet(TOKEN_KEY),
   setToken: (token: string) => safeStorageSet(TOKEN_KEY, token),
   clearToken: () => safeStorageRemove(TOKEN_KEY),
-  getMode: () => safeStorageGet(AUTH_MODE_KEY) as AuthSessionMode | null,
+  getMode: (): AuthSessionMode | null =>
+    safeStorageGet(AUTH_MODE_KEY) === 'firebase' ? 'firebase' : null,
   setMode: (mode: AuthSessionMode) => safeStorageSet(AUTH_MODE_KEY, mode),
   clearMode: () => safeStorageRemove(AUTH_MODE_KEY),
 };
@@ -69,10 +98,12 @@ export const adminAuthStorage = {
   getToken: () => safeStorageGet(ADMIN_TOKEN_KEY),
   setToken: (token: string) => safeStorageSet(ADMIN_TOKEN_KEY, token),
   clearToken: () => safeStorageRemove(ADMIN_TOKEN_KEY),
-  getMode: () => safeStorageGet(ADMIN_MODE_KEY) as AuthSessionMode | null,
+  getMode: (): AuthSessionMode | null =>
+    safeStorageGet(ADMIN_MODE_KEY) === 'firebase' ? 'firebase' : null,
   setMode: (mode: AuthSessionMode) => safeStorageSet(ADMIN_MODE_KEY, mode),
   clearMode: () => safeStorageRemove(ADMIN_MODE_KEY),
   isAuthenticated: () =>
+    safeStorageGet(ADMIN_MODE_KEY) === 'firebase' &&
     safeStorageGet(ADMIN_AUTH_FLAG_KEY) === 'true' &&
     Boolean(safeStorageGet(ADMIN_TOKEN_KEY)),
   setAuthenticated: (value: boolean) => {
@@ -122,31 +153,11 @@ export class BackendUnavailableError extends Error {
 }
 
 export function isBackendUnavailableError(err: unknown): err is BackendUnavailableError {
-  return err instanceof BackendUnavailableError || (err as { name?: string })?.name === 'BackendUnavailableError';
+  return (
+    err instanceof BackendUnavailableError ||
+    (err as { name?: string })?.name === 'BackendUnavailableError'
+  );
 }
-
-export const isServerSession = () =>
-  authStorage.getMode() === 'server' && Boolean(authStorage.getToken());
-
-export const isLocalSession = () =>
-  authStorage.getMode() === 'local' && Boolean(authStorage.getToken());
-
-export const isAdminServerSession = () =>
-  adminAuthStorage.getMode() === 'server' && Boolean(adminAuthStorage.getToken());
-
-export const isAdminLocalSession = () =>
-  adminAuthStorage.getMode() === 'local' && Boolean(adminAuthStorage.getToken());
-
-const UNAUTHENTICATED_API_PATHS = new Set([
-  '/api/auth/login',
-  '/api/auth/register',
-  '/api/auth/logout',
-  '/api/auth/forgot-password',
-  '/api/admin/auth/login',
-  '/api/admin/auth/logout',
-  '/api/admin/auth/setup',
-  '/api/admin/auth/status',
-]);
 
 export async function serverFetch<T>(
   path: string,
@@ -154,7 +165,7 @@ export async function serverFetch<T>(
 ): Promise<T> {
   const { useAdminAuth, ...fetchInit } = init;
   const isAdminRequest = Boolean(useAdminAuth) || path.startsWith('/api/admin/');
-  const skipAuth = UNAUTHENTICATED_API_PATHS.has(path) || path.startsWith('/api/public/');
+  const skipAuth = path.startsWith('/api/public/');
   const token = skipAuth
     ? null
     : isAdminRequest
@@ -197,21 +208,15 @@ export async function serverFetch<T>(
       } else {
         notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
       }
-    } else if (
-      res.status === 401 &&
-      path !== '/api/auth/login' &&
-      path !== '/api/admin/auth/login' &&
-      path !== '/api/admin/auth/setup' &&
-      path !== '/api/admin/auth/change-password'
-    ) {
-      if (isAdminRequest && isAdminServerSession()) {
+    } else if (res.status === 401) {
+      if (isAdminRequest) {
         notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
-      } else if (!isAdminRequest && isServerSession()) {
+      } else {
         notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
       }
     }
 
-    if ((res.status === 404 || res.status === 405) && (!data?.error || UNAUTHENTICATED_API_PATHS.has(path))) {
+    if ((res.status === 404 || res.status === 405) && !data?.error) {
       throw new BackendUnavailableError(res.status, 'not-deployed');
     }
     if (!data?.error && res.status >= 500) {
