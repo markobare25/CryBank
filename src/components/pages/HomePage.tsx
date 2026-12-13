@@ -75,6 +75,21 @@ const APP_PREVIEW_SCREENSHOTS: GalleryScreenshot[] = [
   },
 ];
 
+// Configurable promotional figures supplied for the landing-page design.
+// Live user reviews and web download events are tracked separately on the backend.
+export const PLAY_STORE_LISTING_CONFIG = {
+  appName: 'HSBC Capital',
+  developerName: 'HSBC Capital Management Ltd.',
+  category: 'Finance',
+  shortDescription:
+    'Crypto banking, BTC/ETH/USDT custody, investment plans, loans & 24-hour HSBC mining.',
+  promoRating: '4.8',
+  promoReviewsCount: 378,
+  promoDownloadsDisplay: '500K+',
+  promoAppSizeDisplay: '15 MB',
+  updatedOn: '12 Dec 2026',
+};
+
 function formatDownloadsCount(count: number): string {
   if (!Number.isFinite(count) || count <= 0) return '0';
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M+`;
@@ -213,14 +228,21 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
 
   const hasApk = Boolean(stats?.apkAvailable ?? apkAvailable);
   const liveReviewsCount = stats?.totalReviews ?? 0;
-  const totalDisplayedReviews = 378 + liveReviewsCount;
+  const baselineReviews = PLAY_STORE_LISTING_CONFIG.promoReviewsCount;
+  const totalDisplayedReviews = baselineReviews + liveReviewsCount;
   const displayRatingValue =
     stats && liveReviewsCount > 0 && stats.averageRating !== null
-      ? (Math.round(((4.8 * 378 + stats.averageRating * liveReviewsCount) / (378 + liveReviewsCount)) * 10) / 10).toFixed(1)
-      : '4.8';
+      ? (
+          Math.round(
+            ((Number(PLAY_STORE_LISTING_CONFIG.promoRating) * baselineReviews +
+              stats.averageRating * liveReviewsCount) /
+              (baselineReviews + liveReviewsCount)) *
+              10
+          ) / 10
+        ).toFixed(1)
+      : PLAY_STORE_LISTING_CONFIG.promoRating;
   const liveDownloadsCount = stats?.downloadsCount ?? 0;
-  const displayDownloadsLabel =
-    liveDownloadsCount > 0 ? `500K+` : '500K+';
+  const displayDownloadsLabel = PLAY_STORE_LISTING_CONFIG.promoDownloadsDisplay;
   const mainButtonLabel = isInstalled
     ? 'OPEN'
     : isAndroid
@@ -237,8 +259,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
       <div className="max-w-4xl mx-auto sm:px-6 lg:px-8 sm:pt-5 space-y-4">
         {/* Top Listing Card (Banner + App Identity + Stats Row + Blue Download/Open CTA) */}
         <section className="bg-white sm:rounded-3xl shadow-[0_2px_14px_rgba(26,29,38,0.05)] overflow-hidden">
-          {/* Large Branded Play-Store Feature Graphic Banner (Logo Only) */}
-          <div className="aeth-gradient relative h-48 sm:h-60 px-5 flex items-center justify-center overflow-hidden">
+          {/* Large Branded Play-Store Feature Graphic Banner */}
+          <div className="aeth-gradient relative h-48 sm:h-60 px-5 sm:px-8 flex items-center justify-center overflow-hidden">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.22)_0%,transparent_65%)]"
@@ -259,35 +281,51 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
               />
             </svg>
 
-            <div className="relative z-10 flex items-center justify-center">
-              <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-3xl bg-white/18 backdrop-blur-xs p-2.5 ring-1 ring-white/35 shadow-[0_18px_40px_rgba(26,29,38,0.28)]">
+            <div className="relative z-10 flex items-center gap-4 sm:gap-5 max-w-full">
+              <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-3xl bg-white/18 backdrop-blur-xs p-2 ring-1 ring-white/35 shadow-[0_18px_40px_rgba(26,29,38,0.28)] shrink-0">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="HSBC Capital"
+                  alt={PLAY_STORE_LISTING_CONFIG.appName}
                   className="w-full h-full rounded-2xl object-contain bg-white"
                 />
+              </div>
+              <div className="text-white text-left space-y-1 min-w-0">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-white/85">
+                  Official Mobile App
+                </div>
+                <div className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
+                  {PLAY_STORE_LISTING_CONFIG.appName}
+                </div>
+                <p className="text-xs sm:text-sm text-white/90 max-w-xs line-clamp-2">
+                  Crypto Banking · Investments · Credit · HSBC Mining
+                </p>
               </div>
             </div>
           </div>
 
           {/* App Header Identity + Statistics + Blue Download/Open Button */}
           <div className="px-4 py-5 sm:px-8 sm:py-6 space-y-5">
-            {/* App Icon + Title + Developer */}
+            {/* App Icon + Title + Developer + Category */}
             <div className="flex items-start gap-4">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
                 alt="HSBC Capital App Icon"
                 className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl object-contain bg-white shrink-0 shadow-sm ring-1 ring-slate-200/80"
               />
-              <div className="min-w-0 flex-1 space-y-0.5 pt-0.5">
-                <h1 className="text-xl sm:text-2xl font-extrabold text-[#1A1D26] tracking-tight truncate">
-                  HSBC Capital
-                </h1>
-                <div className="text-xs sm:text-sm font-semibold text-[#D81B60]">
-                  HSBC Capital Management Ltd.
+              <div className="min-w-0 flex-1 space-y-1 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-[#1A1D26] tracking-tight truncate">
+                    {PLAY_STORE_LISTING_CONFIG.appName}
+                  </h1>
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#F3F2F8] text-[#4B5563] text-[10px] font-bold uppercase tracking-wide">
+                    {PLAY_STORE_LISTING_CONFIG.category}
+                  </span>
                 </div>
-                <p className="text-xs text-[#6B7280] pt-0.5">
-                  No ads · Verified accounts · Multi-asset crypto ledger
+                <div className="text-xs sm:text-sm font-semibold text-[#D81B60]">
+                  {PLAY_STORE_LISTING_CONFIG.developerName}
+                </div>
+                <p className="text-xs text-[#6B7280]">
+                  {PLAY_STORE_LISTING_CONFIG.shortDescription}
                 </p>
               </div>
             </div>
@@ -332,7 +370,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
               <div className="px-1 sm:px-3 flex flex-col items-center justify-center">
                 <div className="text-base sm:text-lg font-extrabold text-[#1A1D26] tabular-nums inline-flex items-center justify-center gap-1">
                   <HardDriveDownload className="w-3.5 h-3.5 text-[#1A1D26]" />
-                  <span>15 MB</span>
+                  <span>{PLAY_STORE_LISTING_CONFIG.promoAppSizeDisplay}</span>
                 </div>
                 <div className="mt-0.5 text-[11px] font-medium text-[#6B7280]">App Size</div>
               </div>
@@ -768,7 +806,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
           {/* Genuine Ratings & Reviews */}
           <AppReviewsSection onNavigate={onNavigate} onStatsUpdate={setStats} />
 
-          {/* Existing Account Sign-In Card (clean, non-exposing entry point) */}
+          {/* Existing Account Sign-In / Open Website Card */}
           <section className="rounded-2xl bg-white border border-slate-200/80 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3">
               <div className="w-10 h-10 rounded-full bg-[#FFF0E5] text-[#FA6800] flex items-center justify-center shrink-0">
@@ -776,15 +814,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
               </div>
               <div className="space-y-0.5">
                 <div className="text-sm font-bold text-[#1A1D26]">
-                  Existing HSBC Capital Account?
+                  Prefer Using the Website in Your Browser?
                 </div>
                 <p className="text-xs text-[#6B7280]">
-                  Sign in securely to access your dashboard, investments, deposits, or open a new verified account.
+                  Open the full HSBC Capital website, sign in securely to your existing account, or open a new verified account.
                 </p>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={onContinueWithBrowser}
+                className="min-h-[42px] px-4 py-2 rounded-full border border-slate-300 bg-white hover:bg-[#F8F7FC] text-xs font-semibold text-[#1A1D26] cursor-pointer"
+              >
+                Continue with Browser
+              </button>
               <button
                 type="button"
                 onClick={() => onNavigate('sign-in')}

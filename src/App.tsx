@@ -11,6 +11,7 @@ import { Header } from './components/layout/Header.tsx';
 import { Footer } from './components/layout/Footer.tsx';
 import { AppDownloadBanner, InstallAppModal, OfflineIndicator } from './components/layout/PWAComponents.tsx';
 import { HomePage } from './components/pages/HomePage.tsx';
+import { WebsiteHomePage } from './components/pages/WebsiteHomePage.tsx';
 import { HowItWorksPage } from './components/pages/HowItWorksPage.tsx';
 import { FaqPage } from './components/pages/FaqPage.tsx';
 import { LegalPage } from './components/pages/LegalPage.tsx';
@@ -18,6 +19,7 @@ import { AuthPages } from './components/pages/AuthPages.tsx';
 import { ReferralsPage } from './components/pages/ReferralsPage.tsx';
 import { OpportunitiesPage } from './components/pages/OpportunitiesPage.tsx';
 import { ServicesPage } from './components/pages/ServicesPage.tsx';
+import { MiningPage } from './components/pages/MiningPage.tsx';
 import { AboutPage } from './components/pages/AboutPage.tsx';
 import { ContactPage } from './components/pages/ContactPage.tsx';
 import { ClientDashboard } from './components/dashboard/ClientDashboard.tsx';
@@ -48,14 +50,7 @@ const CLIENT_DASHBOARD_VIEWS = [
   'history',
 ];
 
-const PROTECTED_FEATURE_VIEWS = [
-  ...CLIENT_DASHBOARD_VIEWS,
-  'mining',
-  'referrals',
-  'opportunities',
-  'services',
-  'how-it-works',
-];
+const PROTECTED_FEATURE_VIEWS = [...CLIENT_DASHBOARD_VIEWS];
 
 const BROWSER_MODE_STORAGE_KEY = 'hsbc_browser_mode';
 
@@ -70,6 +65,18 @@ const isAppEntryPath = () =>
 const isWebBrowserPath = () =>
   typeof window !== 'undefined' &&
   (window.location.pathname === '/web' || window.location.pathname.startsWith('/web/'));
+
+const isSignInPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/login' || window.location.pathname === '/signin');
+
+const isSignUpPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/register' || window.location.pathname === '/signup');
+
+const isResetPasswordPath = () =>
+  typeof window !== 'undefined' &&
+  (window.location.pathname === '/reset-password' || window.location.pathname === '/forgot-password');
 
 const readBrowserMode = () => {
   if (typeof window === 'undefined') return false;
@@ -101,9 +108,11 @@ const isReferralJoinLocation = () => {
 
 function getInitialRouteView(): string {
   if (isAdminPath()) return 'admin-dashboard';
-  if (isReferralJoinLocation()) return 'sign-up';
+  if (isReferralJoinLocation() || isSignUpPath()) return 'sign-up';
+  if (isSignInPath()) return 'sign-in';
+  if (isResetPasswordPath()) return 'forgot-password';
   if (isAppEntryPath() || detectStandalone()) return 'client-dashboard';
-  if (isWebBrowserPath()) return 'sign-in';
+  if (isWebBrowserPath() || readBrowserMode()) return 'website-home';
   return 'home';
 }
 
@@ -124,13 +133,17 @@ function MainApp() {
       setIsAdminRoute(admin);
       if (admin) {
         setCurrentView('admin-dashboard');
-      } else if (isReferralJoinLocation()) {
+      } else if (isReferralJoinLocation() || isSignUpPath()) {
         setCurrentView('sign-up');
+      } else if (isSignInPath()) {
+        setCurrentView('sign-in');
+      } else if (isResetPasswordPath()) {
+        setCurrentView('forgot-password');
       } else if (isAppEntryPath() || detectStandalone()) {
         setCurrentView('client-dashboard');
-      } else if (isWebBrowserPath()) {
+      } else if (isWebBrowserPath() || readBrowserMode()) {
         setBrowserMode(true);
-        setCurrentView('sign-in');
+        setCurrentView('website-home');
       } else {
         setCurrentView('home');
       }
@@ -243,6 +256,7 @@ function MainApp() {
       !isLoading &&
       user &&
       (currentView === 'home' ||
+        currentView === 'website-home' ||
         currentView === 'sign-in' ||
         currentView === 'sign-up' ||
         currentView === 'forgot-password')
@@ -262,8 +276,8 @@ function MainApp() {
       window.history.pushState({}, '', '/');
     }
     setIsAdminRoute(false);
-    setCurrentView(user?.role === 'CLIENT' ? 'client-dashboard' : 'home');
-  }, [user?.role]);
+    setCurrentView(user?.role === 'CLIENT' ? 'client-dashboard' : browserMode ? 'website-home' : 'home');
+  }, [user?.role, browserMode]);
 
   const handleContinueWithBrowser = useCallback(() => {
     try {
@@ -276,7 +290,7 @@ function MainApp() {
       window.history.pushState({}, '', '/web');
     }
     setCurrentView(
-      user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'sign-in'
+      user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'website-home'
     );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [user]);
@@ -306,18 +320,35 @@ function MainApp() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
+    if (view === 'website-home') {
+      try {
+        sessionStorage.setItem(BROWSER_MODE_STORAGE_KEY, '1');
+      } catch {
+        // ignore
+      }
+      setBrowserMode(true);
+      setIsAdminRoute(false);
+      if (typeof window !== 'undefined' && window.location.pathname === '/') {
+        window.history.pushState({}, '', '/web');
+      }
+      setCurrentView(
+        user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'website-home'
+      );
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (isAdminRoute && typeof window !== 'undefined') {
       window.history.pushState({}, '', '/');
       setIsAdminRoute(false);
     }
     if (view === 'home') {
-      const keepInAppOrBrowser =
-        isAppEntryPath() ||
-        detectStandalone() ||
-        browserMode ||
-        isWebBrowserPath();
-      if (keepInAppOrBrowser) {
-        setCurrentView('sign-in');
+      if (isAppEntryPath() || detectStandalone()) {
+        setCurrentView(user ? 'client-dashboard' : 'sign-in');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (browserMode || isWebBrowserPath()) {
+        setCurrentView(user ? 'client-dashboard' : 'website-home');
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
@@ -330,6 +361,7 @@ function MainApp() {
     !isLoading &&
     user &&
     (currentView === 'home' ||
+      currentView === 'website-home' ||
       currentView === 'sign-in' ||
       currentView === 'sign-up' ||
       currentView === 'forgot-password')
@@ -355,6 +387,7 @@ function MainApp() {
 
   const knownViews = new Set([
     'home',
+    'website-home',
     'services',
     'about',
     'contact',
@@ -377,7 +410,13 @@ function MainApp() {
     'admin-dashboard',
     ...CLIENT_DASHBOARD_VIEWS,
   ]);
-  const resolvedView = knownViews.has(effectiveView) ? effectiveView : user ? 'client-dashboard' : 'home';
+  const resolvedView = knownViews.has(effectiveView)
+    ? effectiveView
+    : user
+    ? 'client-dashboard'
+    : browserMode
+    ? 'website-home'
+    : 'home';
 
   if (isAdminRoute || resolvedView === 'admin-dashboard') {
     if (isAdminLoading) {
@@ -410,19 +449,20 @@ function MainApp() {
         {resolvedView === 'home' && !user && (
           <HomePage onNavigate={handleNavigate} onContinueWithBrowser={handleContinueWithBrowser} />
         )}
+        {resolvedView === 'website-home' && !user && (
+          <WebsiteHomePage onNavigate={handleNavigate} />
+        )}
         {resolvedView === 'about' && <AboutPage onNavigate={handleNavigate} />}
         {resolvedView === 'contact' && <ContactPage onNavigate={handleNavigate} />}
         {resolvedView === 'faq' && <FaqPage onNavigate={handleNavigate} />}
-
-        {/* Authenticated-only feature pages */}
-        {!isLoading && user && resolvedView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
-        {!isLoading && user && resolvedView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
-        {!isLoading && user && resolvedView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
-        {!isLoading && user && resolvedView === 'referrals' && (
+        {resolvedView === 'services' && <ServicesPage onNavigate={handleNavigate} />}
+        {resolvedView === 'how-it-works' && <HowItWorksPage onNavigate={handleNavigate} />}
+        {resolvedView === 'opportunities' && <OpportunitiesPage onNavigate={handleNavigate} />}
+        {resolvedView === 'referrals' && (
           <ReferralsPage fintechState={fintechState} onNavigate={handleNavigate} />
         )}
-        {!isLoading && !user && PROTECTED_FEATURE_VIEWS.includes(resolvedView) && !isClientDashboardView && (
-          <AuthPages initialView="sign-in" onNavigate={handleNavigate} />
+        {!user && resolvedView === 'mining' && (
+          <MiningPage fintechState={fintechState} onNavigate={handleNavigate} />
         )}
 
         {/* Session Loading Gate */}

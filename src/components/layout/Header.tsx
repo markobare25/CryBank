@@ -24,6 +24,10 @@ import {
   Bell,
   CheckCircle2,
   AlertCircle,
+  Home,
+  Compass,
+  Building2,
+  HelpCircle,
 } from 'lucide-react';
 import { isUserVerified } from '../../lib/countries.ts';
 
@@ -33,6 +37,18 @@ interface HeaderProps {
   unreadNotificationsCount?: number;
   hideOnMobile?: boolean;
 }
+
+const PUBLIC_NAV_ITEMS = [
+  { id: 'website-home', label: 'Home', icon: Home },
+  { id: 'services', label: 'Services', icon: Wallet },
+  { id: 'how-it-works', label: 'How It Works', icon: Compass },
+  { id: 'opportunities', label: 'Invest', icon: TrendingUp },
+  { id: 'mining', label: 'Mining', icon: Zap },
+  { id: 'referrals', label: 'Referrals', icon: Users },
+  { id: 'about', label: 'About', icon: Building2 },
+  { id: 'faq', label: 'FAQ', icon: HelpCircle },
+  { id: 'contact', label: 'Support', icon: LifeBuoy },
+];
 
 const CLIENT_MENU_ITEMS = [
   { id: 'client-dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -68,7 +84,9 @@ export const Header: React.FC<HeaderProps> = ({
     ? user.role === 'ADMIN'
       ? 'admin-dashboard'
       : 'client-dashboard'
-    : 'home';
+    : currentView === 'home'
+    ? 'home'
+    : 'website-home';
 
   return (
     <header
@@ -90,13 +108,17 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Public Desktop Nav */}
         {!user && (
-          <nav className="hidden md:flex items-center gap-7 text-xs font-semibold text-[#6B7280]">
+          <nav className="hidden lg:flex items-center gap-4 xl:gap-6 text-xs font-semibold text-[#6B7280]">
             {[
-              { id: 'app-listing', label: 'App' },
+              { id: 'website-home', label: 'Home' },
+              { id: 'services', label: 'Services' },
+              { id: 'how-it-works', label: 'How It Works' },
+              { id: 'opportunities', label: 'Invest' },
+              { id: 'mining', label: 'Mining' },
+              { id: 'referrals', label: 'Referrals' },
               { id: 'about', label: 'About' },
-              { id: 'faq', label: 'FAQ' },
-              { id: 'legal-privacy', label: 'Data Safety' },
               { id: 'contact', label: 'Support' },
+              { id: 'app-listing', label: 'App' },
             ].map((item) => (
               <button
                 key={item.id}
@@ -274,26 +296,45 @@ export const Header: React.FC<HeaderProps> = ({
               </>
             ) : (
               <div className="space-y-1.5">
-                {[
-                  { id: 'app-listing', label: 'App Listing' },
-                  { id: 'about', label: 'About' },
-                  { id: 'faq', label: 'FAQ' },
-                  { id: 'legal-privacy', label: 'Privacy & Data Safety' },
-                  { id: 'contact', label: 'Support' },
-                ].map((link) => (
+                <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] px-3 py-1">
+                  HSBC Capital Platform
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                  {PUBLIC_NAV_ITEMS.map((link) => {
+                    const Icon = link.icon;
+                    const active = currentView === link.id;
+                    return (
+                      <button
+                        key={link.id}
+                        onClick={() => handleLinkClick(link.id)}
+                        className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all text-left cursor-pointer ${
+                          active
+                            ? 'bg-[#FA6800] text-white'
+                            : 'text-[#1A1D26] hover:bg-[#F3F2F8]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <Icon className="w-4 h-4 shrink-0" />
+                          <span>{link.label}</span>
+                        </span>
+                        <ArrowRight className="w-3.5 h-3.5 opacity-50" />
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {currentView !== 'home' && (
                   <button
-                    key={link.id}
-                    onClick={() => handleLinkClick(link.id)}
-                    className={`w-full min-h-[44px] flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold text-left cursor-pointer ${
-                      (link.id === 'app-listing' ? currentView === 'home' : currentView === link.id)
-                        ? 'bg-[#D81B60] text-white'
-                        : 'text-[#1A1D26] hover:bg-[#F3F2F8]'
-                    }`}
+                    onClick={() => handleLinkClick('app-listing')}
+                    className="w-full min-h-[44px] flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#0B57D0] bg-[#E8F0FE]/60 hover:bg-[#E8F0FE] text-left cursor-pointer"
                   >
-                    <span>{link.label}</span>
-                    <ArrowRight className="w-3.5 h-3.5 opacity-50" />
+                    <span className="flex items-center gap-2">
+                      <Smartphone className="w-4 h-4 shrink-0" />
+                      <span>Mobile App Listing</span>
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
-                ))}
+                )}
               </div>
             )}
 

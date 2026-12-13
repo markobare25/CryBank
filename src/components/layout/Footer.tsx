@@ -40,7 +40,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
 
           <div>
             <p className="font-bold text-[#1A1D26] text-xs mb-3">
-              {user ? 'Banking' : 'Mobile App'}
+              {user ? 'Banking' : 'Platform'}
             </p>
             {user ? (
               <ul className="space-y-1.5">
@@ -100,33 +100,57 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
               <ul className="space-y-1.5">
                 <li>
                   <button
-                    onClick={() => onNavigate('app-listing')}
+                    onClick={() => onNavigate('website-home')}
                     className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Website Home
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('services')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Services
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('opportunities')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Invest
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('mining')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Mining
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('referrals')}
+                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                  >
+                    Referrals
+                  </button>
+                </li>
+                <li>
+                  <button
+                    onClick={() => onNavigate('app-listing')}
+                    className="hover:text-[#0B57D0] transition-colors text-left cursor-pointer font-semibold text-[#0B57D0]"
                   >
                     App Listing
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('sign-in')}
-                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                  >
-                    Sign In
-                  </button>
-                </li>
-                <li>
-                  <button
-                    onClick={() => onNavigate('sign-up')}
-                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                  >
-                    Open Account
                   </button>
                 </li>
                 {!isInstalled && (
                   <li className="pt-1">
                     <button
                       onClick={triggerInstall}
-                      className="inline-flex items-center gap-1.5 font-semibold text-[#0B57D0] hover:underline text-left cursor-pointer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-[#FA6800] hover:underline text-left cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
                       <span>{isInstallable ? 'Install App' : 'Download App'}</span>
@@ -148,16 +172,14 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
                   About
                 </button>
               </li>
-              {user && (
-                <li>
-                  <button
-                    onClick={() => onNavigate('how-it-works')}
-                    className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
-                  >
-                    How It Works
-                  </button>
-                </li>
-              )}
+              <li>
+                <button
+                  onClick={() => onNavigate('how-it-works')}
+                  className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                >
+                  How It Works
+                </button>
+              </li>
               <li>
                 <button
                   onClick={() => onNavigate('faq')}
@@ -174,6 +196,26 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
                   Support
                 </button>
               </li>
+              {!user && (
+                <>
+                  <li>
+                    <button
+                      onClick={() => onNavigate('sign-in')}
+                      className="hover:text-[#FA6800] transition-colors text-left cursor-pointer"
+                    >
+                      Sign In
+                    </button>
+                  </li>
+                  <li>
+                    <button
+                      onClick={() => onNavigate('sign-up')}
+                      className="hover:text-[#FA6800] transition-colors text-left cursor-pointer font-semibold text-[#FA6800]"
+                    >
+                      Open Account
+                    </button>
+                  </li>
+                </>
+              )}
             </ul>
           </div>
 
