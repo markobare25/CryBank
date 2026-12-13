@@ -194,7 +194,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
               authStorage.setMode('firebase');
               authStorage.setToken(token);
-              const res = await api.getMe();
+              let res;
+              try {
+                res = await api.getMe();
+              } catch (firstErr) {
+                if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
+                await new Promise((resolve) => setTimeout(resolve, 450));
+                if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
+                try {
+                  res = await api.getMe();
+                } catch {
+                  if (auth.currentUser?.uid === fbUser.uid) {
+                    setUser((prev) =>
+                      prev || {
+                        id: fbUser.uid,
+                        customerId: `CLT-${fbUser.uid.slice(0, 6).toUpperCase()}`,
+                        fullName: fbUser.displayName || 'Client Account',
+                        email: (fbUser.email || '').toLowerCase(),
+                        phone: fbUser.phoneNumber || '',
+                        country: 'United Kingdom',
+                        role: 'CLIENT',
+                        kycStatus: 'UNVERIFIED',
+                        isVerified: false,
+                        status: 'ACTIVE',
+                        twoFactorEnabled: false,
+                        createdAt: new Date().toISOString(),
+                      }
+                    );
+                  }
+                  throw firstErr;
+                }
+              }
               if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
               if (res.user.status === 'SUSPENDED') {
                 await api.logout();

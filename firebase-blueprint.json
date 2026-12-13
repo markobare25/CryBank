@@ -39,6 +39,7 @@
         "referredByCustomerId": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "referredByCode": { "type": "string", "maxLength": 40 },
         "referralEarningsUSD": { "type": "number" },
+        "balance": { "type": "number" },
         "sampleBalanceUSDT": { "type": "number" },
         "investedBalanceUSDT": { "type": "number" },
         "aethelBalance": { "type": "number" },
@@ -76,6 +77,16 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "phoneHash", "createdAt"]
+    },
+    "RegisteredPhoneEntry": {
+      "title": "RegisteredPhoneEntry",
+      "description": "Normalized E.164 phone uniqueness lookup index preventing duplicate registrations.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "createdAt"]
     },
     "AdminRole": {
       "title": "AdminRole",
@@ -604,6 +615,10 @@
     "/phoneRegistry/{phoneHash}": {
       "schema": { "$ref": "#/entities/PhoneRegistryEntry" },
       "description": "Private SHA-256 E.164 phone uniqueness registry."
+    },
+    "/registeredPhones/{phone}": {
+      "schema": { "$ref": "#/entities/RegisteredPhoneEntry" },
+      "description": "Normalized E.164 phone uniqueness lookup collection keyed by phone."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminRole" },

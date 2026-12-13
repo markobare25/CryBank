@@ -11,6 +11,11 @@ import {
 import { useAuth } from '../../context/AuthContext.tsx';
 import { auth } from '../../lib/firebase.ts';
 import { authStorage } from '../../lib/httpClient.ts';
+import {
+  DEFAULT_APP_REVIEWS,
+  computeReviewStatsSummary,
+  formatReviewerInitialName,
+} from '../../lib/defaultReviews.ts';
 import type { AppReview, AppStatsSummary } from '../../types/index.ts';
 
 interface AppReviewsSectionProps {
@@ -44,6 +49,77 @@ async function getBearerToken(): Promise<string | null> {
     // ignore and fallback
   }
   return authStorage.getToken();
+}
+
+const FALLBACK_VOTES_KEY = 'hsbc_fallback_review_votes';
+
+function readFallbackVotes(): Record<string, 'YES' | 'NO'> {
+  try {
+    const raw = localStorage.getItem(FALLBACK_VOTES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeFallbackVotes(votes: Record<string, 'YES' | 'NO'>) {
+  try {
+    localStorage.setItem(FALLBACK_VOTES_KEY, JSON.stringify(votes));
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function queryFallbackReviews(opts: {
+  sortBy: 'helpful' | 'newest' | 'highest' | 'lowest';
+  ratingFilter: number | null;
+  offset: number;
+  limit: number;
+}) {
+  const localVotes = readFallbackVotes();
+  const baseReviews: AppReview[] = DEFAULT_APP_REVIEWS.map((r) => {
+    const vote = localVotes[r.id] || null;
+    return {
+      ...r,
+      reviewerName: formatReviewerInitialName(r.reviewerName),
+      helpfulYesCount: (r.helpfulYesCount || 0) + (vote === 'YES' ? 1 : 0),
+      helpfulNoCount: (r.helpfulNoCount || 0) + (vote === 'NO' ? 1 : 0),
+      userVote: vote,
+    };
+  });
+
+  let filtered = baseReviews;
+  if (opts.ratingFilter && opts.ratingFilter >= 1 && opts.ratingFilter <= 5) {
+    filtered = filtered.filter((r) => r.rating === opts.ratingFilter);
+  }
+
+  filtered.sort((a, b) => {
+    if (opts.sortBy === 'newest') {
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    if (opts.sortBy === 'highest') {
+      if (b.rating !== a.rating) return b.rating - a.rating;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    if (opts.sortBy === 'lowest') {
+      if (a.rating !== b.rating) return a.rating - b.rating;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    const scoreA = (a.helpfulYesCount || 0) - (a.helpfulNoCount || 0);
+    const scoreB = (b.helpfulYesCount || 0) - (b.helpfulNoCount || 0);
+    if (scoreB !== scoreA) return scoreB - scoreA;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  const paged = filtered.slice(opts.offset, opts.offset + opts.limit);
+  return {
+    reviews: paged,
+    totalFiltered: filtered.length,
+    hasMore: opts.offset + paged.length < filtered.length,
+    stats: computeReviewStatsSummary(baseReviews),
+  };
 }
 
 function formatReviewDate(iso: string): string {
@@ -109,10 +185,21 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
         }
 
         const res = await fetch(`/api/public/reviews?${params.toString()}`, { headers });
-        if (!res.ok) throw new Error('Unable to load reviews.');
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('Static reviews fallback');
+        }
         const data = await res.json();
 
-        const incoming: AppReview[] = Array.isArray(data.reviews) ? data.reviews : [];
+        const incoming: AppReview[] = Array.isArray(data.reviews)
+          ? data.reviews.map((r: AppReview) => ({
+              ...r,
+              reviewerName: formatReviewerInitialName(r.reviewerName),
+            }))
+          : [];
+        if (incoming.length === 0 && !ratingFilter && offset === 0) {
+          throw new Error('Empty reviews fallback');
+        }
         setReviews((prev) => (append ? [...prev, ...incoming] : incoming));
         setTotalFiltered(Number(data.totalFiltered) || 0);
         setHasMore(Boolean(data.hasMore));
@@ -120,8 +207,18 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
           setStats(data.stats);
           onStatsUpdate?.(data.stats);
         }
-      } catch (err) {
-        console.error('Failed to fetch reviews:', err);
+      } catch {
+        const fallback = queryFallbackReviews({
+          sortBy,
+          ratingFilter,
+          offset,
+          limit: PAGE_SIZE,
+        });
+        setReviews((prev) => (append ? [...prev, ...fallback.reviews] : fallback.reviews));
+        setTotalFiltered(fallback.totalFiltered);
+        setHasMore(fallback.hasMore);
+        setStats(fallback.stats);
+        onStatsUpdate?.(fallback.stats);
       } finally {
         setLoading(false);
         setLoadingMore(false);
@@ -236,15 +333,45 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
         headers,
         body: JSON.stringify({ helpful, voterToken }),
       });
-      if (!res.ok) return;
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        throw new Error('Fallback vote');
+      }
       const data = await res.json();
       if (data?.review) {
         setReviews((prev) =>
-          prev.map((r) => (r.id === reviewId ? { ...r, ...data.review } : r))
+          prev.map((r) =>
+            r.id === reviewId
+              ? {
+                  ...r,
+                  ...data.review,
+                  reviewerName: formatReviewerInitialName(data.review.reviewerName || r.reviewerName),
+                }
+              : r
+          )
         );
       }
     } catch {
-      // ignore network glitches
+      const votes = readFallbackVotes();
+      const prevVote = votes[reviewId] || null;
+      const targetVote: 'YES' | 'NO' = helpful ? 'YES' : 'NO';
+      const nextVote: 'YES' | 'NO' | null = prevVote === targetVote ? null : targetVote;
+      if (nextVote) votes[reviewId] = nextVote;
+      else delete votes[reviewId];
+      writeFallbackVotes(votes);
+
+      setReviews((prev) =>
+        prev.map((r) => {
+          if (r.id !== reviewId) return r;
+          let yes = r.helpfulYesCount || 0;
+          let no = r.helpfulNoCount || 0;
+          if (prevVote === 'YES') yes = Math.max(0, yes - 1);
+          if (prevVote === 'NO') no = Math.max(0, no - 1);
+          if (nextVote === 'YES') yes += 1;
+          if (nextVote === 'NO') no += 1;
+          return { ...r, helpfulYesCount: yes, helpfulNoCount: no, userVote: nextVote };
+        })
+      );
     } finally {
       setVotingReviewId(null);
     }
@@ -541,7 +668,7 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
                     </div>
                     <div className="min-w-0">
                       <div className="text-sm font-semibold text-[#1A1D26] truncate flex items-center gap-1.5">
-                        <span className="truncate">{rev.reviewerName}</span>
+                        <span className="truncate">{formatReviewerInitialName(rev.reviewerName)}</span>
                         {rev.verifiedUser && (
                           <CheckCircle2
                             className="w-3.5 h-3.5 text-[#0B57D0] shrink-0"

@@ -17,6 +17,10 @@ service cloud.firestore {
       return id is string && id.matches('^[a-f0-9]{64}$');
     }
 
+    function isValidNormalizedPhone(phone) {
+      return phone is string && phone.matches('^\\+[1-9]\\d{6,14}$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -85,7 +89,7 @@ service cloud.firestore {
         'uid', 'customerId', 'fullName', 'email', 'phone', 'phoneE164', 'phoneHash', 'country', 'role',
         'kycStatus', 'isVerified', 'kycDetails', 'status', 'twoFactorEnabled', 'referralCode',
         'ownReferralCode', 'referredByUserId', 'referredByCustomerId', 'referredByCode', 'referralEarningsUSD',
-        'sampleBalanceUSDT', 'investedBalanceUSDT', 'aethelBalance',
+        'sampleBalanceUSDT', 'investedBalanceUSDT', 'balance', 'aethelBalance',
         'referralsCount', 'miningActive', 'miningStartedAt', 'miningLastCheckpointAt', 'miningPackageId',
         'tasksCompletedCount', 'completedTaskIds', 'dailyStreak',
         'createdAt', 'updatedAt'
@@ -110,6 +114,7 @@ service cloud.firestore {
       && (!('referredByCustomerId' in data) || isValidId(data.referredByCustomerId))
       && (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40))
       && (!('referralEarningsUSD' in data) || (data.referralEarningsUSD is number && data.referralEarningsUSD >= 0))
+      && (!('balance' in data) || (data.balance is number && data.balance >= 0))
       && data.sampleBalanceUSDT is number && data.sampleBalanceUSDT >= 0
       && data.investedBalanceUSDT is number && data.investedBalanceUSDT >= 0
       && data.aethelBalance is number && data.aethelBalance >= 0
@@ -141,6 +146,13 @@ service cloud.firestore {
       && data.keys().hasOnly(['uid', 'phoneHash', 'createdAt'])
       && isValidId(data.uid)
       && isValidPhoneHash(data.phoneHash)
+      && data.createdAt is timestamp;
+    }
+
+    function isValidRegisteredPhone(data) {
+      return data.keys().hasAll(['uid', 'createdAt'])
+      && data.keys().hasOnly(['uid', 'createdAt'])
+      && isValidId(data.uid)
       && data.createdAt is timestamp;
     }
 
@@ -749,6 +761,7 @@ service cloud.firestore {
         && incoming().role == 'CLIENT'
         && incoming().kycStatus == 'UNVERIFIED'
         && (!('isVerified' in incoming()) || incoming().isVerified == false)
+        && (!('balance' in incoming()) || incoming().balance == 0)
         && incoming().sampleBalanceUSDT == 0
         && incoming().investedBalanceUSDT == 0
         && incoming().aethelBalance == 0
@@ -758,6 +771,7 @@ service cloud.firestore {
         && (!('miningStartedAt' in incoming()) || incoming().miningStartedAt == null)
         && (!('miningLastCheckpointAt' in incoming()) || incoming().miningLastCheckpointAt == null)
         && (!('phoneHash' in incoming()) || getAfter(/databases/$(database)/documents/phoneRegistry/$(incoming().phoneHash)).data.uid == request.auth.uid)
+        && (!('phoneE164' in incoming()) || getAfter(/databases/$(database)/documents/registeredPhones/$(incoming().phoneE164)).data.uid == request.auth.uid)
         && incoming().status == 'ACTIVE'
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -777,7 +791,7 @@ service cloud.firestore {
             && (
               // Action: Update investment/cash balance state (aethelBalance locked to mining actions)
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'sampleBalanceUSDT', 'investedBalanceUSDT', 'updatedAt'
+                'sampleBalanceUSDT', 'investedBalanceUSDT', 'balance', 'updatedAt'
               ])
               // Action: Start mining session
               || (
@@ -820,6 +834,7 @@ service cloud.firestore {
                 ])
                 && (incoming().kycStatus == existing().kycStatus || incoming().kycStatus == 'SUBMITTED')
                 && (!('phoneHash' in incoming()) || getAfter(/databases/$(database)/documents/phoneRegistry/$(incoming().phoneHash)).data.uid == request.auth.uid)
+                && (!('phoneE164' in incoming()) || getAfter(/databases/$(database)/documents/registeredPhones/$(incoming().phoneE164)).data.uid == request.auth.uid)
               )
               // Action: Complete automated identity verification with full KYC details
               || (
@@ -869,6 +884,21 @@ service cloud.firestore {
         && (incoming().uid == request.auth.uid || isAdmin());
       allow update: if false;
       allow delete: if isValidPhoneHash(phoneHash)
+        && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+    }
+
+    // 1d. E.164 Phone Uniqueness Lookup (normalized E.164 doc ID, zero list, atomic uniqueness)
+    match /registeredPhones/{phone} {
+      allow get: if isValidNormalizedPhone(phone) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidNormalizedPhone(phone)
+        && isSignedIn()
+        && !exists(/databases/$(database)/documents/registeredPhones/$(phone))
+        && isValidRegisteredPhone(incoming())
+        && incoming().createdAt == request.time
+        && (incoming().uid == request.auth.uid || isAdmin());
+      allow update: if false;
+      allow delete: if isValidNormalizedPhone(phone)
         && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
     }
 

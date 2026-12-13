@@ -9,7 +9,6 @@ import {
   Users,
   Scale,
   CheckCircle2,
-  Smartphone,
   HelpCircle,
   LifeBuoy,
   Lock,
@@ -71,77 +70,31 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
             <path d="M40 185C105 115 205 120 285 165" stroke="white" strokeWidth="18" strokeLinecap="round" />
           </svg>
 
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-8 space-y-4">
-              <div className="inline-flex items-center gap-2.5 bg-white/15 backdrop-blur-xs rounded-2xl px-3.5 py-2 border border-white/25">
-                <img
-                  src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="HSBC Capital"
-                  className="w-7 h-7 rounded-lg object-contain bg-white"
-                />
-                <span className="text-xs font-bold tracking-wide uppercase">
-                  HSBC Capital Management Ltd.
-                </span>
-              </div>
+          <div className="relative z-10 max-w-3xl space-y-4">
+            <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
+              Crypto Banking, Investments, Credit &amp; HSBC Mining
+            </h1>
 
-              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
-                Crypto Banking, Investments, Credit &amp; HSBC Mining
-              </h1>
+            <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
+              Manage BTC, ETH, USDT, SOL, and BNB custody, simulate fixed-term investment plans, apply for structured loans, transfer internally, and run 24-hour HSBC validator cycles from one verified account.
+            </p>
 
-              <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
-                Manage BTC, ETH, USDT, SOL, and BNB custody, simulate fixed-term investment plans, apply for structured loans, transfer internally, and run 24-hour HSBC validator cycles from one verified account.
-              </p>
-
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => onNavigate('sign-up')}
-                  className="min-h-[46px] px-6 py-3 rounded-2xl bg-white text-[#1A1D26] hover:bg-[#FFF0E5] text-xs sm:text-sm font-extrabold shadow-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <span>Open Account</span>
-                  <ArrowRight className="w-4 h-4 text-[#FA6800]" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('sign-in')}
-                  className="min-h-[46px] px-6 py-3 rounded-2xl bg-black/20 hover:bg-black/30 border border-white/30 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <span>Sign In</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('app-listing')}
-                  className="min-h-[46px] px-4 py-3 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Smartphone className="w-4 h-4" />
-                  <span>Mobile App</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Platform Asset Snapshot Card */}
-            <div className="lg:col-span-4 rounded-2xl bg-white/12 backdrop-blur-xs border border-white/20 p-5 space-y-3">
-              <div className="text-xs font-bold uppercase tracking-wider text-white/85">
-                Platform Snapshot
-              </div>
-              <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between py-1.5 border-b border-white/15">
-                  <span className="text-white/80">Supported Networks</span>
-                  <span className="font-mono font-bold">BTC · ETH · USDT · SOL · BNB</span>
-                </div>
-                <div className="flex items-center justify-between py-1.5 border-b border-white/15">
-                  <span className="text-white/80">HSBC Valuation</span>
-                  <span className="font-mono font-bold">${TOKEN_PRICE_USDT.toFixed(3)} USDT</span>
-                </div>
-                <div className="flex items-center justify-between py-1.5 border-b border-white/15">
-                  <span className="text-white/80">Referral Commission</span>
-                  <span className="font-mono font-bold">1.5% on Profits</span>
-                </div>
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-white/80">Ledger Architecture</span>
-                  <span className="font-bold">Double-Entry Audited</span>
-                </div>
-              </div>
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => onNavigate('sign-up')}
+                className="min-h-[46px] px-6 py-3 rounded-2xl bg-white text-[#1A1D26] hover:bg-[#FFF0E5] text-xs sm:text-sm font-extrabold shadow-sm inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Open Account</span>
+                <ArrowRight className="w-4 h-4 text-[#FA6800]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('sign-in')}
+                className="min-h-[46px] px-6 py-3 rounded-2xl bg-black/20 hover:bg-black/30 border border-white/30 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <span>Sign In</span>
+              </button>
             </div>
           </div>
         </section>

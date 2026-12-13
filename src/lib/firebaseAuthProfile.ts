@@ -205,7 +205,7 @@ export function stripUndefined<T extends Record<string, any>>(obj: T): T {
 }
 
 export class DuplicatePhoneError extends Error {
-  constructor(message = 'This phone number is already registered.') {
+  constructor(message = 'This phone number is already registered to an existing account.') {
     super(message);
     this.name = 'DuplicatePhoneError';
   }
@@ -215,21 +215,21 @@ export function mapFirebaseAuthError(err: any): string {
   const code = err?.code || '';
   switch (code) {
     case 'auth/operation-not-allowed':
-      return 'Email/password authentication is disabled in Firebase Authentication for this project. Enable Email/Password under Authentication -> Sign-in method in Firebase Console.';
+      return 'Email/Password sign-in is not enabled in Firebase Console.';
     case 'auth/email-already-in-use':
-      return 'This email address is already registered.';
+      return 'This email address is already registered. Please sign in instead.';
     case 'auth/invalid-credential':
     case 'auth/wrong-password':
     case 'auth/user-not-found':
-      return 'Invalid email or password.';
+      return 'Incorrect email or password.';
     case 'auth/weak-password':
-      return 'Password must be at least 6 characters.';
+      return 'Password must be at least 8 characters long.';
     case 'auth/invalid-email':
       return 'Please enter a valid email address.';
     case 'auth/user-disabled':
       return 'This account has been disabled.';
     case 'auth/too-many-requests':
-      return 'Too many attempts. Please wait a moment and try again.';
+      return 'Too many failed attempts. Please wait a few minutes or reset your password.';
     case 'auth/network-request-failed':
       return 'Network error. Please check your connection and try again.';
     case 'auth/unauthorized-domain':
@@ -681,6 +681,7 @@ export async function createUserProfileAndClaimPhone(params: {
     referredByCustomerId: referral.referredByCustomerId,
     referredByCode: referral.referredByCode,
     referralEarningsUSD: 0,
+    balance: 0,
     sampleBalanceUSDT: 0,
     investedBalanceUSDT: 0,
     aethelBalance: 0,
@@ -695,14 +696,28 @@ export async function createUserProfileAndClaimPhone(params: {
 
   try {
     await runTransaction(db, async (tx) => {
+      const registeredPhoneRef = doc(db, 'registeredPhones', params.phoneE164);
       const phoneRef = doc(db, 'phoneRegistry', params.phoneHash);
       const userRef = doc(db, 'users', fbUser.uid);
 
-      const phoneSnap = await tx.get(phoneRef);
-      const userSnap = await tx.get(userRef);
+      const [registeredPhoneSnap, phoneSnap, userSnap] = await Promise.all([
+        tx.get(registeredPhoneRef),
+        tx.get(phoneRef),
+        tx.get(userRef),
+      ]);
 
-      if (phoneSnap.exists() && phoneSnap.data()?.uid !== fbUser.uid) {
-        throw new DuplicatePhoneError('This phone number is already registered.');
+      if (
+        (registeredPhoneSnap.exists() && registeredPhoneSnap.data()?.uid !== fbUser.uid) ||
+        (phoneSnap.exists() && phoneSnap.data()?.uid !== fbUser.uid)
+      ) {
+        throw new DuplicatePhoneError('This phone number is already registered to an existing account.');
+      }
+
+      if (!registeredPhoneSnap.exists()) {
+        tx.set(registeredPhoneRef, {
+          uid: fbUser.uid,
+          createdAt: serverTimestamp(),
+        });
       }
 
       if (!phoneSnap.exists()) {
@@ -800,6 +815,7 @@ export async function updatePhoneWithUniqueness(params: {
 
   await runTransaction(db, async (tx) => {
     const userRef = doc(db, 'users', params.uid);
+    const newRegPhoneRef = doc(db, 'registeredPhones', newPhoneE164);
     const newPhoneRef = doc(db, 'phoneRegistry', newPhoneHash);
 
     const userSnap = await tx.get(userRef);
@@ -807,19 +823,40 @@ export async function updatePhoneWithUniqueness(params: {
       throw new Error('User profile not found.');
     }
     const existingData = userSnap.data();
+    const oldPhoneE164 =
+      typeof existingData.phoneE164 === 'string' && /^\+[1-9]\d{6,14}$/.test(existingData.phoneE164)
+        ? existingData.phoneE164
+        : null;
     const oldPhoneHash =
       typeof existingData.phoneHash === 'string' && /^[a-f0-9]{64}$/.test(existingData.phoneHash)
         ? existingData.phoneHash
         : null;
 
-    const newPhoneSnap = await tx.get(newPhoneRef);
-    if (newPhoneSnap.exists() && newPhoneSnap.data()?.uid !== params.uid) {
-      throw new DuplicatePhoneError('This phone number is already registered.');
+    const [newRegPhoneSnap, newPhoneSnap] = await Promise.all([
+      tx.get(newRegPhoneRef),
+      tx.get(newPhoneRef),
+    ]);
+    if (
+      (newRegPhoneSnap.exists() && newRegPhoneSnap.data()?.uid !== params.uid) ||
+      (newPhoneSnap.exists() && newPhoneSnap.data()?.uid !== params.uid)
+    ) {
+      throw new DuplicatePhoneError('This phone number is already registered to an existing account.');
     }
 
-    let oldPhoneSnap = null;
-    if (oldPhoneHash && oldPhoneHash !== newPhoneHash) {
-      oldPhoneSnap = await tx.get(doc(db, 'phoneRegistry', oldPhoneHash));
+    const oldRegPhoneSnap =
+      oldPhoneE164 && oldPhoneE164 !== newPhoneE164
+        ? await tx.get(doc(db, 'registeredPhones', oldPhoneE164))
+        : null;
+    const oldPhoneSnap =
+      oldPhoneHash && oldPhoneHash !== newPhoneHash
+        ? await tx.get(doc(db, 'phoneRegistry', oldPhoneHash))
+        : null;
+
+    if (!newRegPhoneSnap.exists()) {
+      tx.set(newRegPhoneRef, {
+        uid: params.uid,
+        createdAt: serverTimestamp(),
+      });
     }
 
     if (!newPhoneSnap.exists()) {
@@ -828,6 +865,10 @@ export async function updatePhoneWithUniqueness(params: {
         phoneHash: newPhoneHash,
         createdAt: serverTimestamp(),
       });
+    }
+
+    if (oldPhoneE164 && oldPhoneE164 !== newPhoneE164 && oldRegPhoneSnap?.exists() && oldRegPhoneSnap.data()?.uid === params.uid) {
+      tx.delete(doc(db, 'registeredPhones', oldPhoneE164));
     }
 
     if (oldPhoneHash && oldPhoneHash !== newPhoneHash && oldPhoneSnap?.exists() && oldPhoneSnap.data()?.uid === params.uid) {
@@ -846,23 +887,45 @@ export async function updatePhoneWithUniqueness(params: {
   return { phoneE164: newPhoneE164, phoneHash: newPhoneHash };
 }
 
-export async function deletePhoneRegistryIfOwned(uid: string, phoneOrHash?: string): Promise<void> {
-  if (!phoneOrHash) return;
+export async function deletePhoneRegistryIfOwned(
+  uid: string,
+  phoneOrHash?: string,
+  phoneE164?: string
+): Promise<void> {
+  if (!phoneOrHash && !phoneE164) return;
   try {
     let hash = '';
-    if (/^[a-f0-9]{64}$/.test(phoneOrHash)) {
-      hash = phoneOrHash;
-    } else {
-      const norm = normalizePhoneToE164(phoneOrHash);
-      if (norm.valid) {
-        hash = await hashE164Phone(norm.e164);
+    let resolvedE164 = '';
+    if (phoneE164 && /^\+[1-9]\d{6,14}$/.test(phoneE164)) {
+      resolvedE164 = phoneE164;
+    }
+    if (phoneOrHash) {
+      if (/^[a-f0-9]{64}$/.test(phoneOrHash)) {
+        hash = phoneOrHash;
+      } else {
+        const norm = normalizePhoneToE164(phoneOrHash);
+        if (norm.valid) {
+          resolvedE164 = resolvedE164 || norm.e164;
+          hash = await hashE164Phone(norm.e164);
+        }
       }
     }
-    if (!hash) return;
-    const ref = doc(db, 'phoneRegistry', hash);
-    const snap = await getDoc(ref);
-    if (snap.exists() && snap.data()?.uid === uid) {
-      await deleteDoc(ref);
+    if (!hash && resolvedE164) {
+      hash = await hashE164Phone(resolvedE164);
+    }
+    if (hash) {
+      const ref = doc(db, 'phoneRegistry', hash);
+      const snap = await getDoc(ref);
+      if (snap.exists() && snap.data()?.uid === uid) {
+        await deleteDoc(ref);
+      }
+    }
+    if (resolvedE164) {
+      const regRef = doc(db, 'registeredPhones', resolvedE164);
+      const regSnap = await getDoc(regRef);
+      if (regSnap.exists() && regSnap.data()?.uid === uid) {
+        await deleteDoc(regRef);
+      }
     }
   } catch {
     // Non-blocking cleanup
@@ -932,18 +995,28 @@ export async function ensureUserProfile(
         }
       }
 
-      // Safely backfill phoneRegistry index for pre-existing users without blocking sign-in
-      if (!resolvedPhoneHash && resolvedPhone) {
+      // Safely backfill registeredPhones & phoneRegistry indexes for pre-existing users without blocking sign-in
+      if ((!resolvedPhoneHash || !resolvedPhoneE164) && resolvedPhone) {
         const norm = normalizePhoneToE164(String(resolvedPhone));
         if (norm.valid) {
           try {
             const candidateHash = await hashE164Phone(norm.e164);
             await runTransaction(db, async (tx) => {
+              const regRef = doc(db, 'registeredPhones', norm.e164);
               const phoneRef = doc(db, 'phoneRegistry', candidateHash);
               const userRef = doc(db, 'users', fbUser.uid);
-              const pSnap = await tx.get(phoneRef);
-              if (pSnap.exists() && pSnap.data()?.uid !== fbUser.uid) {
+              const [regSnap, pSnap] = await Promise.all([tx.get(regRef), tx.get(phoneRef)]);
+              if (
+                (regSnap.exists() && regSnap.data()?.uid !== fbUser.uid) ||
+                (pSnap.exists() && pSnap.data()?.uid !== fbUser.uid)
+              ) {
                 return;
+              }
+              if (!regSnap.exists()) {
+                tx.set(regRef, {
+                  uid: fbUser.uid,
+                  createdAt: serverTimestamp(),
+                });
               }
               if (!pSnap.exists()) {
                 tx.set(phoneRef, {
@@ -1078,6 +1151,7 @@ export async function ensureUserProfile(
       referredByCustomerId: referral.referredByCustomerId,
       referredByCode: referral.referredByCode,
       referralEarningsUSD: 0,
+      balance: 0,
       sampleBalanceUSDT: 0,
       investedBalanceUSDT: 0,
       aethelBalance: 0,

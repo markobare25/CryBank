@@ -75,6 +75,10 @@ import {
   getDefaultConfirmationsForChannel,
   validateCryptoAddress,
 } from '../lib/cryptoChannels.ts';
+import {
+  DEFAULT_APP_REVIEWS,
+  formatReviewerInitialName,
+} from '../lib/defaultReviews.ts';
 
 interface FintechSnapshot {
   sampleBalanceUSDT: number;
@@ -702,7 +706,10 @@ class StorageEngine {
         supportMessages: loadedMessages,
         referrals: referralsList,
         referralCommissions: commissionsList,
-        appReviews: Array.isArray(parsed.appReviews) ? parsed.appReviews : [],
+        appReviews:
+          Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
+            ? parsed.appReviews
+            : DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
         appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
         appStats:
           parsed.appStats && typeof parsed.appStats === 'object'
@@ -728,7 +735,9 @@ class StorageEngine {
         !parsed.transfers ||
         !parsed.loans ||
         !parsed.referrals ||
-        !parsed.referralCommissions
+        !parsed.referralCommissions ||
+        !Array.isArray(parsed.appReviews) ||
+        parsed.appReviews.length === 0
       ) {
         this.saveData(db);
       }
@@ -794,7 +803,7 @@ class StorageEngine {
       supportMessages: [],
       referrals: [],
       referralCommissions: [],
-      appReviews: [],
+      appReviews: DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
       appReviewVotes: [],
       appStats: {
         downloadsCount: 0,
@@ -5173,6 +5182,7 @@ class StorageEngine {
         : undefined;
       return {
         ...r,
+        reviewerName: formatReviewerInitialName(r.reviewerName),
         userVote: vote ? (vote.helpful ? ('YES' as const) : ('NO' as const)) : null,
       };
     });
@@ -5227,17 +5237,19 @@ class StorageEngine {
       throw new Error('Review text must be between 10 and 1,000 characters.');
     }
 
-    const cleanName = String(input.reviewerName || matchedUser?.fullName || 'HSBC Client')
-      .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, 60);
+    const cleanName = formatReviewerInitialName(
+      String(input.reviewerName || matchedUser?.fullName || 'HSBC Client')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 60)
+    );
 
     const now = new Date().toISOString();
     const review: AppReview = {
       id: generateId('rev'),
       userId: cleanUserId,
       customerId: String(input.customerId || matchedUser?.customerId || cleanUserId).slice(0, 40),
-      reviewerName: cleanName || 'HSBC Client',
+      reviewerName: cleanName || 'HSBC C.',
       rating: ratingNum as 1 | 2 | 3 | 4 | 5,
       comment: cleanComment,
       helpfulYesCount: 0,

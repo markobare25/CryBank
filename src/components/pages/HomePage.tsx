@@ -126,7 +126,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
   useEffect(() => {
     let active = true;
     fetch('/api/public/app-stats')
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        return res.ok && ct.includes('application/json') ? res.json() : null;
+      })
       .then((data) => {
         if (active && data?.stats) {
           setStats(data.stats);
@@ -284,24 +287,13 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
               />
             </svg>
 
-            <div className="relative z-10 flex items-center gap-4 sm:gap-5 max-w-full">
-              <div className="w-24 h-24 sm:w-32 sm:h-32 rounded-3xl bg-white/18 backdrop-blur-xs p-2 ring-1 ring-white/35 shadow-[0_18px_40px_rgba(26,29,38,0.28)] shrink-0">
+            <div className="relative z-10 flex items-center justify-center">
+              <div className="w-32 h-32 sm:w-40 sm:h-40 rounded-3xl bg-white/18 backdrop-blur-xs p-2.5 ring-1 ring-white/35 shadow-[0_18px_40px_rgba(26,29,38,0.28)] shrink-0">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
                   alt={PLAY_STORE_LISTING_CONFIG.appName}
                   className="w-full h-full rounded-2xl object-contain bg-white"
                 />
-              </div>
-              <div className="text-white text-left space-y-1 min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-white/85">
-                  Official Mobile App
-                </div>
-                <div className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
-                  {PLAY_STORE_LISTING_CONFIG.appName}
-                </div>
-                <p className="text-xs sm:text-sm text-white/90 max-w-xs line-clamp-2">
-                  Crypto Banking · Investments · Credit · HSBC Mining
-                </p>
               </div>
             </div>
           </div>

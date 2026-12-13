@@ -3807,7 +3807,8 @@ export const api = {
     if (targetData.phoneHash || targetData.phoneE164 || targetData.phone) {
       await deletePhoneRegistryIfOwned(
         resolved.uid,
-        targetData.phoneHash || targetData.phoneE164 || targetData.phone
+        targetData.phoneHash || targetData.phoneE164 || targetData.phone,
+        targetData.phoneE164 || targetData.phone
       );
     }
     if (targetData.ownReferralCode) {

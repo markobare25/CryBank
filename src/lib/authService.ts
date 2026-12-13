@@ -220,7 +220,9 @@ export async function registerClientAccount(payload: {
   try {
     cred = await createUserWithEmailAndPassword(auth, emailKey, payload.password);
     releaseUidLock = beginRegistrationLock(cred.user.uid);
+    await cred.user.getIdToken();
   } catch (err: unknown) {
+    releaseUidLock?.();
     releaseEmailLock();
     pendingRegistrationExtras.delete(emailKey);
     authStorage.clearToken();
@@ -241,13 +243,16 @@ export async function registerClientAccount(payload: {
       referralCode: cleanReferral,
     });
 
-    // Confirm both the client profile and atomic phone registry entry exist in Firestore
-    const [verifiedUserSnap, verifiedPhoneSnap] = await Promise.all([
+    // Confirm client profile and both atomic phone uniqueness documents exist in Firestore
+    const [verifiedUserSnap, verifiedRegPhoneSnap, verifiedPhoneSnap] = await Promise.all([
       getDoc(doc(db, 'users', cred.user.uid)),
+      getDoc(doc(db, 'registeredPhones', phoneNorm.e164)),
       getDoc(doc(db, 'phoneRegistry', phoneHash)),
     ]);
     if (
       !verifiedUserSnap.exists() ||
+      !verifiedRegPhoneSnap.exists() ||
+      verifiedRegPhoneSnap.data()?.uid !== cred.user.uid ||
       !verifiedPhoneSnap.exists() ||
       verifiedPhoneSnap.data()?.uid !== cred.user.uid
     ) {
@@ -275,7 +280,7 @@ export async function registerClientAccount(payload: {
     logAuthDiagnostic('register', emailKey, err);
 
     if (err instanceof DuplicatePhoneError) {
-      throw new Error('This phone number is already registered.');
+      throw new Error('This phone number is already registered to an existing account.');
     }
     throw new Error(
       err instanceof Error && err.message && !err.message.startsWith('{')

@@ -29,7 +29,7 @@ import {
   getDefaultFintechState,
   type UserFintechState,
 } from './lib/fintechData.ts';
-import { api } from './lib/api.ts';
+import { api, authStorage } from './lib/api.ts';
 import type { PersistentMiningStatus } from './types/index.ts';
 
 const CLIENT_DASHBOARD_VIEWS = [
@@ -377,6 +377,9 @@ function MainApp() {
     isProtectedPublicGate ||
     effectiveView === 'admin-dashboard';
 
+  const hasPersistedClientSession = authStorage.getMode() === 'firebase';
+  const showAuthLoadingGate = isLoading && (isAuthOrProtectedView || (!user && hasPersistedClientSession));
+
   const hideMobileChromeForPortal = Boolean(!isLoading && user && isClientDashboardView);
 
   const knownViews = new Set([
@@ -440,10 +443,10 @@ function MainApp() {
       />
 
       <main className="flex-1 w-full min-w-0">
-        {resolvedView === 'home' && !user && (
+        {!showAuthLoadingGate && resolvedView === 'home' && !user && (
           <HomePage onNavigate={handleNavigate} onContinueWithBrowser={handleContinueWithBrowser} />
         )}
-        {resolvedView === 'website-home' && !user && (
+        {!showAuthLoadingGate && resolvedView === 'website-home' && !user && (
           <WebsiteHomePage onNavigate={handleNavigate} />
         )}
         {resolvedView === 'about' && <AboutPage onNavigate={handleNavigate} />}
@@ -460,7 +463,7 @@ function MainApp() {
         )}
 
         {/* Session Loading Gate */}
-        {isLoading && isAuthOrProtectedView && (
+        {showAuthLoadingGate && (
           <div className="min-h-[70vh] flex items-center justify-center p-4 bg-[#F3F2F8]">
             <div className="flex flex-col items-center gap-3 text-[#6B7280]">
               <div className="w-8 h-8 rounded-full border-2 border-[#FA6800] border-t-transparent animate-spin" />
