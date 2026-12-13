@@ -88,7 +88,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
       const u = await login(normalizedIdentifier, loginPassword);
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
-      setError(err?.message || 'Incorrect email or password.');
+      setError(err instanceof Error && err.message ? err.message : String(err || 'Sign in failed.'));
     } finally {
       setLoading(false);
     }
@@ -151,7 +151,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         setRegistrationNotice(outcome.message);
       }
     } catch (err: any) {
-      setError(err?.message || 'Unable to create account.');
+      setError(err instanceof Error && err.message ? err.message : String(err || 'Registration failed.'));
     } finally {
       setLoading(false);
     }

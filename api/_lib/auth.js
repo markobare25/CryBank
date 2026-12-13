@@ -261,14 +261,20 @@ export async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
     return req.body;
   }
-  if (typeof req.body === 'string') {
-    return req.body ? JSON.parse(req.body) : {};
+  try {
+    if (typeof req.body === 'string') {
+      return req.body ? JSON.parse(req.body) : {};
+    }
+    const chunks = [];
+    for await (const chunk of req) {
+      chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    }
+    const raw = Buffer.concat(chunks).toString('utf-8').trim();
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    const err = new Error('Invalid JSON request payload.');
+    err.statusCode = 400;
+    throw err;
   }
-  const chunks = [];
-  for await (const chunk of req) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
-  }
-  const raw = Buffer.concat(chunks).toString('utf-8').trim();
-  if (!raw) return {};
-  return JSON.parse(raw);
 }

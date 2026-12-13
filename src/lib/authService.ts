@@ -16,6 +16,45 @@ export interface AuthResult {
   message: string;
 }
 
+async function postAuthJson<T>(endpoint: string, payload: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(endpoint, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(payload),
+    });
+  } catch (networkErr: any) {
+    throw new Error(networkErr?.message || `Network error contacting ${endpoint}.`);
+  }
+
+  let data: Record<string, any> = {};
+  const rawText = await res.text().catch(() => '');
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = {};
+    }
+  }
+
+  if (!res.ok) {
+    if (typeof data?.error === 'string' && data.error.trim()) {
+      throw new Error(data.error);
+    }
+    const contentType = res.headers.get('content-type') || 'unknown';
+    throw new Error(
+      `Server returned HTTP ${res.status} (${contentType}) for ${endpoint}. Check vercel.json API routing or Vercel function logs.`
+    );
+  }
+
+  return data as T;
+}
+
 export async function loginClientAccount(payload: {
   email: string;
   password: string;
@@ -44,17 +83,16 @@ export async function loginClientAccount(payload: {
 
   adminAuthStorage.clearAll();
 
-  const res = await serverFetch<{ user: User; token: string; message: string }>('/api/auth/login', {
-    method: 'POST',
-    body: JSON.stringify({
-      identifier: normalizedIdentifier,
-      email: normalizedIdentifier,
-      password: payload.password,
-    }),
+  const res = await postAuthJson<{ user: User; token: string; message: string }>('/api/auth/login', {
+    identifier: normalizedIdentifier,
+    email: normalizedIdentifier,
+    password: payload.password,
   });
 
   authStorage.setMode('backend');
-  authStorage.setToken(res.token);
+  if (res.token) {
+    authStorage.setToken(res.token);
+  }
   return res;
 }
 
@@ -133,27 +171,26 @@ export async function registerClientAccount(payload: {
 
   adminAuthStorage.clearAll();
 
-  const res = await serverFetch<{ user: User; token: string; message: string }>(
+  const res = await postAuthJson<{ user: User; token: string; message: string }>(
     '/api/auth/register',
     {
-      method: 'POST',
-      body: JSON.stringify({
-        fullName: cleanName,
-        email: emailKey,
-        phone: phoneNorm.e164,
-        phoneDialCode: payload.phoneDialCode,
-        country: cleanCountry,
-        password: payload.password,
-        confirmPassword: payload.confirmPassword,
-        referralCode: payload.referralCode,
-        termsAccepted: payload.termsAccepted,
-        privacyAccepted: payload.privacyAccepted,
-      }),
+      fullName: cleanName,
+      email: emailKey,
+      phone: phoneNorm.e164,
+      phoneDialCode: payload.phoneDialCode,
+      country: cleanCountry,
+      password: payload.password,
+      confirmPassword: payload.confirmPassword,
+      referralCode: payload.referralCode,
+      termsAccepted: payload.termsAccepted,
+      privacyAccepted: payload.privacyAccepted,
     }
   );
 
   authStorage.setMode('backend');
-  authStorage.setToken(res.token);
+  if (res.token) {
+    authStorage.setToken(res.token);
+  }
   return res;
 }
 

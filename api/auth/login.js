@@ -1,4 +1,4 @@
-import { getRedisClient } from '../_lib/redis.js';
+import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
 import {
   normalizeEmail,
   isValidEmail,
@@ -11,6 +11,8 @@ import {
 } from '../_lib/auth.js';
 
 export async function handleLogin(req, res) {
+  res.setHeader('Content-Type', 'application/json');
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
@@ -38,7 +40,8 @@ export async function handleLogin(req, res) {
       if (!phoneNorm.valid) {
         return res.status(400).json({ error: phoneNorm.error });
       }
-      const phoneLookup = await redis.get(`user:phone:${phoneNorm.e164}`);
+      const rawPhoneLookup = await redis.get(`user:phone:${phoneNorm.e164}`);
+      const phoneLookup = parseRedisValue(rawPhoneLookup);
       if (!phoneLookup) {
         return res.status(401).json({ error: 'Incorrect email/phone or password.' });
       }
@@ -52,7 +55,8 @@ export async function handleLogin(req, res) {
       return res.status(401).json({ error: 'Incorrect email/phone or password.' });
     }
 
-    const userRecord = await redis.get(`user:email:${email}`);
+    const rawUserRecord = await redis.get(`user:email:${email}`);
+    const userRecord = parseRedisValue(rawUserRecord);
     if (!userRecord || !userRecord.passwordHash) {
       return res.status(401).json({ error: 'Incorrect email/phone or password.' });
     }
@@ -79,8 +83,13 @@ export async function handleLogin(req, res) {
     });
   } catch (err) {
     console.error('Login error:', err);
-    return res.status(500).json({ error: 'Unable to sign in. Please try again.' });
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
+    const message =
+      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
+    return res.status(status).json({ error: message });
   }
 }
 
-export default handleLogin;
+export default async function handler(req, res) {
+  return handleLogin(req, res);
+}

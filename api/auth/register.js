@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { getRedisClient } from '../_lib/redis.js';
+import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
 import {
   normalizeEmail,
   isValidEmail,
@@ -14,6 +14,8 @@ import {
 } from '../_lib/auth.js';
 
 export async function handleRegister(req, res) {
+  res.setHeader('Content-Type', 'application/json');
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
@@ -26,7 +28,10 @@ export async function handleRegister(req, res) {
     const password = String(body?.password || '');
     const confirmPassword = body?.confirmPassword;
     const country = String(body?.country || 'United Kingdom').trim().slice(0, 80) || 'United Kingdom';
-    const rawReferralCode = typeof body?.referralCode === 'string' ? body.referralCode.trim().toUpperCase().slice(0, 40) : '';
+    const rawReferralCode =
+      typeof body?.referralCode === 'string'
+        ? body.referralCode.trim().toUpperCase().slice(0, 40)
+        : '';
 
     if (!fullName || fullName.length < 2 || !email || !password || !String(body?.phone || '').trim()) {
       return res.status(400).json({ error: 'All mandatory registration fields must be completed.' });
@@ -53,10 +58,12 @@ export async function handleRegister(req, res) {
     const phone = phoneNorm.e164;
 
     const redis = getRedisClient();
-    const [existingByEmail, existingByPhone] = await Promise.all([
+    const [rawExistingEmail, rawExistingPhone] = await Promise.all([
       redis.get(`user:email:${email}`),
       redis.get(`user:phone:${phone}`),
     ]);
+    const existingByEmail = parseRedisValue(rawExistingEmail);
+    const existingByPhone = parseRedisValue(rawExistingPhone);
 
     if (existingByEmail || existingByPhone) {
       return res.status(409).json({
@@ -127,15 +134,20 @@ export async function handleRegister(req, res) {
     const token = await signSessionToken(safeUser, redis);
     setSessionCookie(res, token);
 
-    return res.status(201).json({
+    return res.status(200).json({
       user: safeUser,
       token,
       message: 'Account successfully registered.',
     });
   } catch (err) {
     console.error('Register error:', err);
-    return res.status(500).json({ error: 'Unable to create account. Please try again.' });
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
+    const message =
+      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
+    return res.status(status).json({ error: message });
   }
 }
 
-export default handleRegister;
+export default async function handler(req, res) {
+  return handleRegister(req, res);
+}

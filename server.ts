@@ -6,7 +6,7 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
-import { getRedisClient } from './api/_lib/redis.js';
+import { getRedisClient, parseRedisValue } from './api/_lib/redis.js';
 import { verifySessionToken as verifyRedisSessionToken, sanitizeUser as sanitizeRedisUser } from './api/_lib/auth.js';
 import { handleRegister } from './api/auth/register.js';
 import { handleLogin } from './api/auth/login.js';
@@ -135,7 +135,7 @@ async function syncStorageUserToRedis(customerIdOrEmail: string): Promise<void> 
     if (!snapshot) return;
     const redis = getRedisClient();
     const key = `user:email:${userRecord.email.trim().toLowerCase()}`;
-    const existing = await redis.get<Record<string, any>>(key);
+    const existing = parseRedisValue(await redis.get(key)) as Record<string, any> | null;
     if (existing) {
       await redis.set(key, { ...existing, ...snapshot });
     }
@@ -192,7 +192,9 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
       const redis = getRedisClient();
       const claims = await verifyRedisSessionToken(token, redis);
       if (claims?.email) {
-        const redisRecord = await redis.get<Record<string, any>>(`user:email:${claims.email}`);
+        const redisRecord = parseRedisValue(
+          await redis.get(`user:email:${claims.email}`)
+        ) as Record<string, any> | null;
         if (redisRecord) {
           if (redisRecord.status === 'SUSPENDED') {
             clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
@@ -405,7 +407,9 @@ async function resolveReviewActor(req: Request): Promise<
     const redis = getRedisClient();
     const claims = await verifyRedisSessionToken(token, redis);
     if (claims?.email) {
-      const redisRecord = await redis.get<Record<string, any>>(`user:email:${claims.email}`);
+      const redisRecord = parseRedisValue(
+        await redis.get(`user:email:${claims.email}`)
+      ) as Record<string, any> | null;
       if (redisRecord) {
         if (redisRecord.status === 'SUSPENDED') {
           return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };

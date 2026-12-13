@@ -1,4 +1,4 @@
-import { getRedisClient } from '../_lib/redis.js';
+import { getRedisClient, parseRedisValue, MISSING_REDIS_ERROR } from '../_lib/redis.js';
 import {
   extractRequestToken,
   isCookieMutationCsrfSafe,
@@ -17,6 +17,8 @@ function sanitizeArray(val, fallback) {
 }
 
 export async function handleUserSync(req, res) {
+  res.setHeader('Content-Type', 'application/json');
+
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return res.status(405).json({ error: 'Method not allowed.' });
@@ -39,7 +41,8 @@ export async function handleUserSync(req, res) {
     }
 
     const key = `user:email:${claims.email}`;
-    const existing = await redis.get(key);
+    const rawExisting = await redis.get(key);
+    const existing = parseRedisValue(rawExisting);
     if (!existing) {
       return res.status(404).json({ error: 'Account record not found.' });
     }
@@ -119,8 +122,13 @@ export async function handleUserSync(req, res) {
     });
   } catch (err) {
     console.error('User sync error:', err);
-    return res.status(500).json({ error: 'Unable to synchronize user data.' });
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 500;
+    const message =
+      err?.message && err.message.trim().length > 0 ? err.message : MISSING_REDIS_ERROR;
+    return res.status(status).json({ error: message });
   }
 }
 
-export default handleUserSync;
+export default async function handler(req, res) {
+  return handleUserSync(req, res);
+}
