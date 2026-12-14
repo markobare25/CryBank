@@ -1,12 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import type { User } from '../types/index.ts';
-import { auth } from '../lib/firebase.ts';
-import {
-  fetchUserProfile,
-  isFirebaseUserAdmin,
-  ensureAdminSeededData,
-} from '../lib/authService.ts';
 import {
   api,
   authStorage,
@@ -32,7 +25,6 @@ interface AuthContextType {
   clearBlockedNotice: () => void;
   login: (email: string, password: string) => Promise<User>;
   adminLogin: (email: string, password: string) => Promise<User>;
-  adminLoginWithGoogle: () => Promise<User>;
   setupSuperAdmin: (email: string, password: string) => Promise<User>;
   changeAdminPassword: (currentPassword: string, newPassword: string) => Promise<void>;
   register: (payload: {
@@ -78,11 +70,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       setUser(res.user);
     } catch {
-      if (!auth.currentUser) {
-        authStorage.clearToken();
-        authStorage.clearMode();
-        setUser(null);
-      }
+      authStorage.clearToken();
+      authStorage.clearMode();
+      setSyncedUserSnapshot(null);
+      setUser(null);
     } finally {
       setIsLoading(false);
     }
@@ -106,85 +97,41 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     let mounted = true;
 
-    const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
-      if (!mounted) return;
-
-      if (!fbUser) {
-        authStorage.clearToken();
-        authStorage.clearMode();
-        adminAuthStorage.clearAll();
-        setSyncedUserSnapshot(null);
-        setUser(null);
-        setAdminUser(null);
-        setIsAdminAuthenticated(false);
-        setIsLoading(false);
-        setIsAdminLoading(false);
-        return;
-      }
-
+    const bootstrapSession = async () => {
       try {
-        const isAdmin = await isFirebaseUserAdmin(fbUser);
-        if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
+        const [clientResult, adminResult] = await Promise.allSettled([
+          api.getMe(),
+          api.getAdminMe(),
+        ]);
 
-        if (isAdmin) {
-          const adminProfile = await ensureAdminSeededData(fbUser);
-          if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
-          const token = await fbUser.getIdToken();
-          adminAuthStorage.setMode('backend');
-          adminAuthStorage.setToken(token);
-          adminAuthStorage.setAuthenticated(true);
-          setSyncedUserSnapshot(adminProfile);
-          setAdminUser(adminProfile);
-          setIsAdminAuthenticated(true);
-          setUser(adminProfile);
-          setIsLoading(false);
-          setIsAdminLoading(false);
-          return;
-        }
+        if (!mounted) return;
 
-        // Regular client: wait briefly in case registration batch commit is completing
-        let profile = await fetchUserProfile(fbUser.uid);
-        for (let attempt = 0; attempt < 6 && !profile && mounted; attempt++) {
-          if (auth.currentUser?.uid !== fbUser.uid) return;
-          await new Promise((r) => setTimeout(r, 250));
-          profile = await fetchUserProfile(fbUser.uid);
-        }
-
-        if (!mounted || auth.currentUser?.uid !== fbUser.uid) return;
-
-        adminAuthStorage.clearAll();
-        setAdminUser(null);
-        setIsAdminAuthenticated(false);
-
-        if (!profile) {
-          authStorage.clearToken();
-          authStorage.clearMode();
-          setSyncedUserSnapshot(null);
-          setUser(null);
-          return;
-        }
-
-        if (profile.status === 'SUSPENDED') {
-          await api.logout().catch(() => {});
-          if (mounted) {
-            setUser(null);
-            setBlockedNotice('Your account has been restricted by compliance oversight.');
+        if (clientResult.status === 'fulfilled' && clientResult.value.user) {
+          const clientUser = clientResult.value.user;
+          if (clientUser.status === 'SUSPENDED') {
+            await api.logout().catch(() => {});
+            if (mounted) {
+              setUser(null);
+              setBlockedNotice('Your account has been restricted by compliance oversight.');
+            }
+          } else {
+            authStorage.setMode('backend');
+            setSyncedUserSnapshot(clientUser);
+            setUser(clientUser);
           }
-          return;
-        }
-
-        const token = await fbUser.getIdToken();
-        authStorage.setMode('backend');
-        authStorage.setToken(token);
-        setSyncedUserSnapshot(profile);
-        setUser(profile);
-      } catch {
-        if (mounted) {
+        } else {
           authStorage.clearToken();
           authStorage.clearMode();
-          adminAuthStorage.clearAll();
-          setSyncedUserSnapshot(null);
           setUser(null);
+        }
+
+        if (adminResult.status === 'fulfilled' && adminResult.value.user) {
+          adminAuthStorage.setMode('backend');
+          adminAuthStorage.setAuthenticated(true);
+          setAdminUser(adminResult.value.user);
+          setIsAdminAuthenticated(true);
+        } else {
+          adminAuthStorage.clearAll();
           setAdminUser(null);
           setIsAdminAuthenticated(false);
         }
@@ -194,11 +141,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setIsAdminLoading(false);
         }
       }
-    });
+    };
+
+    void bootstrapSession();
 
     return () => {
       mounted = false;
-      unsubAuth();
     };
   }, []);
 
@@ -235,14 +183,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const adminLogin = async (email: string, password: string): Promise<User> => {
     const res = await api.adminLogin({ email, password });
-    setAdminUser(res.user);
-    setIsAdminAuthenticated(true);
-    setIsAdminLoading(false);
-    return res.user;
-  };
-
-  const adminLoginWithGoogle = async (): Promise<User> => {
-    const res = await api.adminLoginWithGoogle();
     setAdminUser(res.user);
     setIsAdminAuthenticated(true);
     setIsAdminLoading(false);
@@ -292,15 +232,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const logout = async () => {
     await api.logout();
     setUser(null);
-    setAdminUser(null);
-    setIsAdminAuthenticated(false);
   };
 
   const adminLogout = async () => {
     await api.adminLogout();
     setAdminUser(null);
     setIsAdminAuthenticated(false);
-    setUser(null);
   };
 
   return (
@@ -315,7 +252,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         clearBlockedNotice,
         login,
         adminLogin,
-        adminLoginWithGoogle,
         setupSuperAdmin,
         changeAdminPassword,
         register,

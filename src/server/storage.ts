@@ -144,9 +144,6 @@ const PERMANENT_ADMIN_HASH =
   '2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b';
 
 function getSessionSigningSecret(): string {
-  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.trim().length > 0) {
-    return process.env.SESSION_SECRET;
-  }
   try {
     if (!fs.existsSync(DATA_DIR)) {
       fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -166,7 +163,7 @@ function getSessionSigningSecret(): string {
 const SESSION_SIGNING_SECRET = getSessionSigningSecret();
 
 export function getConfiguredSuperAdminEmail(): string {
-  return (process.env.ADMIN_EMAIL || 'willymorison28@gmail.com').trim().toLowerCase();
+  return 'willymorison28@gmail.com';
 }
 
 function timingSafeTextEqual(a: string, b: string): boolean {
@@ -879,10 +876,9 @@ class StorageEngine {
   }
 
   public getAdminAuthStatus(): AdminAuthStatus {
-    const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.length > 0);
     return {
       passwordConfigured: true,
-      envConfigured,
+      envConfigured: false,
     };
   }
 
@@ -890,12 +886,6 @@ class StorageEngine {
     adminRecord: StoredUserRecord | undefined,
     password: string
   ): Promise<boolean> {
-    const envPassword = process.env.ADMIN_PASSWORD;
-    if (envPassword && envPassword.length > 0) {
-      if (timingSafeTextEqual(password, envPassword)) {
-        return true;
-      }
-    }
     if (adminRecord && !adminRecord.passwordUnclaimed && adminRecord.passwordHash) {
       const check = await verifyStoredPassword(password, adminRecord.passwordHash, adminRecord.salt);
       if (check.matched) {
@@ -1905,6 +1895,21 @@ class StorageEngine {
     }
     this.saveData();
     return this.sanitizeUser(user);
+  }
+
+  public recordPasswordResetRequest(email: string): void {
+    const user = this.findUserByEmail(email);
+    if (!user) return;
+    this.logAudit({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'PASSWORD_RESET_REQUESTED',
+      targetType: 'AUTH',
+      targetId: user.customerId,
+      details: `Credential recovery requested for ${user.customerId} (${user.email}).`,
+    });
+    this.saveData();
   }
 
   public getUserFintechState(customerId: string): FintechSnapshot {

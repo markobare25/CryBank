@@ -2,8 +2,7 @@ import { Redis } from '@upstash/redis';
 import fs from 'fs';
 import path from 'path';
 
-export const MISSING_REDIS_ERROR =
-  'Database not linked yet: open Vercel Dashboard -> Storage -> Connect Upstash Redis, then Redeploy.';
+export const MISSING_REDIS_ERROR = 'Storage service temporarily unavailable.';
 
 let cachedUpstash = null;
 let cachedKey = '';

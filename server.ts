@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
@@ -6,13 +5,6 @@ import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { storage } from './src/server/storage.ts';
-import { getRedisClient, getStorageMode, isRedisConfigured, parseRedisValue } from './api/_lib/redis.js';
-import { verifySessionToken as verifyRedisSessionToken, sanitizeUser as sanitizeRedisUser } from './api/_lib/auth.js';
-import { handleRegister } from './api/auth/register.js';
-import { handleLogin } from './api/auth/login.js';
-import { handleMe } from './api/auth/me.js';
-import { handleLogout } from './api/auth/logout.js';
-import { handleUserSync } from './api/user/sync.js';
 import type { User } from './src/types/index.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -116,26 +108,10 @@ app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
 });
 
 app.get('/api/health', (_req: Request, res: Response) => {
-  let firebaseProjectId: string | null = process.env.VITE_FIREBASE_PROJECT_ID || null;
-  let firestoreDatabaseId: string | null = process.env.VITE_FIREBASE_FIRESTORE_DATABASE_ID || null;
-  try {
-    const fbCfgPath = path.join(__dirname, 'firebase-applet-config.json');
-    if (fs.existsSync(fbCfgPath)) {
-      const fbCfg = JSON.parse(fs.readFileSync(fbCfgPath, 'utf8'));
-      firebaseProjectId = fbCfg.projectId || firebaseProjectId;
-      firestoreDatabaseId = fbCfg.firestoreDatabaseId || firestoreDatabaseId;
-    }
-  } catch {
-    // ignore
-  }
   res.json({
     ok: true,
     status: 'healthy',
-    storageMode: firebaseProjectId ? 'firebase-firestore' : getStorageMode(),
-    firebaseConfigured: Boolean(firebaseProjectId),
-    firebaseProjectId,
-    firestoreDatabaseId,
-    redisConfigured: isRedisConfigured(),
+    storageMode: 'express-storage',
     timestamp: new Date().toISOString(),
   });
 });
@@ -144,25 +120,8 @@ interface AuthenticatedRequest extends Request {
   user?: User;
 }
 
-async function syncStorageUserToRedis(customerIdOrEmail: string): Promise<void> {
-  try {
-    const clean = (customerIdOrEmail || '').trim();
-    if (!clean) return;
-    const userRecord = clean.includes('@')
-      ? storage.findUserByEmail(clean)
-      : storage.findUserByCustomerId(clean);
-    if (!userRecord) return;
-    const snapshot = storage.buildRedisSyncSnapshot(userRecord.customerId);
-    if (!snapshot) return;
-    const redis = getRedisClient();
-    const key = `user:email:${userRecord.email.trim().toLowerCase()}`;
-    const existing = parseRedisValue(await redis.get(key)) as Record<string, any> | null;
-    if (existing) {
-      await redis.set(key, { ...existing, ...snapshot });
-    }
-  } catch {
-    // Non-blocking sync to Redis
-  }
+async function syncStorageUserToRedis(_customerIdOrEmail: string): Promise<void> {
+  // Unified Express storage handles all persistence directly in storage.ts
 }
 
 function extractRequestToken(
@@ -209,32 +168,6 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
       return;
     }
 
-    try {
-      const redis = getRedisClient();
-      const claims = await verifyRedisSessionToken(token, redis);
-      if (claims?.email) {
-        const redisRecord = parseRedisValue(
-          await redis.get(`user:email:${claims.email}`)
-        ) as Record<string, any> | null;
-        if (redisRecord) {
-          if (redisRecord.status === 'SUSPENDED') {
-            clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
-            res.status(403).json({
-              error: 'This account has been restricted by compliance oversight. Active session terminated.',
-              code: 'ACCOUNT_BLOCKED',
-            });
-            return;
-          }
-          const safeRedisUser = sanitizeRedisUser(redisRecord) as User;
-          req.user = storage.ensureRedisUserSynced(safeRedisUser);
-          next();
-          return;
-        }
-      }
-    } catch {
-      // Fall through to 401 below
-    }
-
     if (viaCookie) {
       clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
     }
@@ -263,20 +196,98 @@ const requireAdmin = (req: AuthenticatedRequest, res: Response, next: NextFuncti
 
 // --- SELF-CONTAINED BACKEND AUTHENTICATION ROUTES ---
 
-app.post('/api/auth/register', (req: Request, res: Response) => {
-  void handleRegister(req, res);
+app.post('/api/auth/register', async (req: Request, res: Response) => {
+  try {
+    const {
+      fullName,
+      email,
+      phone,
+      phoneDialCode,
+      country,
+      password,
+      confirmPassword,
+      referralCode,
+      termsAccepted,
+      privacyAccepted,
+    } = req.body || {};
+
+    if (confirmPassword !== undefined && password !== String(confirmPassword)) {
+      res.status(400).json({ error: 'Passwords do not match.' });
+      return;
+    }
+    if (termsAccepted === false || privacyAccepted === false) {
+      res.status(400).json({
+        error: 'You must accept both the Terms & Conditions and Privacy Policy to open an account.',
+      });
+      return;
+    }
+
+    const result = await storage.registerUser({
+      fullName: String(fullName || ''),
+      email: String(email || ''),
+      phone: phone ? String(phone) : undefined,
+      phoneDialCode: phoneDialCode ? String(phoneDialCode) : undefined,
+      country: country ? String(country) : undefined,
+      password: String(password || ''),
+      referralCode: referralCode ? String(referralCode) : undefined,
+    });
+
+    clearSessionCookie(res, ADMIN_COOKIE_NAME);
+    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    res.status(200).json({
+      user: result.user,
+      token: result.token,
+      message: 'Account successfully registered.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err?.message || 'Registration failed.' });
+  }
 });
 
-app.post('/api/auth/login', (req: Request, res: Response) => {
-  void handleLogin(req, res);
+app.post('/api/auth/login', async (req: Request, res: Response) => {
+  try {
+    const identifier = String(req.body?.identifier || req.body?.email || '').trim();
+    const password = String(req.body?.password || '');
+    const result = await storage.loginUser(identifier, password);
+    clearSessionCookie(res, ADMIN_COOKIE_NAME);
+    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    res.status(200).json({
+      user: result.user,
+      token: result.token,
+      message: 'Authenticated successfully.',
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 401;
+    const code = status === 403 ? 'ACCOUNT_BLOCKED' : undefined;
+    res.status(status).json({ error: err?.message || 'Incorrect email or password.', ...(code ? { code } : {}) });
+  }
 });
 
-app.post('/api/auth/logout', (req: Request, res: Response) => {
-  void handleLogout(req, res);
+app.post('/api/auth/logout', (_req: Request, res: Response) => {
+  clearSessionCookie(res, CLIENT_COOKIE_NAME);
+  res.json({ success: true, message: 'Signed out successfully.' });
 });
 
-app.post('/api/user/sync', (req: Request, res: Response) => {
-  void handleUserSync(req, res);
+app.post('/api/user/sync', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const body = req.body || {};
+    const updated = storage.updateClientProfile(req.user!.customerId, {
+      fullName: typeof body.fullName === 'string' ? body.fullName : undefined,
+      country: typeof body.country === 'string' ? body.country : undefined,
+      twoFactorEnabled: typeof body.twoFactorEnabled === 'boolean' ? body.twoFactorEnabled : undefined,
+    });
+    if (body.fintechState && typeof body.fintechState === 'object') {
+      storage.saveUserFintechState(req.user!.customerId, body.fintechState);
+    }
+    res.json({
+      user: updated,
+      syncedAt: new Date().toISOString(),
+    });
+  } catch (err: any) {
+    const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
+    res.status(status).json({ error: err?.message || 'Unable to synchronize user data.' });
+  }
 });
 
 app.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
@@ -335,14 +346,13 @@ app.post('/api/admin/auth/change-password', requireAdmin, async (req: Authentica
   }
 });
 
-app.get('/api/auth/me', (req: Request, res: Response) => {
-  void handleMe(req, res);
+app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  res.json({ user: req.user });
 });
 
 app.put('/api/auth/profile', requireAuth, (req: AuthenticatedRequest, res: Response) => {
   try {
     const updated = storage.updateClientProfile(req.user!.customerId, req.body || {});
-    void syncStorageUserToRedis(updated.customerId);
     res.json({ user: updated, message: 'Profile preferences saved.' });
   } catch (err: any) {
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
@@ -360,9 +370,10 @@ app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
     res.status(400).json({ error: 'Please enter a valid email address.' });
     return;
   }
+  storage.recordPasswordResetRequest(email);
   res.json({
     message:
-      'If an account exists for that email address, please contact HSBC Capital compliance support to complete verified credential recovery.',
+      'If an account exists for that email address, your recovery request has been logged. Please contact HSBC Capital compliance support to complete verified credential recovery.',
   });
 });
 
@@ -422,29 +433,6 @@ async function resolveReviewActor(req: Request): Promise<
       customerId: sessionCheck.user.customerId,
       displayName: sessionCheck.user.fullName,
     };
-  }
-
-  try {
-    const redis = getRedisClient();
-    const claims = await verifyRedisSessionToken(token, redis);
-    if (claims?.email) {
-      const redisRecord = parseRedisValue(
-        await redis.get(`user:email:${claims.email}`)
-      ) as Record<string, any> | null;
-      if (redisRecord) {
-        if (redisRecord.status === 'SUSPENDED') {
-          return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
-        }
-        return {
-          ok: true,
-          userId: String(redisRecord.id || claims.sub || claims.email),
-          customerId: String(redisRecord.customerId || claims.customerId || claims.email),
-          displayName: String(redisRecord.fullName || claims.email.split('@')[0] || 'HSBC Client'),
-        };
-      }
-    }
-  } catch {
-    // ignore lookup failure
   }
 
   return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
@@ -1027,19 +1015,7 @@ app.put('/api/admin/clients/:id/kyc', requireAdmin, (req: AuthenticatedRequest, 
 
 app.delete('/api/admin/clients/:id', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
-    const existing = storage.findUserByCustomerId(req.params.id);
     const result = storage.deleteClient(req.params.id, req.user!);
-    try {
-      const redis = getRedisClient();
-      if (result.email) {
-        await redis.del(`user:email:${result.email.trim().toLowerCase()}`);
-      }
-      if (existing?.phoneE164 || existing?.phone) {
-        await redis.del(`user:phone:${(existing.phoneE164 || existing.phone).trim()}`);
-      }
-    } catch {
-      // non-blocking
-    }
     res.json({ ...result, message: 'Client account permanently deleted.' });
   } catch (err: any) {
     res.status(400).json({ error: err.message || 'Unable to delete client account.' });

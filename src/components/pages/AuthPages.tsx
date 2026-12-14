@@ -22,7 +22,13 @@ interface AuthPagesProps {
 }
 
 export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate }) => {
-  const { login, register, forgotPassword, blockedNotice, clearBlockedNotice } = useAuth();
+  const {
+    login,
+    register,
+    forgotPassword,
+    blockedNotice,
+    clearBlockedNotice,
+  } = useAuth();
   const [currentMode, setCurrentMode] = useState<'sign-in' | 'sign-up' | 'forgot-password'>(initialView);
 
   const [loginEmail, setLoginEmail] = useState('');
@@ -490,6 +496,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
 
           {currentMode === 'sign-in' && (
             <form onSubmit={handleSignIn} className="space-y-4">
+
               <div>
                 <label className="block text-xs font-semibold text-[#6B7280] mb-1">
                   Email or Phone Number
