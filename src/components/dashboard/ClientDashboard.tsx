@@ -300,7 +300,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
         for (const n of unread) {
           if (!prevNotifIdsRef.current.has(n.id) && prevNotifIdsRef.current.size > 0) {
             try {
-              new Notification(`Aethelgard: ${n.title}`, { body: n.message });
+              new Notification(`HSBC Capital: ${n.title}`, { body: n.message });
             } catch {
               // ignore browser notification failures
             }
@@ -505,10 +505,10 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
             <div className="flex items-center gap-2 pb-2 border-b border-white/20">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                alt="Aethelgard Capital"
+                alt="HSBC Capital"
                 className="w-8 h-8 rounded-lg object-contain bg-white p-0.5 shrink-0 shadow-xs"
               />
-              <span className="text-xs font-extrabold tracking-tight truncate">AETHELGARD CAPITAL</span>
+              <span className="text-xs font-extrabold tracking-tight truncate">HSBC CAPITAL</span>
             </div>
             <div className="flex items-center justify-between gap-2">
               <div className="text-[11px] text-white/85">Account Holder</div>
@@ -684,7 +684,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                     {activeTabLabel}
                   </h1>
                   <p className="text-xs text-[#6B7280]">
-                    Aethelgard Capital · {user.customerId}
+                    HSBC Capital · {user.customerId}
                   </p>
                 </div>
                 <span className="text-[11px] font-mono text-[#6B7280]">
@@ -1590,7 +1590,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                               >
                                 <div className="flex items-center gap-2 mb-1 px-1 text-[10px] text-[#6B7280]">
                                   <span className="font-bold text-[#1A1D26]">
-                                    {isClient ? 'You' : msg.senderName || 'Aethelgard Support'}
+                                    {isClient ? 'You' : msg.senderName || 'HSBC Support'}
                                   </span>
                                   <span className="font-mono">
                                     {new Date(msg.createdAt).toLocaleString()}
@@ -1690,7 +1690,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                                 e.currentTarget.form?.requestSubmit();
                               }
                             }}
-                            placeholder="Write your message to Aethelgard Support..."
+                            placeholder="Write your message to HSBC Support..."
                             className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-xs text-[#1A1D26] placeholder-[#6B7280]/70 focus:outline-none focus:ring-2 focus:ring-[#FA6800]/30 resize-none"
                           />
                           <button

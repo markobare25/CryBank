@@ -275,11 +275,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               <div className="inline-flex items-center gap-2.5">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="Aethelgard Capital"
+                  alt="HSBC Capital"
                   className="w-9 h-9 rounded-lg object-contain shrink-0 shadow-xs"
                 />
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#9B1C31]">
-                  Aethelgard Capital
+                  HSBC Capital
                 </span>
               </div>
               <h2 id="open-account-title" className="text-2xl font-extrabold text-[#1A1D26] tracking-tight pt-1">
@@ -538,7 +538,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         <div className="aeth-gradient text-white px-6 py-7 text-center space-y-2 relative overflow-hidden">
           <img
             src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-            alt="Aethelgard Capital"
+            alt="HSBC Capital"
             className="w-14 h-14 mx-auto rounded-2xl object-contain bg-white p-0.5 shadow-sm"
           />
           <h2 className="text-xl font-extrabold tracking-tight">
@@ -546,7 +546,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           </h2>
           <p className="text-xs text-white/90">
             {currentMode === 'sign-in'
-              ? 'Access your Aethelgard Capital account'
+              ? 'Access your HSBC Capital account'
               : resetStep === 'request'
               ? 'Request a verified password recovery code'
               : 'Enter your recovery code and new password'}

@@ -1375,7 +1375,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     type: 'deposits' | 'withdrawals' | 'investments' | 'loans' | 'transfers' | 'ledger'
   ) => {
     let rows: (string | number)[][] = [];
-    const filename = `Aethelgard_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `HSBC_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
 
     if (type === 'deposits') {
       rows = [
@@ -1730,12 +1730,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <div className="flex items-center gap-2.5">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                alt="Aethelgard Capital"
+                alt="HSBC Capital"
                 className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 shrink-0 shadow-xs"
               />
               <div className="min-w-0">
                 <div className="text-xs font-extrabold tracking-tight truncate">
-                  Aethelgard Capital
+                  HSBC Capital
                 </div>
                 <div className="text-[10px] font-mono text-white/90 truncate">ADMIN PANEL</div>
               </div>
@@ -1803,7 +1803,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               <div className="flex items-center gap-2">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="Aethelgard Capital"
+                  alt="HSBC Capital"
                   className="w-8 h-8 rounded-xl object-contain shrink-0"
                 />
                 <span className="text-sm font-extrabold text-[#1A1D26]">Admin Panel</span>
@@ -1882,7 +1882,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   {activeNavLabel}
                 </h1>
                 <p className="text-[11px] text-[#6B7280] hidden sm:block">
-                  Aethelgard Capital Administration
+                  HSBC Capital Administration
                 </p>
               </div>
             </div>

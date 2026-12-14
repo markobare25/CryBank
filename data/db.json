@@ -18,7 +18,7 @@
       "passwordHash": "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b",
       "passwordUnclaimed": false,
       "passwordRotated": false,
-      "ownReferralCode": "AETH-CLT8920",
+      "ownReferralCode": "HSBC-CLT8920",
       "fintechState": {
         "sampleBalanceUSDT": 0,
         "investedBalanceUSDT": 0,
@@ -48,7 +48,7 @@
       "passwordUnclaimed": false,
       "passwordRotated": false,
       "isVerified": true,
-      "ownReferralCode": "AETH-ADM001-R0C5",
+      "ownReferralCode": "HSBC-ADM001-R0C5",
       "fintechState": {
         "sampleBalanceUSDT": 0,
         "investedBalanceUSDT": 0,
@@ -151,7 +151,7 @@
     },
     {
       "id": "plan-institutional-yield",
-      "name": "Aethelgard Core Yield Term",
+      "name": "HSBC Core Yield Term",
       "description": "8-week fixed-term allocation with weekly distributions credited to available balance.",
       "minInvestmentUSD": 500,
       "maxInvestmentUSD": 100000,
@@ -191,7 +191,7 @@
     {
       "id": "loan-flex-credit",
       "name": "Secured Flex Credit",
-      "description": "Secured liquidity facility disbursed directly into your available Aethelgard Capital account balance.",
+      "description": "Secured liquidity facility disbursed directly into your available HSBC Capital account balance.",
       "minLoanUSD": 5000,
       "maxLoanUSD": 250000,
       "monthlyInterestRatePercent": 1.5,
@@ -303,12 +303,12 @@
     "internalTransferFeePercent": 0,
     "internalTransferDailyLimitUSD": 25000,
     "miningTokenPriceUSDT": 0.056,
-    "bankingNotice": "Aethelgard Capital is a crypto banking, investment, lending, and promotional HSBC mining platform — not a chartered depository bank.",
+    "bankingNotice": "HSBC Capital is a crypto banking, investment, lending, and promotional HSBC mining platform — not a chartered depository bank.",
     "legalTermsApproved": true,
     "legalApprovalDate": "2026-09-15",
     "complianceReviewNote": "Legal and financial framework approved by Investment Oversight Committee. Discretionary yields subject to platform terms.",
-    "companyName": "Aethelgard Capital Management Ltd.",
-    "supportEmail": "compliance@aethelgard.capital",
+    "companyName": "HSBC Capital",
+    "supportEmail": "compliance@hsbc.capital",
     "regulatoryJurisdiction": "Institutional Digital Asset Registry, Entity #AC-8921-EU"
   },
   "notifications": [
@@ -316,7 +316,7 @@
       "id": "notif-mxm958nc",
       "customerId": "CLT-4994",
       "title": "Identity Verification Required",
-      "message": "Welcome to Aethelgard Capital (CLT-4994). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.",
+      "message": "Welcome to HSBC Capital (CLT-4994). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.",
       "type": "SECURITY",
       "read": false,
       "timestamp": "2026-12-13T19:44:04.104Z"
@@ -326,7 +326,7 @@
     {
       "id": "aud-001",
       "actorId": "system",
-      "actorEmail": "system@aethelgard.internal",
+      "actorEmail": "system@hsbc.internal",
       "actorRole": "ADMIN",
       "action": "PLATFORM_INITIALIZATION",
       "targetType": "SYSTEM",
@@ -427,7 +427,7 @@
       "customerId": "CLT-2135",
       "reviewerName": "Daniel K.",
       "rating": 5,
-      "comment": "Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside Aethelgard Capital saved us network gas fees.",
+      "comment": "Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside HSBC Capital saved us network gas fees.",
       "helpfulYesCount": 31,
       "helpfulNoCount": 1,
       "verifiedUser": true,
@@ -739,7 +739,7 @@
       "customerId": "CLT-2461",
       "reviewerName": "Robert H.",
       "rating": 5,
-      "comment": "Been using Aethelgard Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.",
+      "comment": "Been using HSBC Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.",
       "helpfulYesCount": 7,
       "helpfulNoCount": 0,
       "verifiedUser": true,

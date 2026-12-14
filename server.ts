@@ -72,7 +72,7 @@ app.get('/app.apk', (_req: Request, res: Response) => {
     return;
   }
   res.setHeader('Content-Type', 'application/vnd.android.package-archive');
-  res.setHeader('Content-Disposition', 'attachment; filename="Aethelgard.apk"');
+  res.setHeader('Content-Disposition', 'attachment; filename="HSBC-Capital.apk"');
   res.sendFile(apkPath);
 });
 
@@ -189,7 +189,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Aethelgard Capital Platform active on port ${PORT}`);
+    console.log(`HSBC Capital Platform active on port ${PORT}`);
   });
 }
 

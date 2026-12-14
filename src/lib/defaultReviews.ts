@@ -53,7 +53,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Daniel K.',
     rating: 5,
     comment:
-      'Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside Aethelgard Capital saved us network gas fees.',
+      'Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside HSBC Capital saved us network gas fees.',
     helpfulYesCount: 31,
     helpfulNoCount: 1,
     verifiedUser: true,
@@ -389,7 +389,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Robert H.',
     rating: 5,
     comment:
-      'Been using Aethelgard Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.',
+      'Been using HSBC Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.',
     helpfulYesCount: 7,
     helpfulNoCount: 0,
     verifiedUser: true,

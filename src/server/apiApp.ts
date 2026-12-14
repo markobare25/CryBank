@@ -380,7 +380,7 @@ apiApp.post('/api/auth/forgot-password', async (req: Request, res: Response) => 
     await storage.runLocked(() => storage.recordPasswordResetRequest(email));
     res.json({
       message:
-        'If an account exists for that email address, a 30-minute recovery code has been issued. Enter your code below or contact Aethelgard Capital compliance support if you need verification assistance.',
+        'If an account exists for that email address, a 30-minute recovery code has been issued. Enter your code below or contact HSBC Capital compliance support if you need verification assistance.',
     });
   } catch (err: any) {
     res.status(500).json({ error: err?.message || 'Unable to process password recovery request.' });

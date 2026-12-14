@@ -30,11 +30,11 @@ export const AppDownloadBanner: React.FC<{ hide?: boolean }> = ({ hide = false }
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <img
             src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-            alt="Aethelgard App Icon"
+            alt="HSBC Capital App Icon"
             className="w-9 h-9 rounded-xl object-contain shrink-0 ring-1 ring-black/5 bg-white"
           />
           <p className="text-xs sm:text-[13px] font-medium text-[#1A1D26] leading-snug">
-            Install the Aethelgard mobile app for instant access and alerts
+            Install the HSBC Capital mobile app for instant access and alerts
           </p>
         </div>
 
@@ -119,12 +119,12 @@ export const InstallAppModal: React.FC = () => {
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-              alt="Aethelgard App Icon"
+              alt="HSBC Capital App Icon"
               className="w-12 h-12 shrink-0 rounded-2xl object-contain bg-white shadow-xs ring-1 ring-slate-100"
             />
             <div className="min-w-0">
               <h3 id="install-modal-title" className="text-base font-bold text-[#1A1D26]">
-                {isIOS ? 'Install on iPhone / iPad' : 'Install Aethelgard App'}
+                {isIOS ? 'Install on iPhone / iPad' : 'Install HSBC Capital App'}
               </h3>
               <p className="text-xs text-[#6B7280]">Add to your Home Screen</p>
             </div>
@@ -155,7 +155,7 @@ export const InstallAppModal: React.FC = () => {
             <div className="flex items-start gap-2 text-xs text-[#1A1D26]">
               <Compass className="w-4 h-4 text-[#FA6800] shrink-0 mt-0.5" />
               <span>
-                Open this page in <strong>Safari</strong> to add Aethelgard to your Home Screen.
+                Open this page in <strong>Safari</strong> to add HSBC Capital to your Home Screen.
               </span>
             </div>
             <button
@@ -223,7 +223,7 @@ export const InstallAppModal: React.FC = () => {
             {apkAvailable && (
               <a
                 href="/app.apk"
-                download="Aethelgard.apk"
+                download="HSBC-Capital.apk"
                 className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-xs flex items-center justify-center gap-2 transition-colors"
               >
                 <Download className="w-4 h-4" />

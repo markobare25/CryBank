@@ -7,11 +7,11 @@
         "components": [
           {
             "/": "/app",
-            "comment": "Open installed Aethelgard Capital app directly"
+            "comment": "Open installed HSBC Capital app directly"
           },
           {
             "/": "/app/*",
-            "comment": "Deep link inside Aethelgard Capital app"
+            "comment": "Deep link inside HSBC Capital app"
           },
           {
             "/": "/join",

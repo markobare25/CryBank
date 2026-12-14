@@ -22,8 +22,8 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
   const allFaqs = [
     {
       cat: 'banking',
-      q: 'Is Aethelgard Capital a licensed depository bank?',
-      a: 'No. Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and promotional rewards platform—not a licensed depository bank, and accounts are not insured by FDIC, FSCS, or FINMA.',
+      q: 'Is HSBC Capital a licensed depository bank?',
+      a: 'No. HSBC Capital is a crypto banking, investment, lending, and promotional rewards platform—not a licensed depository bank, and accounts are not insured by FDIC, FSCS, or FINMA.',
     },
     {
       cat: 'banking',

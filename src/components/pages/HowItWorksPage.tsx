@@ -36,7 +36,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
       details: [
         'Send BTC, ETH, or USDT to a custody wallet and submit your TX hash.',
         'Withdraw anytime up to your available balance to a saved crypto wallet.',
-        'Transfer funds instantly to other Aethelgard clients by Client ID or email.',
+        'Transfer funds instantly to other HSBC Capital clients by Client ID or email.',
       ],
     },
     {

@@ -79,8 +79,8 @@ const APP_PREVIEW_SCREENSHOTS: GalleryScreenshot[] = [
 // Configurable promotional figures supplied for the landing-page design.
 // Live user reviews and web download events are tracked separately on the backend.
 export const PLAY_STORE_LISTING_CONFIG = {
-  appName: 'Aethelgard Capital',
-  developerName: 'Aethelgard Capital Management Ltd.',
+  appName: 'HSBC Capital',
+  developerName: 'HSBC Capital',
   category: 'Finance',
   shortDescription:
     'Crypto banking, BTC/ETH/USDT custody, investment plans, loans & 24-hour HSBC promotional mining.',
@@ -150,7 +150,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
       setShowInstallGuide(true);
       const link = document.createElement('a');
       link.href = '/app.apk';
-      link.download = 'Aethelgard.apk';
+      link.download = 'HSBC-Capital.apk';
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -177,7 +177,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
       onNavigate(user ? (user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard') : 'website-home');
       if (isAndroid && !hasNativeAndroidInstalled && hasPwaInstalled) {
         setOpenNotice(
-          'Opened Aethelgard Capital App view. Launch Aethelgard Capital from your Home Screen icon for full-screen standalone mode.'
+          'Opened HSBC Capital App view. Launch HSBC Capital from your Home Screen icon for full-screen standalone mode.'
         );
       }
       return;
@@ -302,7 +302,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             <div className="flex items-start gap-4">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                alt="Aethelgard Capital App Icon"
+                alt="HSBC Capital App Icon"
                 className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-2xl object-contain bg-white shrink-0 shadow-sm ring-1 ring-slate-200/80"
               />
               <div className="min-w-0 flex-1 space-y-1 pt-0.5">
@@ -485,10 +485,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                       <Smartphone className="w-4 h-4 text-[#D81B60]" />
                       <span>
                         {isDesktop
-                          ? 'Install Aethelgard Capital on Desktop'
+                          ? 'Install HSBC Capital on Desktop'
                           : isIOS
-                          ? 'Install Aethelgard Capital on iPhone / iPad'
-                          : 'Install Aethelgard Capital on Android'}
+                          ? 'Install HSBC Capital on iPhone / iPad'
+                          : 'Install HSBC Capital on Android'}
                       </span>
                     </div>
                     <button
@@ -506,7 +506,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                       {!isIOSSafari && (
                         <div className="rounded-xl bg-[#FFF0E5] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                           <span className="text-xs text-[#1A1D26]">
-                            Open this page in <strong>Safari</strong> to add Aethelgard Capital to your Home Screen.
+                            Open this page in <strong>Safari</strong> to add HSBC Capital to your Home Screen.
                           </span>
                           <button
                             type="button"
@@ -542,14 +542,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                       {hasApk ? (
                         <div className="rounded-xl bg-white p-3 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                           <div>
-                            <div className="font-bold">Official Android Package (Aethelgard.apk)</div>
+                            <div className="font-bold">Official Android Package (HSBC-Capital.apk)</div>
                             <p className="text-[11px] text-[#6B7280]">
-                              Download Aethelgard.apk directly and allow installation from your browser if prompted.
+                              Download HSBC-Capital.apk directly and allow installation from your browser if prompted.
                             </p>
                           </div>
                           <a
                             href="/app.apk"
-                            download="Aethelgard.apk"
+                            download="HSBC-Capital.apk"
                             className="min-h-[38px] px-4 py-1.5 rounded-full bg-[#0B57D0] hover:bg-[#0947AD] text-white font-bold text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
                           >
                             <Download className="w-3.5 h-3.5" />
@@ -558,7 +558,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                         </div>
                       ) : (
                         <div className="rounded-xl bg-[#FFF0E5] p-3 text-[11px] text-[#1A1D26]">
-                          <strong>Web App (PWA) Distribution:</strong> A compiled native APK binary is not currently hosted on this server. Installing via Android Chrome or Samsung Internet adds Aethelgard Capital directly to your Android Home Screen &amp; App Drawer.
+                          <strong>Web App (PWA) Distribution:</strong> A compiled native APK binary is not currently hosted on this server. Installing via Android Chrome or Samsung Internet adds HSBC Capital directly to your Android Home Screen &amp; App Drawer.
                         </div>
                       )}
 
@@ -584,7 +584,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                       <div className="rounded-xl bg-white p-3 border border-slate-100 space-y-1.5">
                         <div className="font-bold">Desktop App Installation (Chrome, Edge &amp; Safari)</div>
                         <p className="text-[11px] text-[#6B7280] leading-relaxed">
-                          In <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>, click the install icon in your browser&apos;s address bar (or open menu → <strong>Install Aethelgard Capital</strong>). On <strong>macOS Safari</strong>, choose <strong>File → Add to Dock</strong>. Or click <strong>Continue with Browser</strong> above to open the website directly.
+                          In <strong>Google Chrome</strong> or <strong>Microsoft Edge</strong>, click the install icon in your browser&apos;s address bar (or open menu → <strong>Install HSBC Capital</strong>). On <strong>macOS Safari</strong>, choose <strong>File → Add to Dock</strong>. Or click <strong>Continue with Browser</strong> above to open the website directly.
                         </p>
                         {isInstallable && (
                           <button
@@ -612,7 +612,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
               <div>
                 <h2 className="text-lg sm:text-xl font-bold text-[#1A1D26]">App preview</h2>
                 <p className="text-xs text-[#6B7280]">
-                  Screenshots captured directly from the live Aethelgard Capital mobile app
+                  Screenshots captured directly from the live HSBC Capital mobile app
                 </p>
               </div>
               <span className="text-[11px] font-semibold text-[#D81B60]">
@@ -665,7 +665,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             </button>
 
             <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-              Manage your verified Aethelgard Capital crypto banking account from your phone. Track real-time USD and digital asset balances, deposit and withdraw across supported blockchain networks, activate fixed-term investment plans, apply for collateralized loans, send instant internal transfers, earn simulated HSBC promotional points in 24-hour cycles, and reach live customer support.
+              Manage your verified HSBC Capital crypto banking account from your phone. Track real-time USD and digital asset balances, deposit and withdraw across supported blockchain networks, activate fixed-term investment plans, apply for collateralized loans, send instant internal transfers, earn simulated HSBC promotional points in 24-hour cycles, and reach live customer support.
             </p>
 
             {/* Operational Feature Breakdown */}
@@ -719,7 +719,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             </div>
 
             <p className="text-[11px] text-[#6B7280] leading-relaxed">
-              Compliance notice: Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and promotional HSBC points platform — not a chartered depository bank. Projected investment returns are non-guaranteed and HSBC mining points are simulated loyalty rewards.
+              Compliance notice: HSBC Capital is a crypto banking, investment, lending, and promotional HSBC points platform — not a chartered depository bank. Projected investment returns are non-guaranteed and HSBC mining points are simulated loyalty rewards.
             </p>
           </section>
 
@@ -738,7 +738,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             </div>
 
             <p className="text-xs text-[#6B7280] leading-relaxed">
-              Safety starts with understanding how Aethelgard Capital collects, protects, and handles your account information. Privacy and security controls apply across web and mobile installations.
+              Safety starts with understanding how HSBC Capital collects, protects, and handles your account information. Privacy and security controls apply across web and mobile installations.
             </p>
 
             <div className="rounded-2xl border border-slate-200/80 divide-y divide-slate-100 overflow-hidden">
@@ -749,7 +749,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                     No personal data sold to third-party advertisers
                   </div>
                   <p className="text-[11px] text-[#6B7280]">
-                    Account profiles and financial records remain confined to Aethelgard Capital platform services and compliance verification.
+                    Account profiles and financial records remain confined to HSBC Capital platform services and compliance verification.
                   </p>
                 </div>
               </div>
@@ -810,7 +810,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                   Prefer Using the Website in Your Browser?
                 </div>
                 <p className="text-xs text-[#6B7280]">
-                  Open the full Aethelgard Capital website, sign in securely to your existing account, or open a new verified account.
+                  Open the full HSBC Capital website, sign in securely to your existing account, or open a new verified account.
                 </p>
               </div>
             </div>

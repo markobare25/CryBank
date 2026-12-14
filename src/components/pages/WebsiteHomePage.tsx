@@ -287,7 +287,7 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
               <span>Ready to explore or sign in?</span>
             </div>
             <h2 className="text-xl font-bold text-[#1A1D26]">
-              Start with Aethelgard Capital Today
+              Start with HSBC Capital Today
             </h2>
             <p className="text-xs sm:text-sm text-[#6B7280]">
               Review our step-by-step onboarding guide, read answers in our FAQ, or contact our client support desk.

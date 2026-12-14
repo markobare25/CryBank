@@ -265,13 +265,13 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a digital asset investment, lending, and HSBC promotional mining points platform — not a chartered depository bank.',
+    'HSBC Capital is a digital asset investment, lending, and HSBC promotional mining points platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are illustrative and subject to platform terms.',
-  companyName: 'Aethelgard Capital Management Ltd.',
-  supportEmail: 'compliance@aethelgard.capital',
+  companyName: 'HSBC Capital',
+  supportEmail: 'compliance@hsbc.capital',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 
@@ -746,34 +746,33 @@ class StorageEngine {
     }
     if (mergedSettings.bankingNotice) {
       const nextNotice = mergedSettings.bankingNotice
-        .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
-        .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+        .replace(/Aethelgard\s+Capital\s+Management\s+Ltd\.?/gi, 'HSBC Capital')
+        .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+        .replace(/Aethelgard/gi, 'HSBC Capital')
         .replace(/\bAETHEL\b/g, 'HSBC');
       if (nextNotice !== mergedSettings.bankingNotice) {
         mergedSettings.bankingNotice = nextNotice;
         migrated = true;
-      } else if (/HSBC/i.test(mergedSettings.bankingNotice) && !/Aethelgard/i.test(mergedSettings.bankingNotice)) {
-        mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
-        migrated = true;
       }
     }
-    if (mergedSettings.companyName && /HSBC/i.test(mergedSettings.companyName)) {
+    if (mergedSettings.companyName && /Aethelgard/i.test(mergedSettings.companyName)) {
       mergedSettings.companyName = DEFAULT_SETTINGS.companyName;
       migrated = true;
     }
-    if (mergedSettings.supportEmail && /hsbc/i.test(mergedSettings.supportEmail)) {
+    if (mergedSettings.supportEmail && /aethelgard/i.test(mergedSettings.supportEmail)) {
       mergedSettings.supportEmail = DEFAULT_SETTINGS.supportEmail;
       migrated = true;
     }
 
     const cleanOffers: LoanOffer[] = normalizedOffers.map((o) => {
-      if (/HSBC/i.test(o.description || '')) {
+      if (/Aethelgard/i.test(o.description || '')) {
         migrated = true;
         return {
           ...o,
           description: o.description
-            .replace(/HSBC Capital/gi, 'Aethelgard Capital')
-            .replace(/HSBC/gi, 'Aethelgard Capital'),
+            .replace(/Aethelgard\s+Capital\s+Management\s+Ltd\.?/gi, 'HSBC Capital')
+            .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+            .replace(/Aethelgard/gi, 'HSBC Capital'),
         };
       }
       return o;
@@ -789,16 +788,16 @@ class StorageEngine {
     const normalizedPlans: InvestmentPlan[] = rawPlans.map((p) => {
       let nextPlan = { ...p };
       let planChanged = false;
-      if (/HSBC/i.test(nextPlan.name || '')) {
+      if (/Aethelgard/i.test(nextPlan.name || '')) {
         nextPlan.name = nextPlan.name
-          .replace(/HSBC Capital/gi, 'Aethelgard Capital')
-          .replace(/HSBC/gi, 'Aethelgard');
+          .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+          .replace(/Aethelgard/gi, 'HSBC');
         planChanged = true;
       }
-      if (/HSBC/i.test(nextPlan.description || '')) {
+      if (/Aethelgard/i.test(nextPlan.description || '')) {
         nextPlan.description = nextPlan.description
-          .replace(/HSBC Capital/gi, 'Aethelgard Capital')
-          .replace(/HSBC/gi, 'Aethelgard');
+          .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+          .replace(/Aethelgard/gi, 'HSBC');
         planChanged = true;
       }
       if (
@@ -858,12 +857,14 @@ class StorageEngine {
     const cleanNotifications: NotificationItem[] = Array.isArray(parsed.notifications)
       ? parsed.notifications.map((n) => {
           const nextTitle = (n.title || '')
-            .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
-            .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+            .replace(/Aethelgard\s+Capital\s+Management\s+Ltd\.?/gi, 'HSBC Capital')
+            .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+            .replace(/Aethelgard/gi, 'HSBC')
             .replace(/\bAETHEL\b/g, 'HSBC');
           const nextMessage = (n.message || '')
-            .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
-            .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+            .replace(/Aethelgard\s+Capital\s+Management\s+Ltd\.?/gi, 'HSBC Capital')
+            .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+            .replace(/Aethelgard/gi, 'HSBC')
             .replace(/\bAETHEL\b/g, 'HSBC');
           if (nextTitle !== (n.title || '') || nextMessage !== (n.message || '')) {
             migrated = true;
@@ -879,8 +880,11 @@ class StorageEngine {
 
     const cleanAuditLogs: AuditLogItem[] = Array.isArray(parsed.auditLogs)
       ? parsed.auditLogs.map((a) => {
-          const nextActor = a.actorEmail === 'system@hsbc.internal' ? 'system@aethelgard.internal' : a.actorEmail;
-          const nextDetails = (a.details || '').replace(/\bAETHEL\b/g, 'HSBC');
+          const nextActor = a.actorEmail === 'system@aethelgard.internal' ? 'system@hsbc.internal' : a.actorEmail;
+          const nextDetails = (a.details || '')
+            .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+            .replace(/Aethelgard/gi, 'HSBC')
+            .replace(/\bAETHEL\b/g, 'HSBC');
           if (nextActor !== a.actorEmail || nextDetails !== (a.details || '')) {
             migrated = true;
             return { ...a, actorEmail: nextActor, details: nextDetails };
@@ -893,8 +897,9 @@ class StorageEngine {
       Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
         ? parsed.appReviews.map((r) => {
             const nextComment = (r.comment || '')
-              .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
-              .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+              .replace(/Aethelgard\s+Capital\s+Management\s+Ltd\.?/gi, 'HSBC Capital')
+              .replace(/Aethelgard\s+Capital/gi, 'HSBC Capital')
+              .replace(/Aethelgard/gi, 'HSBC')
               .replace(/\bAETHEL\b/g, 'HSBC');
             if (nextComment !== (r.comment || '')) {
               migrated = true;
@@ -941,6 +946,9 @@ class StorageEngine {
     const seenCodes = new Set<string>();
     for (const u of cleanUsers) {
       let code = normalizeReferralCodeInput(u.ownReferralCode) || generateOwnReferralCode(u.customerId);
+      if (code.startsWith('AETH-')) {
+        code = `HSBC-${code.slice(5)}`.slice(0, 40);
+      }
       if (seenCodes.has(code)) {
         code = generateOwnReferralCode(u.customerId, u.id);
       }
@@ -1223,7 +1231,7 @@ class StorageEngine {
       {
         id: 'aud-001',
         actorId: 'system',
-        actorEmail: 'system@aethelgard.internal',
+        actorEmail: 'system@hsbc.internal',
         actorRole: 'ADMIN',
         action: 'PLATFORM_INITIALIZATION',
         targetType: 'SYSTEM',
@@ -1607,7 +1615,7 @@ class StorageEngine {
 
     this.logAudit({
       actorId: 'system',
-      actorEmail: 'system@aethelgard.internal',
+      actorEmail: 'system@hsbc.internal',
       actorRole: 'ADMIN',
       action: 'REFERRAL_COMMISSION_CREDITED',
       targetType: 'REFERRAL_COMMISSION',
@@ -1820,7 +1828,7 @@ class StorageEngine {
     this.addNotification({
       customerId: newUser.customerId,
       title: 'Identity Verification Required',
-      message: `Welcome to Aethelgard Capital (${newUser.customerId}). Complete your Identity Verification to unlock live investments, deposits, and withdrawals.`,
+      message: `Welcome to HSBC Capital (${newUser.customerId}). Complete your Identity Verification to unlock live investments, deposits, and withdrawals.`,
       type: 'SECURITY',
     });
 
@@ -2184,7 +2192,7 @@ class StorageEngine {
       userRecord = {
         id: redisUser.id,
         customerId: redisUser.customerId,
-        fullName: redisUser.fullName || cleanEmail.split('@')[0] || 'Aethelgard Client',
+        fullName: redisUser.fullName || cleanEmail.split('@')[0] || 'HSBC Client',
         email: cleanEmail,
         phone: phoneNorm.valid ? phoneNorm.e164 : redisUser.phone || '',
         phoneE164: phoneNorm.valid ? phoneNorm.e164 : redisUser.phoneE164 || redisUser.phone || '',
@@ -2469,7 +2477,7 @@ class StorageEngine {
     const resetWebhook = (process.env.PASSWORD_RESET_WEBHOOK_URL || '').trim();
     if (resendApiKey) {
       const fromEmail =
-        (process.env.RESEND_FROM_EMAIL || '').trim() || 'security@aethelgard.capital';
+        (process.env.RESEND_FROM_EMAIL || '').trim() || 'security@hsbc.capital';
       await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -2479,8 +2487,8 @@ class StorageEngine {
         body: JSON.stringify({
           from: fromEmail,
           to: [user.email],
-          subject: 'Aethelgard Capital Password Recovery Code',
-          text: `Your Aethelgard Capital verification code is: ${rawCode}\n\nThis code expires in 30 minutes. If you did not request this, please contact support immediately.`,
+          subject: 'HSBC Capital Password Recovery Code',
+          text: `Your HSBC Capital verification code is: ${rawCode}\n\nThis code expires in 30 minutes. If you did not request this, please contact support immediately.`,
         }),
       }).catch(() => {});
     } else if (resetWebhook && user.role !== 'ADMIN') {
@@ -3302,7 +3310,7 @@ class StorageEngine {
       userId: user.id,
       customerId: user.customerId,
       senderId: actor.id,
-      senderName: actor.fullName || 'Aethelgard Support',
+      senderName: actor.fullName || 'HSBC Support',
       senderRole: 'ADMIN',
       body: cleanBody,
       readByAdmin: true,
@@ -3315,7 +3323,7 @@ class StorageEngine {
     this.addNotification({
       customerId: user.customerId,
       title: 'Support Desk Reply',
-      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      message: `HSBC Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
       type: 'SYSTEM',
     });
 
@@ -4012,7 +4020,7 @@ class StorageEngine {
       throw new Error('Complete your Identity Verification to unlock live trading and investments.');
     }
     if (!termsAccepted) {
-      throw new Error('You must review and accept the Aethelgard Investment Agreement.');
+      throw new Error('You must review and accept the HSBC Investment Agreement.');
     }
     if (!this.data.settings.legalTermsApproved) {
       throw new Error('Investment activation is temporarily suspended pending regulatory review.');
@@ -4624,7 +4632,7 @@ class StorageEngine {
 
       loan.collateralMethod = 'BALANCE_PLEDGE';
       loan.collateralAsset = 'USD_BALANCE';
-      loan.collateralNetwork = 'Aethelgard Custody Reserve';
+      loan.collateralNetwork = 'HSBC Custody Reserve';
       loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
       loan.collateralTxHash = undefined;
       loan.collateralProofNote = params.proofNote?.trim().slice(0, 300) || 'Pledged from verified Available Balance';
@@ -5163,7 +5171,7 @@ class StorageEngine {
       this.findUserByCustomerId(clean) || this.findUserByEmail(clean);
 
     if (!target) {
-      throw new Error('No registered Aethelgard account matches that Account ID or email.');
+      throw new Error('No registered HSBC account matches that Account ID or email.');
     }
     if (target.customerId === senderCustomerId) {
       throw new Error('You cannot transfer funds to your own account.');
@@ -6430,7 +6438,7 @@ class StorageEngine {
     }
 
     const cleanName = formatReviewerInitialName(
-      String(input.reviewerName || matchedUser?.fullName || 'Aethelgard Client')
+      String(input.reviewerName || matchedUser?.fullName || 'HSBC Client')
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 60)

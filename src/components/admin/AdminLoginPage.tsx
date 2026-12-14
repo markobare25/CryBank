@@ -45,7 +45,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
         <div className="flex justify-center">
           <img
             src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-            alt="Aethelgard Capital"
+            alt="HSBC Capital"
             className="w-20 h-20 rounded-2xl object-contain"
           />
         </div>
