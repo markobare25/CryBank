@@ -265,7 +265,7 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a digital asset investment, lending, and promotional mining points platform — not a chartered depository bank.',
+    'Aethelgard Capital is a digital asset investment, lending, and HSBC promotional mining points platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
@@ -744,9 +744,18 @@ class StorageEngine {
       mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
       migrated = true;
     }
-    if (mergedSettings.bankingNotice && /HSBC/i.test(mergedSettings.bankingNotice)) {
-      mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
-      migrated = true;
+    if (mergedSettings.bankingNotice) {
+      const nextNotice = mergedSettings.bankingNotice
+        .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
+        .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+        .replace(/\bAETHEL\b/g, 'HSBC');
+      if (nextNotice !== mergedSettings.bankingNotice) {
+        mergedSettings.bankingNotice = nextNotice;
+        migrated = true;
+      } else if (/HSBC/i.test(mergedSettings.bankingNotice) && !/Aethelgard/i.test(mergedSettings.bankingNotice)) {
+        mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
+        migrated = true;
+      }
     }
     if (mergedSettings.companyName && /HSBC/i.test(mergedSettings.companyName)) {
       mergedSettings.companyName = DEFAULT_SETTINGS.companyName;
@@ -848,12 +857,20 @@ class StorageEngine {
 
     const cleanNotifications: NotificationItem[] = Array.isArray(parsed.notifications)
       ? parsed.notifications.map((n) => {
-          if (/HSBC/i.test(n.message || '') || /HSBC/i.test(n.title || '')) {
+          const nextTitle = (n.title || '')
+            .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
+            .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+            .replace(/\bAETHEL\b/g, 'HSBC');
+          const nextMessage = (n.message || '')
+            .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
+            .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+            .replace(/\bAETHEL\b/g, 'HSBC');
+          if (nextTitle !== (n.title || '') || nextMessage !== (n.message || '')) {
             migrated = true;
             return {
               ...n,
-              title: n.title.replace(/HSBC Capital/gi, 'Aethelgard Capital').replace(/HSBC/gi, 'Aethelgard'),
-              message: n.message.replace(/HSBC Capital/gi, 'Aethelgard Capital').replace(/HSBC/gi, 'Aethelgard'),
+              title: nextTitle,
+              message: nextMessage,
             };
           }
           return n;
@@ -862,9 +879,11 @@ class StorageEngine {
 
     const cleanAuditLogs: AuditLogItem[] = Array.isArray(parsed.auditLogs)
       ? parsed.auditLogs.map((a) => {
-          if (a.actorEmail === 'system@hsbc.internal') {
+          const nextActor = a.actorEmail === 'system@hsbc.internal' ? 'system@aethelgard.internal' : a.actorEmail;
+          const nextDetails = (a.details || '').replace(/\bAETHEL\b/g, 'HSBC');
+          if (nextActor !== a.actorEmail || nextDetails !== (a.details || '')) {
             migrated = true;
-            return { ...a, actorEmail: 'system@aethelgard.internal' };
+            return { ...a, actorEmail: nextActor, details: nextDetails };
           }
           return a;
         })
@@ -873,15 +892,15 @@ class StorageEngine {
     const cleanAppReviews: AppReview[] =
       Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
         ? parsed.appReviews.map((r) => {
-            if (/HSBC/i.test(r.comment || '')) {
+            const nextComment = (r.comment || '')
+              .replace(/HSBC\s+Capital/gi, 'Aethelgard Capital')
+              .replace(/HSBC\s+Bank/gi, 'Aethelgard Capital')
+              .replace(/\bAETHEL\b/g, 'HSBC');
+            if (nextComment !== (r.comment || '')) {
               migrated = true;
               return {
                 ...r,
-                comment: r.comment
-                  .replace(/HSBC Capital/gi, 'Aethelgard Capital')
-                  .replace(/HSBC mining/gi, 'AETHEL mining')
-                  .replace(/HSBC validator/gi, 'AETHEL validator')
-                  .replace(/HSBC/gi, 'Aethelgard'),
+                comment: nextComment,
               };
             }
             return r;
@@ -1076,8 +1095,24 @@ class StorageEngine {
         Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0
           ? parsed.miningPackages
           : DEFAULT_MINING_PACKAGES,
-      miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
-      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+      miningLogs: Array.isArray(parsed.miningLogs)
+        ? parsed.miningLogs.map((m) => {
+            if (m.description && /\bAETHEL\b/.test(m.description)) {
+              migrated = true;
+              return { ...m, description: m.description.replace(/\bAETHEL\b/g, 'HSBC') };
+            }
+            return m;
+          })
+        : [],
+      ledger: Array.isArray(parsed.ledger)
+        ? parsed.ledger.map((l) => {
+            if (l.description && /\bAETHEL\b/.test(l.description)) {
+              migrated = true;
+              return { ...l, description: l.description.replace(/\bAETHEL\b/g, 'HSBC') };
+            }
+            return l;
+          })
+        : [],
       settings: mergedSettings,
       notifications: cleanNotifications,
       auditLogs: cleanAuditLogs,
@@ -2931,7 +2966,7 @@ class StorageEngine {
 
     const amount = round4(params.amountAethel);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
-      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
+      throw new Error('Mining coin adjustment amount must be a valid positive HSBC value.');
     }
 
     const cleanDesc = (params.description || '').trim().slice(0, 300);
@@ -3002,7 +3037,7 @@ class StorageEngine {
     this.addNotification({
       customerId: user.customerId,
       title: 'Mining Points Credit Applied',
-      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
       type: 'MINING',
     });
 
@@ -3013,7 +3048,7 @@ class StorageEngine {
       action: 'MINING_BALANCE_ADJUSTED',
       targetType: 'CLIENT',
       targetId: user.customerId,
-      details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} AETHEL. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ''}`,
+      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ''}`,
     });
 
     this.saveData();

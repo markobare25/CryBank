@@ -67,7 +67,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Nadia H.',
     rating: 5,
     comment:
-      'The 24-hour AETHEL promotional mining cycle keeps running reliably on the server even when I close the browser. Tracking points and checking daily caps is simple.',
+      'The 24-hour HSBC promotional mining cycle keeps running reliably on the server even when I close the browser. Tracking points and checking daily caps is simple.',
     helpfulYesCount: 28,
     helpfulNoCount: 2,
     verifiedUser: true,
@@ -235,7 +235,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Amara E.',
     rating: 5,
     comment:
-      'Reached Silver tier after inviting three verified friends. The daily AETHEL promotional mining cap jump is noticeable and rewards are clearly tracked.',
+      'Reached Silver tier after inviting three verified friends. The daily HSBC promotional mining cap jump is noticeable and rewards are clearly tracked.',
     helpfulYesCount: 12,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -431,7 +431,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Rachel T.',
     rating: 5,
     comment:
-      'The daily 24h AETHEL promotional mining reminder and simple Start/Stop flow fit neatly into my routine. Great extra promotional rewards alongside fixed plans.',
+      'The daily 24h HSBC promotional mining reminder and simple Start/Stop flow fit neatly into my routine. Great extra promotional rewards alongside fixed plans.',
     helpfulYesCount: 6,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -473,7 +473,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Martin L.',
     rating: 5,
     comment:
-      'Having deposits, loans, fixed-term investments, and AETHEL promotional mining under one roof eliminates juggling four different crypto wallets.',
+      'Having deposits, loans, fixed-term investments, and HSBC promotional mining under one roof eliminates juggling four different crypto wallets.',
     helpfulYesCount: 5,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -627,7 +627,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Joseph M.',
     rating: 5,
     comment:
-      'Consistent 24-hour AETHEL promotional mining tracking and smooth withdrawal to my external wallet once KYC was verified.',
+      'Consistent 24-hour HSBC promotional mining tracking and smooth withdrawal to my external wallet once KYC was verified.',
     helpfulYesCount: 2,
     helpfulNoCount: 0,
     verifiedUser: true,

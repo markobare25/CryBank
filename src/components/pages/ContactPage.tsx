@@ -170,7 +170,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({ onNavigate }) => {
                         <option>Loan &amp; Credit Underwriting</option>
                         <option>Crypto Deposit or Withdrawal Settlement</option>
                         <option>KYC Verification</option>
-                        <option>AETHEL Mining &amp; Referral Program</option>
+                        <option>HSBC Mining &amp; Referral Program</option>
                       </select>
                     </div>
                   </div>

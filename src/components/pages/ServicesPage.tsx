@@ -30,7 +30,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
     },
     {
       title: 'Mining',
-      desc: '24-hour simulated AETHEL mining cycles with referral tier boosts up to $500 USDT/day.',
+      desc: '24-hour simulated HSBC mining cycles with referral tier boosts up to $500 USDT/day.',
       icon: Zap,
       target: 'mining',
       cta: 'Start Mining',
@@ -48,7 +48,7 @@ export const ServicesPage: React.FC<ServicesPageProps> = ({ onNavigate }) => {
             Crypto Banking Suite
           </h1>
           <p className="text-xs sm:text-sm text-white/90 mt-2 max-w-xl">
-            Deposits, withdrawals, transfers, investments, loans, and AETHEL promotional mining.
+            Deposits, withdrawals, transfers, investments, loans, and HSBC promotional mining.
           </p>
         </div>
 

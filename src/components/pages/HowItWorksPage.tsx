@@ -87,7 +87,7 @@ export const HowItWorksPage: React.FC<HowItWorksPageProps> = ({ onNavigate }) =>
               Five Simple Steps
             </h1>
             <p className="text-sm sm:text-base text-white/90">
-              Crypto deposits, withdrawals, investments, loans, transfers, and AETHEL promotional mining in one place.
+              Crypto deposits, withdrawals, investments, loans, transfers, and HSBC promotional mining in one place.
             </p>
           </div>
         </div>

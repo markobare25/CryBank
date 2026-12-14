@@ -1355,7 +1355,7 @@ var DEFAULT_APP_REVIEWS = [
     customerId: "CLT-2148",
     reviewerName: "Nadia H.",
     rating: 5,
-    comment: "The 24-hour AETHEL promotional mining cycle keeps running reliably on the server even when I close the browser. Tracking points and checking daily caps is simple.",
+    comment: "The 24-hour HSBC promotional mining cycle keeps running reliably on the server even when I close the browser. Tracking points and checking daily caps is simple.",
     helpfulYesCount: 28,
     helpfulNoCount: 2,
     verifiedUser: true,
@@ -1511,7 +1511,7 @@ var DEFAULT_APP_REVIEWS = [
     customerId: "CLT-2312",
     reviewerName: "Amara E.",
     rating: 5,
-    comment: "Reached Silver tier after inviting three verified friends. The daily AETHEL promotional mining cap jump is noticeable and rewards are clearly tracked.",
+    comment: "Reached Silver tier after inviting three verified friends. The daily HSBC promotional mining cap jump is noticeable and rewards are clearly tracked.",
     helpfulYesCount: 12,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -1693,7 +1693,7 @@ var DEFAULT_APP_REVIEWS = [
     customerId: "CLT-2501",
     reviewerName: "Rachel T.",
     rating: 5,
-    comment: "The daily 24h AETHEL promotional mining reminder and simple Start/Stop flow fit neatly into my routine. Great extra promotional rewards alongside fixed plans.",
+    comment: "The daily 24h HSBC promotional mining reminder and simple Start/Stop flow fit neatly into my routine. Great extra promotional rewards alongside fixed plans.",
     helpfulYesCount: 6,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -1732,7 +1732,7 @@ var DEFAULT_APP_REVIEWS = [
     customerId: "CLT-2540",
     reviewerName: "Martin L.",
     rating: 5,
-    comment: "Having deposits, loans, fixed-term investments, and AETHEL promotional mining under one roof eliminates juggling four different crypto wallets.",
+    comment: "Having deposits, loans, fixed-term investments, and HSBC promotional mining under one roof eliminates juggling four different crypto wallets.",
     helpfulYesCount: 5,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -1875,7 +1875,7 @@ var DEFAULT_APP_REVIEWS = [
     customerId: "CLT-2683",
     reviewerName: "Joseph M.",
     rating: 5,
-    comment: "Consistent 24-hour AETHEL promotional mining tracking and smooth withdrawal to my external wallet once KYC was verified.",
+    comment: "Consistent 24-hour HSBC promotional mining tracking and smooth withdrawal to my external wallet once KYC was verified.",
     helpfulYesCount: 2,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -1979,7 +1979,7 @@ var DEFAULT_SETTINGS = {
   internalTransferFeePercent: 0,
   internalTransferDailyLimitUSD: 25e3,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
-  bankingNotice: "Aethelgard Capital is a digital asset investment, lending, and promotional mining points platform \u2014 not a chartered depository bank.",
+  bankingNotice: "Aethelgard Capital is a digital asset investment, lending, and HSBC promotional mining points platform \u2014 not a chartered depository bank.",
   legalTermsApproved: true,
   legalApprovalDate: "2026-09-15",
   complianceReviewNote: "Legal and financial framework approved by Investment Oversight Committee. Projected returns are illustrative and subject to platform terms.",
@@ -2350,9 +2350,15 @@ var StorageEngine = class {
       mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
       migrated = true;
     }
-    if (mergedSettings.bankingNotice && /HSBC/i.test(mergedSettings.bankingNotice)) {
-      mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
-      migrated = true;
+    if (mergedSettings.bankingNotice) {
+      const nextNotice = mergedSettings.bankingNotice.replace(/HSBC\s+Capital/gi, "Aethelgard Capital").replace(/HSBC\s+Bank/gi, "Aethelgard Capital").replace(/\bAETHEL\b/g, "HSBC");
+      if (nextNotice !== mergedSettings.bankingNotice) {
+        mergedSettings.bankingNotice = nextNotice;
+        migrated = true;
+      } else if (/HSBC/i.test(mergedSettings.bankingNotice) && !/Aethelgard/i.test(mergedSettings.bankingNotice)) {
+        mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
+        migrated = true;
+      }
     }
     if (mergedSettings.companyName && /HSBC/i.test(mergedSettings.companyName)) {
       mergedSettings.companyName = DEFAULT_SETTINGS.companyName;
@@ -2427,29 +2433,34 @@ var StorageEngine = class {
       return nextPlan;
     });
     const cleanNotifications = Array.isArray(parsed.notifications) ? parsed.notifications.map((n) => {
-      if (/HSBC/i.test(n.message || "") || /HSBC/i.test(n.title || "")) {
+      const nextTitle = (n.title || "").replace(/HSBC\s+Capital/gi, "Aethelgard Capital").replace(/HSBC\s+Bank/gi, "Aethelgard Capital").replace(/\bAETHEL\b/g, "HSBC");
+      const nextMessage = (n.message || "").replace(/HSBC\s+Capital/gi, "Aethelgard Capital").replace(/HSBC\s+Bank/gi, "Aethelgard Capital").replace(/\bAETHEL\b/g, "HSBC");
+      if (nextTitle !== (n.title || "") || nextMessage !== (n.message || "")) {
         migrated = true;
         return {
           ...n,
-          title: n.title.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard"),
-          message: n.message.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard")
+          title: nextTitle,
+          message: nextMessage
         };
       }
       return n;
     }) : [];
     const cleanAuditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs.map((a) => {
-      if (a.actorEmail === "system@hsbc.internal") {
+      const nextActor = a.actorEmail === "system@hsbc.internal" ? "system@aethelgard.internal" : a.actorEmail;
+      const nextDetails = (a.details || "").replace(/\bAETHEL\b/g, "HSBC");
+      if (nextActor !== a.actorEmail || nextDetails !== (a.details || "")) {
         migrated = true;
-        return { ...a, actorEmail: "system@aethelgard.internal" };
+        return { ...a, actorEmail: nextActor, details: nextDetails };
       }
       return a;
     }) : [];
     const cleanAppReviews = Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0 ? parsed.appReviews.map((r) => {
-      if (/HSBC/i.test(r.comment || "")) {
+      const nextComment = (r.comment || "").replace(/HSBC\s+Capital/gi, "Aethelgard Capital").replace(/HSBC\s+Bank/gi, "Aethelgard Capital").replace(/\bAETHEL\b/g, "HSBC");
+      if (nextComment !== (r.comment || "")) {
         migrated = true;
         return {
           ...r,
-          comment: r.comment.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC mining/gi, "AETHEL mining").replace(/HSBC validator/gi, "AETHEL validator").replace(/HSBC/gi, "Aethelgard")
+          comment: nextComment
         };
       }
       return r;
@@ -2601,8 +2612,20 @@ var StorageEngine = class {
       loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
       transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
       miningPackages: Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0 ? parsed.miningPackages : DEFAULT_MINING_PACKAGES,
-      miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
-      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+      miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs.map((m) => {
+        if (m.description && /\bAETHEL\b/.test(m.description)) {
+          migrated = true;
+          return { ...m, description: m.description.replace(/\bAETHEL\b/g, "HSBC") };
+        }
+        return m;
+      }) : [],
+      ledger: Array.isArray(parsed.ledger) ? parsed.ledger.map((l) => {
+        if (l.description && /\bAETHEL\b/.test(l.description)) {
+          migrated = true;
+          return { ...l, description: l.description.replace(/\bAETHEL\b/g, "HSBC") };
+        }
+        return l;
+      }) : [],
       settings: mergedSettings,
       notifications: cleanNotifications,
       auditLogs: cleanAuditLogs,
@@ -4088,7 +4111,7 @@ This code expires in 30 minutes. If you did not request this, please contact sup
     }
     const amount = round4(params.amountAethel);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 1e8) {
-      throw new Error("Mining coin adjustment amount must be a valid positive AETHEL value.");
+      throw new Error("Mining coin adjustment amount must be a valid positive HSBC value.");
     }
     const cleanDesc = (params.description || "").trim().slice(0, 300);
     if (cleanDesc.length < 3) {
@@ -4145,7 +4168,7 @@ This code expires in 30 minutes. If you did not request this, please contact sup
     this.addNotification({
       customerId: user.customerId,
       title: "Mining Points Credit Applied",
-      message: `+${amount.toLocaleString(void 0, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      message: `+${amount.toLocaleString(void 0, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
       type: "MINING"
     });
     this.logAudit({
@@ -4155,7 +4178,7 @@ This code expires in 30 minutes. If you did not request this, please contact sup
       action: "MINING_BALANCE_ADJUSTED",
       targetType: "CLIENT",
       targetId: user.customerId,
-      details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} AETHEL. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ""}`
+      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ""}`
     });
     this.saveData();
     return {
@@ -7965,7 +7988,7 @@ apiApp.post("/api/admin/clients/:id/mining-adjust", requireAdmin, async (req, re
     );
     res.status(201).json({
       ...result,
-      message: `Credited +${Number(amountAethel).toLocaleString(void 0, { maximumFractionDigits: 4 })} AETHEL (${result.referenceNumber}).`
+      message: `Credited +${Number(amountAethel).toLocaleString(void 0, { maximumFractionDigits: 4 })} HSBC (${result.referenceNumber}).`
     });
   } catch (err) {
     const status = err?.statusCode === 409 ? 409 : err?.statusCode === 403 ? 403 : 400;

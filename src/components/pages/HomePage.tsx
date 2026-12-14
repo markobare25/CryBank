@@ -66,7 +66,7 @@ const APP_PREVIEW_SCREENSHOTS: GalleryScreenshot[] = [
   },
   {
     src: '/assets/aistudio/IMG-20261210-WA0002_a53e6c8b.jpg',
-    title: 'AETHEL Mining',
+    title: 'HSBC Mining',
     subtitle: '24-hour promotional mining cycles & live points history',
   },
   {
@@ -83,7 +83,7 @@ export const PLAY_STORE_LISTING_CONFIG = {
   developerName: 'Aethelgard Capital Management Ltd.',
   category: 'Finance',
   shortDescription:
-    'Crypto banking, BTC/ETH/USDT custody, investment plans, loans & 24-hour AETHEL promotional mining.',
+    'Crypto banking, BTC/ETH/USDT custody, investment plans, loans & 24-hour HSBC promotional mining.',
   promoRating: '4.8',
   promoReviewsCount: 378,
   promoDownloadsDisplay: '500K+',
@@ -215,8 +215,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
     },
     {
       icon: Zap,
-      title: '24-Hour AETHEL Mining (Simulated)',
-      detail: `Server-synced promotional cycles indexed at $${TOKEN_PRICE_USDT.toFixed(3)} USDT per AETHEL point with tier-based daily caps.`,
+      title: '24-Hour HSBC Mining (Simulated)',
+      detail: `Server-synced promotional cycles indexed at $${TOKEN_PRICE_USDT.toFixed(3)} USDT per HSBC point with tier-based daily caps.`,
     },
     {
       icon: Users,
@@ -665,7 +665,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             </button>
 
             <p className="text-xs sm:text-sm text-[#4B5563] leading-relaxed">
-              Manage your verified Aethelgard Capital crypto banking account from your phone. Track real-time USD and digital asset balances, deposit and withdraw across supported blockchain networks, activate fixed-term investment plans, apply for collateralized loans, send instant internal transfers, earn simulated AETHEL promotional points in 24-hour cycles, and reach live customer support.
+              Manage your verified Aethelgard Capital crypto banking account from your phone. Track real-time USD and digital asset balances, deposit and withdraw across supported blockchain networks, activate fixed-term investment plans, apply for collateralized loans, send instant internal transfers, earn simulated HSBC promotional points in 24-hour cycles, and reach live customer support.
             </p>
 
             {/* Operational Feature Breakdown */}
@@ -707,7 +707,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                 <div className="text-[#6B7280] mt-0.5">12 Dec 2026</div>
               </div>
               <div className="flex flex-wrap gap-2">
-                {['Finance', 'Crypto Banking', 'Investments', 'AETHEL Mining'].map((tag) => (
+                {['Finance', 'Crypto Banking', 'Investments', 'HSBC Mining'].map((tag) => (
                   <span
                     key={tag}
                     className="px-3 py-1 rounded-full border border-slate-200 text-[11px] font-semibold text-[#4B5563]"
@@ -719,7 +719,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
             </div>
 
             <p className="text-[11px] text-[#6B7280] leading-relaxed">
-              Compliance notice: Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and promotional AETHEL points platform — not a chartered depository bank. Projected investment returns are non-guaranteed and AETHEL mining points are simulated loyalty rewards.
+              Compliance notice: Aethelgard Capital Management Ltd. is a crypto banking, investment, lending, and promotional HSBC points platform — not a chartered depository bank. Projected investment returns are non-guaranteed and HSBC mining points are simulated loyalty rewards.
             </p>
           </section>
 

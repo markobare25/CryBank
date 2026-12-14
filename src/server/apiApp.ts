@@ -1160,7 +1160,7 @@ apiApp.post('/api/admin/clients/:id/mining-adjust', requireAdmin, async (req: Au
     );
     res.status(201).json({
       ...result,
-      message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL (${result.referenceNumber}).`,
+      message: `Credited +${Number(amountAethel).toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC (${result.referenceNumber}).`,
     });
   } catch (err: any) {
     const status = err?.statusCode === 409 ? 409 : err?.statusCode === 403 ? 403 : 400;

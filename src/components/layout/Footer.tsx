@@ -30,11 +30,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
               </span>
             </div>
             <p className="text-[#6B7280] leading-relaxed text-xs">
-              Crypto banking, investments, credit, transfers, and simulated AETHEL mining points.
+              Crypto banking, investments, credit, transfers, and simulated HSBC mining points.
             </p>
             <div className="text-[11px] text-[#6B7280] space-y-0.5 font-mono">
               <p>BTC · ETH · USDT</p>
-              <p>AETHEL (Sim.): 0.056 USDT</p>
+              <p>HSBC (Sim.): 0.056 USDT</p>
             </div>
           </div>
 

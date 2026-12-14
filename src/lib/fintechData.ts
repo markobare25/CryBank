@@ -774,7 +774,7 @@ export function calculateInvestmentProjection(
   };
 }
 
-export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per simulated AETHEL point
+export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per simulated HSBC point
 export const MAX_MINING_SECONDS = 86399; // 23:59:59
 export const CYCLE_DURATION_SECONDS = 86400; // 24 Hours -> closes after 23:59:59
 export const AETHEL_PER_SECOND = 0.045;

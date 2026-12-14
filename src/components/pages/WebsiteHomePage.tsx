@@ -47,8 +47,8 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
       actionLabel: 'How Credit Works',
     },
     {
-      title: '24-Hour AETHEL Mining (Simulated)',
-      description: `Server-synchronized 24-hour promotional points cycles indexed at $${TOKEN_PRICE_USDT.toFixed(3)} USDT per AETHEL with referral tier daily cap boosts.`,
+      title: '24-Hour HSBC Mining (Simulated)',
+      description: `Server-synchronized 24-hour promotional points cycles indexed at $${TOKEN_PRICE_USDT.toFixed(3)} USDT per HSBC with referral tier daily cap boosts.`,
       icon: Zap,
       target: 'mining',
       actionLabel: 'Open Mining',
@@ -72,11 +72,11 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
 
           <div className="relative z-10 max-w-3xl space-y-4">
             <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
-              Crypto Banking, Investments, Credit &amp; AETHEL Mining
+              Crypto Banking, Investments, Credit &amp; HSBC Mining
             </h1>
 
             <p className="text-sm sm:text-base text-white/90 max-w-2xl leading-relaxed">
-              Manage BTC, ETH, USDT, SOL, and BNB custody, simulate fixed-term investment plans, apply for structured loans, transfer internally, and run 24-hour AETHEL promotional point cycles from one verified account.
+              Manage BTC, ETH, USDT, SOL, and BNB custody, simulate fixed-term investment plans, apply for structured loans, transfer internally, and run 24-hour HSBC promotional point cycles from one verified account.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -150,7 +150,7 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
           </div>
         </section>
 
-        {/* Investment Plans Overview & AETHEL Mining Spotlight */}
+        {/* Investment Plans Overview & HSBC Mining Spotlight */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* Investment Plans Summary */}
           <div className="lg:col-span-7 aeth-card p-6 space-y-4 flex flex-col justify-between">
@@ -205,7 +205,7 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
               <div className="rounded-2xl overflow-hidden h-40 bg-[#0F172A] relative">
                 <img
                   src={miningCoreImg}
-                  alt="AETHEL Mining Validator Core"
+                  alt="HSBC Mining Validator Core"
                   className="w-full h-full object-cover"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent flex items-end p-4">
@@ -214,7 +214,7 @@ export const WebsiteHomePage: React.FC<WebsiteHomePageProps> = ({ onNavigate }) 
                       24h Promotional Cycles
                     </div>
                     <div className="text-base font-extrabold text-white">
-                      AETHEL Mining &amp; Tier Boosts
+                      HSBC Mining &amp; Tier Boosts
                     </div>
                   </div>
                 </div>

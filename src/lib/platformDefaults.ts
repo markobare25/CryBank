@@ -37,7 +37,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL promotional mining platform — not a chartered depository bank.',
+    'Aethelgard Capital is a crypto banking, investment, lending, and HSBC promotional mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:

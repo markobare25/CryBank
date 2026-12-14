@@ -47,8 +47,8 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
     },
     {
       cat: 'mining',
-      q: 'How does AETHEL Mining work and why does each session run for 24 hours?',
-      a: 'Your AETHEL session accrues simulated promotional points in real time indexed at $0.056 USDT per point and automatically stops at 23:59:59 (24 hours). AETHEL points are platform loyalty rewards, not independently verified cryptocurrency or guaranteed returns.',
+      q: 'How does HSBC Mining work and why does each session run for 24 hours?',
+      a: 'Your HSBC session accrues simulated promotional points in real time indexed at $0.056 USDT per point and automatically stops at 23:59:59 (24 hours). HSBC points are platform loyalty rewards, not independently verified cryptocurrency or guaranteed returns.',
     },
     {
       cat: 'referrals',
@@ -77,7 +77,7 @@ export const FaqPage: React.FC<FaqPageProps> = ({ onNavigate }) => {
             Frequently Asked Questions
           </h1>
           <p className="text-xs sm:text-sm text-white/90 max-w-lg mx-auto">
-            Answers for crypto accounts, transfers, investments, loans, and AETHEL promotional mining.
+            Answers for crypto accounts, transfers, investments, loans, and HSBC promotional mining.
           </p>
         </div>
 

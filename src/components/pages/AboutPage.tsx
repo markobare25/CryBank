@@ -29,7 +29,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
               Crypto Banking &amp; Asset Management
             </h1>
             <p className="text-white/90 text-sm sm:text-base leading-relaxed">
-              Crypto custody, investment plans, credit lines, instant transfers, and AETHEL promotional mining across Geneva, London, and Singapore.
+              Crypto custody, investment plans, credit lines, instant transfers, and HSBC promotional mining across Geneva, London, and Singapore.
             </p>
           </div>
         </div>
@@ -140,7 +140,7 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
           <div className="space-y-1">
             <h3 className="text-xl font-bold text-[#1A1D26]">Open Your Aethelgard Account</h3>
             <p className="text-xs sm:text-sm text-[#6B7280]">
-              Access crypto custody, investments, credit facilities, and 24-hour AETHEL mining.
+              Access crypto custody, investments, credit facilities, and 24-hour HSBC mining.
             </p>
           </div>
           <button

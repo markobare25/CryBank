@@ -864,7 +864,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     }
     const amt = Math.round((parseFloat(miningAdjustAmount) || 0) * 10000) / 10000;
     if (!Number.isFinite(amt) || amt <= 0) {
-      notify('Enter a valid positive amount in AETHEL.', 'error');
+      notify('Enter a valid positive amount in HSBC.', 'error');
       return;
     }
     const desc = miningAdjustDescription.trim();
@@ -904,7 +904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         adminEmail: adminUser?.email || 'Administrator',
       });
       notify(
-        `Credited +${confirmMiningAdjustModal.amountAethel.toFixed(4)} AETHEL to ${confirmMiningAdjustModal.client.customerId} (${res.referenceNumber}).`
+        `Credited +${confirmMiningAdjustModal.amountAethel.toFixed(4)} HSBC to ${confirmMiningAdjustModal.client.customerId} (${res.referenceNumber}).`
       );
       setConfirmMiningAdjustModal(null);
       setMiningAdjustAmount('');
@@ -2424,7 +2424,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           {/* 6. BALANCE MANAGEMENT SECTION */}
           {activeSection === 'balances' && (
             <div className="space-y-6">
-              {/* Mode Switcher: Main Balance (USD) vs Mining Points (AETHEL) */}
+              {/* Mode Switcher: Main Balance (USD) vs Mining Points (HSBC) */}
               <div className="aeth-card p-2 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -2451,11 +2451,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     }`}
                   >
                     <Pickaxe className="w-4 h-4" />
-                    <span>Mining Points (AETHEL)</span>
+                    <span>Mining Points (HSBC)</span>
                   </button>
                 </div>
                 <span className="text-[11px] text-[#6B7280] px-2">
-                  Main USD &amp; Mining AETHEL adjustments operate independently.
+                  Main USD &amp; Mining HSBC adjustments operate independently.
                 </span>
               </div>
 
@@ -2501,13 +2501,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     </div>
                     <p className="text-emerald-700">
                       Added{' '}
-                      <strong>+{lastMiningAdjustmentReceipt.amountAethel.toFixed(4)} AETHEL</strong>{' '}
+                      <strong>+{lastMiningAdjustmentReceipt.amountAethel.toFixed(4)} HSBC</strong>{' '}
                       to{' '}
                       <strong>
                         {lastMiningAdjustmentReceipt.clientName} ({lastMiningAdjustmentReceipt.customerId})
                       </strong>
                       . Updated Mining Balance:{' '}
-                      <strong>{lastMiningAdjustmentReceipt.newBalanceAethel.toFixed(4)} AETHEL</strong>{' '}
+                      <strong>{lastMiningAdjustmentReceipt.newBalanceAethel.toFixed(4)} HSBC</strong>{' '}
                       · Admin: <span className="font-mono">{lastMiningAdjustmentReceipt.adminEmail}</span>
                     </p>
                   </div>
@@ -2560,13 +2560,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                           <div className="text-right shrink-0">
                             <div className="font-mono text-xs font-bold text-[#1A1D26]">
                               {balanceMode === 'mining'
-                                ? `${(c.financialOverview.miningBalanceAethel || 0).toFixed(4)} AETHEL`
+                                ? `${(c.financialOverview.miningBalanceAethel || 0).toFixed(4)} HSBC`
                                 : fmtUSD(c.financialOverview.availableBalanceUSD)}
                             </div>
                             <div className="text-[10px] font-mono text-[#6B7280]">
                               {balanceMode === 'mining'
                                 ? `Main: ${fmtUSD(c.financialOverview.availableBalanceUSD)}`
-                                : `Mined: ${(c.financialOverview.miningBalanceAethel || 0).toFixed(2)} AETHEL`}
+                                : `Mined: ${(c.financialOverview.miningBalanceAethel || 0).toFixed(2)} HSBC`}
                             </div>
                           </div>
                         </button>
@@ -2685,7 +2685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               data-testid="selected-client-mining-balance"
                               className="text-2xl font-extrabold font-mono tabular-nums"
                             >
-                              {(selectedBalanceClient.financialOverview.miningBalanceAethel || 0).toFixed(4)} AETHEL
+                              {(selectedBalanceClient.financialOverview.miningBalanceAethel || 0).toFixed(4)} HSBC
                             </div>
                             <div className="text-[11px] text-white/85 font-mono">
                               Est. Value: {fmtUSD(selectedBalanceClient.financialOverview.miningBalanceUSD)}
@@ -2695,12 +2695,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
                         <form onSubmit={handlePrepareMiningAdjustment} className="space-y-4">
                           <h4 className="text-sm font-bold text-[#1A1D26]">
-                            Add Mining Points (AETHEL)
+                            Add Mining Points (HSBC)
                           </h4>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="block text-xs font-semibold text-[#6B7280] mb-1.5">
-                                Points Amount (AETHEL)
+                                Points Amount (HSBC)
                               </label>
                               <input
                                 type="number"
@@ -2764,7 +2764,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <h3 className="text-sm font-bold text-[#1A1D26]">Select a client account</h3>
                       <p className="text-xs text-[#6B7280]">
                         {balanceMode === 'mining'
-                          ? 'Search and click any client on the left to inspect their mined AETHEL balance and credit points.'
+                          ? 'Search and click any client on the left to inspect their mined HSBC balance and credit points.'
                           : 'Search and click any client on the left to inspect their balance and apply a verified credit.'}
                       </p>
                     </div>
@@ -2862,7 +2862,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                     {entry.adjustedByEmail || 'Admin'}
                                   </td>
                                   <td className="py-3 px-4 text-right font-mono font-bold text-[#FA6800] whitespace-nowrap">
-                                    +{Number(entry.aethelEarned || 0).toFixed(4)} AETHEL
+                                    +{Number(entry.aethelEarned || 0).toFixed(4)} HSBC
                                   </td>
                                 </tr>
                               ))}
@@ -4182,7 +4182,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             <th className="p-3">Client</th>
                             <th className="p-3">Package</th>
                             <th className="p-3">Hashrate</th>
-                            <th className="p-3">AETHEL</th>
+                            <th className="p-3">HSBC</th>
                             <th className="p-3 text-right">USDT Value</th>
                           </tr>
                         </thead>
@@ -5042,7 +5042,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         statementData?.overview.miningBalanceAethel ??
                         inspectedClient.financialOverview.miningBalanceAethel
                       ).toFixed(4)}{' '}
-                      AETHEL
+                      HSBC
                     </div>
                   </div>
                 </div>
@@ -5071,7 +5071,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     }}
                     className="px-4 py-2 rounded-xl aeth-gradient text-white text-xs font-bold cursor-pointer"
                   >
-                    Add Mining Points (AETHEL)
+                    Add Mining Points (HSBC)
                   </button>
                 </div>
               </div>
@@ -5165,7 +5165,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         </div>
                         <div className="text-right shrink-0">
                           <div className="font-bold text-[#FA6800]">
-                            +{Number(log.aethelEarned || 0).toFixed(4)} AETHEL
+                            +{Number(log.aethelEarned || 0).toFixed(4)} HSBC
                           </div>
                           <div className="text-[10px] text-[#6B7280]">
                             +${Number(log.usdtEquivalent || 0).toFixed(2)}
@@ -5293,15 +5293,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="font-sans text-[#6B7280]">Previous Mining Balance</span>
-                <span>{confirmMiningAdjustModal.previousBalanceAethel.toFixed(4)} AETHEL</span>
+                <span>{confirmMiningAdjustModal.previousBalanceAethel.toFixed(4)} HSBC</span>
               </div>
               <div className="flex justify-between gap-2 text-[#FA6800] font-bold">
                 <span className="font-sans">Points to Add</span>
-                <span>+{confirmMiningAdjustModal.amountAethel.toFixed(4)} AETHEL</span>
+                <span>+{confirmMiningAdjustModal.amountAethel.toFixed(4)} HSBC</span>
               </div>
               <div className="flex justify-between gap-2 pt-2 border-t border-slate-200 font-bold text-sm text-[#1A1D26]">
                 <span className="font-sans">New Mining Balance</span>
-                <span>{confirmMiningAdjustModal.newBalanceAethel.toFixed(4)} AETHEL</span>
+                <span>{confirmMiningAdjustModal.newBalanceAethel.toFixed(4)} HSBC</span>
               </div>
               <div className="pt-2 border-t border-slate-200 font-sans">
                 <div className="text-[#6B7280] text-[11px]">Adjustment Description</div>
@@ -5329,7 +5329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                 onClick={handleConfirmMiningAdjustment}
                 className="min-h-[42px] px-5 py-2 rounded-xl aeth-gradient hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
-                {isProcessing ? 'Crediting Points...' : 'Confirm & Credit AETHEL'}
+                {isProcessing ? 'Crediting Points...' : 'Confirm & Credit HSBC'}
               </button>
             </div>
           </div>

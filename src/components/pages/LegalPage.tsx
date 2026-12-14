@@ -76,7 +76,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
 
                 <h3 className="text-xs font-bold text-[#FA6800] uppercase tracking-wider">2. Non-Bank Disclosure &amp; Regulatory Status</h3>
                 <p>
-                  Aethelgard Capital Management Ltd. operates a crypto banking, investment, credit, and promotional AETHEL mining points platform. <strong className="text-[#1A1D26] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds. AETHEL rewards accrued through 24-hour mining cycles are promotional platform loyalty points tracked on our servers (indexed at $0.056 USDT per point) — not independently mined cryptocurrency, bank deposits, or guaranteed financial returns.
+                  Aethelgard Capital Management Ltd. operates a crypto banking, investment, credit, and promotional HSBC mining points platform. <strong className="text-[#1A1D26] font-semibold">The Company is not a chartered or licensed depository bank in the United States, United Kingdom, European Union, or Switzerland.</strong> Client balances are digital asset ledger records and are not insured by FDIC, FSCS, or FINMA statutory deposit guarantee funds. HSBC rewards accrued through 24-hour mining cycles are promotional platform loyalty points tracked on our servers (indexed at $0.056 USDT per point) — not independently mined cryptocurrency, bank deposits, or guaranteed financial returns.
                 </p>
 
                 <h3 className="text-xs font-bold text-[#FA6800] uppercase tracking-wider">3. Account Eligibility &amp; Customer IDs</h3>
@@ -191,7 +191,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab = 'terms', onNa
                 <p className="text-xs text-[#6B7280] font-mono mt-1">Essential Session Tokens Only</p>
               </div>
               <p>
-                We store strictly functional authentication, session preference, and AETHEL mining state tokens in browser storage without third-party behavioral advertising trackers.
+                We store strictly functional authentication, session preference, and HSBC mining state tokens in browser storage without third-party behavioral advertising trackers.
               </p>
             </div>
           )}

@@ -482,8 +482,8 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
       ],
     },
     {
-      title: 'Mining Balance (AETHEL · Simulated)',
-      amount: `${liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} AETHEL`,
+      title: 'Mining Balance (HSBC · Simulated)',
+      amount: `${liveMiningAethel.toLocaleString(undefined, { maximumFractionDigits: 2 })} HSBC`,
       sub: `Est. Index Value: ${fmtUSD(liveMiningUSD)}`,
       actions: [
         { label: 'Mining', icon: Zap, tab: 'mining' },
@@ -1012,7 +1012,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                         </div>
                         <div className="min-w-0 space-y-1">
                           <div className="text-xs text-[#6B7280] tabular-nums">
-                            Balance: <strong className="text-[#1A1D26]">{liveMiningAethel.toFixed(2)} AETHEL</strong> ({fmtUSD(liveMiningUSD)})
+                            Balance: <strong className="text-[#1A1D26]">{liveMiningAethel.toFixed(2)} HSBC</strong> ({fmtUSD(liveMiningUSD)})
                           </div>
                           <button
                             type="button"
@@ -1176,7 +1176,7 @@ export const ClientDashboard: React.FC<ClientDashboardProps> = ({
                       <div className="aeth-card p-5 space-y-1">
                         <div className="text-xs text-[#6B7280]">Mining</div>
                         <div className="text-xl font-extrabold font-mono tabular-nums text-[#FA6800]">
-                          {liveMiningAethel.toFixed(2)} AETHEL
+                          {liveMiningAethel.toFixed(2)} HSBC
                         </div>
                         <div className="text-[11px] text-[#6B7280]">{fmtUSD(liveMiningUSD)}</div>
                       </div>
