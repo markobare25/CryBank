@@ -760,47 +760,47 @@ var DEFAULT_INVESTMENT_PLANS = [
   {
     id: "plan-treasury-flex",
     name: "Treasury Liquidity Reserve",
-    description: "Short-horizon capital allocation backed by institutional stablecoin market-neutral liquidity.",
+    description: "4-week short-horizon allocation backed by institutional stablecoin market-neutral liquidity.",
     minInvestmentUSD: 100,
     maxInvestmentUSD: 25e3,
-    weeklyRate: 0.0125,
-    durationOptionsWeeks: [4, 8, 12],
+    weeklyRate: 0.0205,
+    durationOptionsWeeks: [4],
     paymentFrequency: "WEEKLY",
     earlyWithdrawalAllowed: true,
     earlyWithdrawalPenaltyPercent: 5,
-    riskDisclosure: "Variable target rate subject to platform liquidity and market conditions. Projected figures are non-guaranteed.",
+    riskDisclosure: "Variable target rate subject to platform liquidity and market conditions. Projected figures are illustrative estimates and are non-guaranteed.",
     status: "ACTIVE",
-    updatedAt: "2026-09-15T00:00:00.000Z"
+    updatedAt: "2026-12-14T00:00:00.000Z"
   },
   {
     id: "plan-institutional-yield",
     name: "Aethelgard Core Yield Term",
-    description: "Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.",
+    description: "8-week fixed-term allocation with weekly distributions credited to available balance.",
     minInvestmentUSD: 500,
     maxInvestmentUSD: 1e5,
-    weeklyRate: 0.02,
-    durationOptionsWeeks: [12, 24, 36],
+    weeklyRate: 0.028,
+    durationOptionsWeeks: [8],
     paymentFrequency: "WEEKLY",
     earlyWithdrawalAllowed: true,
     earlyWithdrawalPenaltyPercent: 10,
-    riskDisclosure: "Returns are calculated on eligible principal at the administrator-configured rate. Early redemption incurs the stated penalty on principal.",
+    riskDisclosure: "Illustrative projections are calculated on eligible principal at the administrator-configured rate and are not guaranteed. Early redemption incurs the stated penalty on principal.",
     status: "ACTIVE",
-    updatedAt: "2026-09-15T00:00:00.000Z"
+    updatedAt: "2026-12-14T00:00:00.000Z"
   },
   {
     id: "plan-private-credit",
     name: "Private Credit & Infrastructure Note",
-    description: "Longer-duration institutional credit tranche with compounded monthly settlement or maturity release.",
+    description: "12-week institutional credit tranche with scheduled weekly settlement and maturity principal release.",
     minInvestmentUSD: 2500,
     maxInvestmentUSD: 25e4,
-    weeklyRate: 0.025,
-    durationOptionsWeeks: [24, 36, 52],
-    paymentFrequency: "MONTHLY",
+    weeklyRate: 0.033,
+    durationOptionsWeeks: [12],
+    paymentFrequency: "WEEKLY",
     earlyWithdrawalAllowed: false,
     earlyWithdrawalPenaltyPercent: 15,
-    riskDisclosure: "Capital is committed through maturity. Principal and accrued distributions are released according to term schedule.",
+    riskDisclosure: "Capital is committed through maturity. Projected returns are illustrative only; principal and realized distributions settle according to platform terms.",
     status: "ACTIVE",
-    updatedAt: "2026-09-15T00:00:00.000Z"
+    updatedAt: "2026-12-14T00:00:00.000Z"
   }
 ];
 var LOAN_ELIGIBILITY_ERROR = "Your account has not yet met the required transaction activity for loan disbursement. You may continue using the platform or review the collateral requirements applicable to your loan.";
@@ -2350,6 +2350,110 @@ var StorageEngine = class {
       mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
       migrated = true;
     }
+    if (mergedSettings.bankingNotice && /HSBC/i.test(mergedSettings.bankingNotice)) {
+      mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
+      migrated = true;
+    }
+    if (mergedSettings.companyName && /HSBC/i.test(mergedSettings.companyName)) {
+      mergedSettings.companyName = DEFAULT_SETTINGS.companyName;
+      migrated = true;
+    }
+    if (mergedSettings.supportEmail && /hsbc/i.test(mergedSettings.supportEmail)) {
+      mergedSettings.supportEmail = DEFAULT_SETTINGS.supportEmail;
+      migrated = true;
+    }
+    const cleanOffers = normalizedOffers.map((o) => {
+      if (/HSBC/i.test(o.description || "")) {
+        migrated = true;
+        return {
+          ...o,
+          description: o.description.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard Capital")
+        };
+      }
+      return o;
+    });
+    const rawPlans = Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0 ? parsed.investmentPlans : DEFAULT_INVESTMENT_PLANS;
+    const arraysEqual = (a, b) => Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+    const normalizedPlans = rawPlans.map((p) => {
+      let nextPlan = { ...p };
+      let planChanged = false;
+      if (/HSBC/i.test(nextPlan.name || "")) {
+        nextPlan.name = nextPlan.name.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard");
+        planChanged = true;
+      }
+      if (/HSBC/i.test(nextPlan.description || "")) {
+        nextPlan.description = nextPlan.description.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard");
+        planChanged = true;
+      }
+      if (nextPlan.id === "plan-treasury-flex" && Math.abs((nextPlan.weeklyRate || 0) - 0.0125) < 1e-5 && arraysEqual(nextPlan.durationOptionsWeeks, [4, 8, 12])) {
+        const def = DEFAULT_INVESTMENT_PLANS[0];
+        nextPlan = {
+          ...nextPlan,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: "2026-12-14T00:00:00.000Z"
+        };
+        planChanged = true;
+      } else if (nextPlan.id === "plan-institutional-yield" && Math.abs((nextPlan.weeklyRate || 0) - 0.02) < 1e-5 && arraysEqual(nextPlan.durationOptionsWeeks, [12, 24, 36])) {
+        const def = DEFAULT_INVESTMENT_PLANS[1];
+        nextPlan = {
+          ...nextPlan,
+          name: def.name,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: "2026-12-14T00:00:00.000Z"
+        };
+        planChanged = true;
+      } else if (nextPlan.id === "plan-private-credit" && Math.abs((nextPlan.weeklyRate || 0) - 0.025) < 1e-5 && arraysEqual(nextPlan.durationOptionsWeeks, [24, 36, 52])) {
+        const def = DEFAULT_INVESTMENT_PLANS[2];
+        nextPlan = {
+          ...nextPlan,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          paymentFrequency: def.paymentFrequency,
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: "2026-12-14T00:00:00.000Z"
+        };
+        planChanged = true;
+      }
+      if (planChanged) {
+        migrated = true;
+      }
+      return nextPlan;
+    });
+    const cleanNotifications = Array.isArray(parsed.notifications) ? parsed.notifications.map((n) => {
+      if (/HSBC/i.test(n.message || "") || /HSBC/i.test(n.title || "")) {
+        migrated = true;
+        return {
+          ...n,
+          title: n.title.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard"),
+          message: n.message.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC/gi, "Aethelgard")
+        };
+      }
+      return n;
+    }) : [];
+    const cleanAuditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs.map((a) => {
+      if (a.actorEmail === "system@hsbc.internal") {
+        migrated = true;
+        return { ...a, actorEmail: "system@aethelgard.internal" };
+      }
+      return a;
+    }) : [];
+    const cleanAppReviews = Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0 ? parsed.appReviews.map((r) => {
+      if (/HSBC/i.test(r.comment || "")) {
+        migrated = true;
+        return {
+          ...r,
+          comment: r.comment.replace(/HSBC Capital/gi, "Aethelgard Capital").replace(/HSBC mining/gi, "AETHEL mining").replace(/HSBC validator/gi, "AETHEL validator").replace(/HSBC/gi, "Aethelgard")
+        };
+      }
+      return r;
+    }) : DEFAULT_APP_REVIEWS.map((r) => ({ ...r }));
     const baseWallets = Array.isArray(parsed.wallets) && parsed.wallets.length > 0 ? parsed.wallets.map((w) => {
       const matchedDefault = INITIAL_WALLETS.find((def) => def.id === w.id);
       if (matchedDefault && LEGACY_SEED_WALLET_ADDRESSES.has(w.address) && w.address !== matchedDefault.address) {
@@ -2488,11 +2592,11 @@ var StorageEngine = class {
       users: cleanUsers,
       wallets: baseWallets,
       deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
-      investmentPlans: Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0 ? parsed.investmentPlans : DEFAULT_INVESTMENT_PLANS,
+      investmentPlans: normalizedPlans,
       investments: rawInvestments,
       withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
       withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
-      loanOffers: normalizedOffers,
+      loanOffers: cleanOffers,
       loans: Array.isArray(parsed.loans) ? parsed.loans : [],
       loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
       transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
@@ -2500,13 +2604,13 @@ var StorageEngine = class {
       miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
       ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
       settings: mergedSettings,
-      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      notifications: cleanNotifications,
+      auditLogs: cleanAuditLogs,
       supportThreads: loadedThreads,
       supportMessages: loadedMessages,
       referrals: referralsList,
       referralCommissions: commissionsList,
-      appReviews: Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0 ? parsed.appReviews : DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
+      appReviews: cleanAppReviews,
       appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
       passwordResetTokens: Array.isArray(parsed.passwordResetTokens) ? parsed.passwordResetTokens : [],
       appStats: parsed.appStats && typeof parsed.appStats === "object" ? {

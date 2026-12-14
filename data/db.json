@@ -1,5 +1,5 @@
 {
-  "dbVersion": 1,
+  "dbVersion": 2,
   "users": [
     {
       "id": "usr-client-01",
@@ -18,7 +18,18 @@
       "passwordHash": "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b",
       "passwordUnclaimed": false,
       "passwordRotated": false,
-      "ownReferralCode": "AETH-CLT8920"
+      "ownReferralCode": "AETH-CLT8920",
+      "fintechState": {
+        "sampleBalanceUSDT": 0,
+        "investedBalanceUSDT": 0,
+        "aethelBalance": 0,
+        "referralsCount": 0,
+        "miningActive": false,
+        "miningStartedAt": null,
+        "miningLastCheckpointAt": null,
+        "miningSessionEarnedAethel": 0,
+        "miningPackageId": "mp-standard"
+      }
     },
     {
       "id": "usr-admin-01",
@@ -37,7 +48,18 @@
       "passwordUnclaimed": false,
       "passwordRotated": false,
       "isVerified": true,
-      "ownReferralCode": "AETH-ADM001-R0C5"
+      "ownReferralCode": "AETH-ADM001-R0C5",
+      "fintechState": {
+        "sampleBalanceUSDT": 0,
+        "investedBalanceUSDT": 0,
+        "aethelBalance": 0,
+        "referralsCount": 0,
+        "miningActive": false,
+        "miningStartedAt": null,
+        "miningLastCheckpointAt": null,
+        "miningSessionEarnedAethel": 0,
+        "miningPackageId": "mp-standard"
+      }
     }
   ],
   "wallets": [
@@ -113,59 +135,53 @@
     {
       "id": "plan-treasury-flex",
       "name": "Treasury Liquidity Reserve",
-      "description": "Short-horizon capital allocation backed by institutional stablecoin market-neutral liquidity.",
+      "description": "4-week short-horizon allocation backed by institutional stablecoin market-neutral liquidity.",
       "minInvestmentUSD": 100,
       "maxInvestmentUSD": 25000,
-      "weeklyRate": 0.0125,
+      "weeklyRate": 0.0205,
       "durationOptionsWeeks": [
-        4,
-        8,
-        12
+        4
       ],
       "paymentFrequency": "WEEKLY",
       "earlyWithdrawalAllowed": true,
       "earlyWithdrawalPenaltyPercent": 5,
-      "riskDisclosure": "Variable target rate subject to platform liquidity and market conditions. Projected figures are non-guaranteed.",
+      "riskDisclosure": "Variable target rate subject to platform liquidity and market conditions. Projected figures are illustrative estimates and are non-guaranteed.",
       "status": "ACTIVE",
-      "updatedAt": "2026-09-15T00:00:00.000Z"
+      "updatedAt": "2026-12-14T00:00:00.000Z"
     },
     {
       "id": "plan-institutional-yield",
-      "name": "HSBC Core Yield Term",
-      "description": "Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.",
+      "name": "Aethelgard Core Yield Term",
+      "description": "8-week fixed-term allocation with weekly distributions credited to available balance.",
       "minInvestmentUSD": 500,
       "maxInvestmentUSD": 100000,
-      "weeklyRate": 0.02,
+      "weeklyRate": 0.028,
       "durationOptionsWeeks": [
-        12,
-        24,
-        36
+        8
       ],
       "paymentFrequency": "WEEKLY",
       "earlyWithdrawalAllowed": true,
       "earlyWithdrawalPenaltyPercent": 10,
-      "riskDisclosure": "Returns are calculated on eligible principal at the administrator-configured rate. Early redemption incurs the stated penalty on principal.",
+      "riskDisclosure": "Illustrative projections are calculated on eligible principal at the administrator-configured rate and are not guaranteed. Early redemption incurs the stated penalty on principal.",
       "status": "ACTIVE",
-      "updatedAt": "2026-09-15T00:00:00.000Z"
+      "updatedAt": "2026-12-14T00:00:00.000Z"
     },
     {
       "id": "plan-private-credit",
       "name": "Private Credit & Infrastructure Note",
-      "description": "Longer-duration institutional credit tranche with compounded monthly settlement or maturity release.",
+      "description": "12-week institutional credit tranche with scheduled weekly settlement and maturity principal release.",
       "minInvestmentUSD": 2500,
       "maxInvestmentUSD": 250000,
-      "weeklyRate": 0.025,
+      "weeklyRate": 0.033,
       "durationOptionsWeeks": [
-        24,
-        36,
-        52
+        12
       ],
-      "paymentFrequency": "MONTHLY",
+      "paymentFrequency": "WEEKLY",
       "earlyWithdrawalAllowed": false,
       "earlyWithdrawalPenaltyPercent": 15,
-      "riskDisclosure": "Capital is committed through maturity. Principal and accrued distributions are released according to term schedule.",
+      "riskDisclosure": "Capital is committed through maturity. Projected returns are illustrative only; principal and realized distributions settle according to platform terms.",
       "status": "ACTIVE",
-      "updatedAt": "2026-09-15T00:00:00.000Z"
+      "updatedAt": "2026-12-14T00:00:00.000Z"
     }
   ],
   "investments": [],
@@ -175,7 +191,7 @@
     {
       "id": "loan-flex-credit",
       "name": "Secured Flex Credit",
-      "description": "Secured liquidity facility disbursed directly into your available HSBC account balance.",
+      "description": "Secured liquidity facility disbursed directly into your available Aethelgard Capital account balance.",
       "minLoanUSD": 5000,
       "maxLoanUSD": 250000,
       "monthlyInterestRatePercent": 1.5,
@@ -287,12 +303,12 @@
     "internalTransferFeePercent": 0,
     "internalTransferDailyLimitUSD": 25000,
     "miningTokenPriceUSDT": 0.056,
-    "bankingNotice": "HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.",
+    "bankingNotice": "Aethelgard Capital is a crypto banking, investment, lending, and promotional AETHEL mining platform — not a chartered depository bank.",
     "legalTermsApproved": true,
     "legalApprovalDate": "2026-09-15",
     "complianceReviewNote": "Legal and financial framework approved by Investment Oversight Committee. Discretionary yields subject to platform terms.",
-    "companyName": "HSBC Capital Management Ltd.",
-    "supportEmail": "compliance@hsbc-capital.com",
+    "companyName": "Aethelgard Capital Management Ltd.",
+    "supportEmail": "compliance@aethelgard.capital",
     "regulatoryJurisdiction": "Institutional Digital Asset Registry, Entity #AC-8921-EU"
   },
   "notifications": [
@@ -300,7 +316,7 @@
       "id": "notif-mxm958nc",
       "customerId": "CLT-4994",
       "title": "Identity Verification Required",
-      "message": "Welcome to HSBC Capital (CLT-4994). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.",
+      "message": "Welcome to Aethelgard Capital (CLT-4994). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.",
       "type": "SECURITY",
       "read": false,
       "timestamp": "2026-12-13T19:44:04.104Z"
@@ -310,7 +326,7 @@
     {
       "id": "aud-001",
       "actorId": "system",
-      "actorEmail": "system@hsbc.internal",
+      "actorEmail": "system@aethelgard.internal",
       "actorRole": "ADMIN",
       "action": "PLATFORM_INITIALIZATION",
       "targetType": "SYSTEM",
@@ -411,7 +427,7 @@
       "customerId": "CLT-2135",
       "reviewerName": "Daniel K.",
       "rating": 5,
-      "comment": "Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside HSBC Capital saved us network gas fees.",
+      "comment": "Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside Aethelgard Capital saved us network gas fees.",
       "helpfulYesCount": 31,
       "helpfulNoCount": 1,
       "verifiedUser": true,
@@ -424,7 +440,7 @@
       "customerId": "CLT-2148",
       "reviewerName": "Nadia H.",
       "rating": 5,
-      "comment": "The 24-hour HSBC mining cycle keeps running reliably on the server even when I close the browser. Claiming into my wallet and checking daily caps is simple.",
+      "comment": "The 24-hour AETHEL mining cycle keeps running reliably on the server even when I close the browser. Claiming into my wallet and checking daily caps is simple.",
       "helpfulYesCount": 28,
       "helpfulNoCount": 2,
       "verifiedUser": true,
@@ -580,7 +596,7 @@
       "customerId": "CLT-2312",
       "reviewerName": "Amara E.",
       "rating": 5,
-      "comment": "Reached Silver mining tier after inviting three verified friends. The daily HSBC validator cap jump is noticeable and payouts convert cleanly.",
+      "comment": "Reached Silver mining tier after inviting three verified friends. The daily AETHEL validator cap jump is noticeable and payouts convert cleanly.",
       "helpfulYesCount": 12,
       "helpfulNoCount": 0,
       "verifiedUser": true,
@@ -723,7 +739,7 @@
       "customerId": "CLT-2461",
       "reviewerName": "Robert H.",
       "rating": 5,
-      "comment": "Been using HSBC Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.",
+      "comment": "Been using Aethelgard Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.",
       "helpfulYesCount": 7,
       "helpfulNoCount": 0,
       "verifiedUser": true,
@@ -762,7 +778,7 @@
       "customerId": "CLT-2501",
       "reviewerName": "Rachel T.",
       "rating": 5,
-      "comment": "The daily 24h HSBC mining reminder and simple Start/Claim flow fit neatly into my routine. Great extra yield alongside fixed plans.",
+      "comment": "The daily 24h AETHEL mining reminder and simple Start/Claim flow fit neatly into my routine. Great extra yield alongside fixed plans.",
       "helpfulYesCount": 6,
       "helpfulNoCount": 0,
       "verifiedUser": true,
@@ -801,7 +817,7 @@
       "customerId": "CLT-2540",
       "reviewerName": "Martin L.",
       "rating": 5,
-      "comment": "Having deposits, loans, fixed-term investments, and HSBC mining under one roof eliminates juggling four different crypto wallets.",
+      "comment": "Having deposits, loans, fixed-term investments, and AETHEL mining under one roof eliminates juggling four different crypto wallets.",
       "helpfulYesCount": 5,
       "helpfulNoCount": 0,
       "verifiedUser": true,
@@ -944,7 +960,7 @@
       "customerId": "CLT-2683",
       "reviewerName": "Joseph M.",
       "rating": 5,
-      "comment": "Consistent 24-hour HSBC validator tracking and smooth withdrawal to my external wallet once KYC was verified.",
+      "comment": "Consistent 24-hour AETHEL validator tracking and smooth withdrawal to my external wallet once KYC was verified.",
       "helpfulYesCount": 2,
       "helpfulNoCount": 0,
       "verifiedUser": true,

@@ -43,7 +43,7 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are non-guaranteed.',
   companyName: 'Aethelgard Capital Management Ltd.',
-  supportEmail: 'compliance@aethelgard-capital.com',
+  supportEmail: 'compliance@aethelgard.capital',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 

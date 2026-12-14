@@ -542,7 +542,7 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate, onContinueWithBr
                       {hasApk ? (
                         <div className="rounded-xl bg-white p-3 border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                           <div>
-                            <div className="font-bold">Official Android Package (com.hsbc.capital)</div>
+                            <div className="font-bold">Official Android Package (Aethelgard.apk)</div>
                             <p className="text-[11px] text-[#6B7280]">
                               Download Aethelgard.apk directly and allow installation from your browser if prompted.
                             </p>

@@ -744,6 +744,149 @@ class StorageEngine {
       mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
       migrated = true;
     }
+    if (mergedSettings.bankingNotice && /HSBC/i.test(mergedSettings.bankingNotice)) {
+      mergedSettings.bankingNotice = DEFAULT_SETTINGS.bankingNotice;
+      migrated = true;
+    }
+    if (mergedSettings.companyName && /HSBC/i.test(mergedSettings.companyName)) {
+      mergedSettings.companyName = DEFAULT_SETTINGS.companyName;
+      migrated = true;
+    }
+    if (mergedSettings.supportEmail && /hsbc/i.test(mergedSettings.supportEmail)) {
+      mergedSettings.supportEmail = DEFAULT_SETTINGS.supportEmail;
+      migrated = true;
+    }
+
+    const cleanOffers: LoanOffer[] = normalizedOffers.map((o) => {
+      if (/HSBC/i.test(o.description || '')) {
+        migrated = true;
+        return {
+          ...o,
+          description: o.description
+            .replace(/HSBC Capital/gi, 'Aethelgard Capital')
+            .replace(/HSBC/gi, 'Aethelgard Capital'),
+        };
+      }
+      return o;
+    });
+
+    const rawPlans =
+      Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
+        ? parsed.investmentPlans
+        : DEFAULT_INVESTMENT_PLANS;
+    const arraysEqual = (a: number[] | undefined, b: number[]) =>
+      Array.isArray(a) && a.length === b.length && a.every((v, i) => v === b[i]);
+
+    const normalizedPlans: InvestmentPlan[] = rawPlans.map((p) => {
+      let nextPlan = { ...p };
+      let planChanged = false;
+      if (/HSBC/i.test(nextPlan.name || '')) {
+        nextPlan.name = nextPlan.name
+          .replace(/HSBC Capital/gi, 'Aethelgard Capital')
+          .replace(/HSBC/gi, 'Aethelgard');
+        planChanged = true;
+      }
+      if (/HSBC/i.test(nextPlan.description || '')) {
+        nextPlan.description = nextPlan.description
+          .replace(/HSBC Capital/gi, 'Aethelgard Capital')
+          .replace(/HSBC/gi, 'Aethelgard');
+        planChanged = true;
+      }
+      if (
+        nextPlan.id === 'plan-treasury-flex' &&
+        Math.abs((nextPlan.weeklyRate || 0) - 0.0125) < 0.00001 &&
+        arraysEqual(nextPlan.durationOptionsWeeks, [4, 8, 12])
+      ) {
+        const def = DEFAULT_INVESTMENT_PLANS[0];
+        nextPlan = {
+          ...nextPlan,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: '2026-12-14T00:00:00.000Z',
+        };
+        planChanged = true;
+      } else if (
+        nextPlan.id === 'plan-institutional-yield' &&
+        Math.abs((nextPlan.weeklyRate || 0) - 0.02) < 0.00001 &&
+        arraysEqual(nextPlan.durationOptionsWeeks, [12, 24, 36])
+      ) {
+        const def = DEFAULT_INVESTMENT_PLANS[1];
+        nextPlan = {
+          ...nextPlan,
+          name: def.name,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: '2026-12-14T00:00:00.000Z',
+        };
+        planChanged = true;
+      } else if (
+        nextPlan.id === 'plan-private-credit' &&
+        Math.abs((nextPlan.weeklyRate || 0) - 0.025) < 0.00001 &&
+        arraysEqual(nextPlan.durationOptionsWeeks, [24, 36, 52])
+      ) {
+        const def = DEFAULT_INVESTMENT_PLANS[2];
+        nextPlan = {
+          ...nextPlan,
+          description: def.description,
+          weeklyRate: def.weeklyRate,
+          durationOptionsWeeks: [...def.durationOptionsWeeks],
+          paymentFrequency: def.paymentFrequency,
+          riskDisclosure: def.riskDisclosure,
+          updatedAt: '2026-12-14T00:00:00.000Z',
+        };
+        planChanged = true;
+      }
+      if (planChanged) {
+        migrated = true;
+      }
+      return nextPlan;
+    });
+
+    const cleanNotifications: NotificationItem[] = Array.isArray(parsed.notifications)
+      ? parsed.notifications.map((n) => {
+          if (/HSBC/i.test(n.message || '') || /HSBC/i.test(n.title || '')) {
+            migrated = true;
+            return {
+              ...n,
+              title: n.title.replace(/HSBC Capital/gi, 'Aethelgard Capital').replace(/HSBC/gi, 'Aethelgard'),
+              message: n.message.replace(/HSBC Capital/gi, 'Aethelgard Capital').replace(/HSBC/gi, 'Aethelgard'),
+            };
+          }
+          return n;
+        })
+      : [];
+
+    const cleanAuditLogs: AuditLogItem[] = Array.isArray(parsed.auditLogs)
+      ? parsed.auditLogs.map((a) => {
+          if (a.actorEmail === 'system@hsbc.internal') {
+            migrated = true;
+            return { ...a, actorEmail: 'system@aethelgard.internal' };
+          }
+          return a;
+        })
+      : [];
+
+    const cleanAppReviews: AppReview[] =
+      Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
+        ? parsed.appReviews.map((r) => {
+            if (/HSBC/i.test(r.comment || '')) {
+              migrated = true;
+              return {
+                ...r,
+                comment: r.comment
+                  .replace(/HSBC Capital/gi, 'Aethelgard Capital')
+                  .replace(/HSBC mining/gi, 'AETHEL mining')
+                  .replace(/HSBC validator/gi, 'AETHEL validator')
+                  .replace(/HSBC/gi, 'Aethelgard'),
+              };
+            }
+            return r;
+          })
+        : DEFAULT_APP_REVIEWS.map((r) => ({ ...r }));
 
     const baseWallets =
       Array.isArray(parsed.wallets) && parsed.wallets.length > 0
@@ -921,14 +1064,11 @@ class StorageEngine {
       users: cleanUsers,
       wallets: baseWallets,
       deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
-      investmentPlans:
-        Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
-          ? parsed.investmentPlans
-          : DEFAULT_INVESTMENT_PLANS,
+      investmentPlans: normalizedPlans,
       investments: rawInvestments,
       withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
       withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
-      loanOffers: normalizedOffers,
+      loanOffers: cleanOffers,
       loans: Array.isArray(parsed.loans) ? parsed.loans : [],
       loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
       transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
@@ -939,16 +1079,13 @@ class StorageEngine {
       miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
       ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
       settings: mergedSettings,
-      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      notifications: cleanNotifications,
+      auditLogs: cleanAuditLogs,
       supportThreads: loadedThreads,
       supportMessages: loadedMessages,
       referrals: referralsList,
       referralCommissions: commissionsList,
-      appReviews:
-        Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
-          ? parsed.appReviews
-          : DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
+      appReviews: cleanAppReviews,
       appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
       passwordResetTokens: Array.isArray(parsed.passwordResetTokens)
         ? parsed.passwordResetTokens

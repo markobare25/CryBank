@@ -1,6 +1,6 @@
 {
   "appId": "com.hsbc.capital",
-  "appName": "HSBC",
+  "appName": "Aethelgard",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {

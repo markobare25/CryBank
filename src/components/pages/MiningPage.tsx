@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Play, Square, AlertCircle, ArrowUpRight, Info, Clock } from 'lucide-react';
+import { Play, Square, AlertCircle, ArrowUpRight, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import {
   AETHEL_PER_SECOND,
@@ -343,13 +343,6 @@ export const MiningPage: React.FC<MiningPageProps> = ({
           <ArrowUpRight className="w-4 h-4 shrink-0" />
           <span>Withdraw (coming soon)</span>
         </button>
-
-        <div className="w-full p-3 rounded-xl bg-amber-50/75 border border-amber-200/70 text-[11px] text-amber-900 text-left flex items-start gap-2 leading-relaxed">
-          <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-          <span>
-            <strong>Simulated Promotional Points:</strong> AETHEL rewards are simulated platform loyalty points tracked on our servers—not independently mined cryptocurrency, bank deposits, or guaranteed financial returns.
-          </span>
-        </div>
       </div>
 
       {user && (

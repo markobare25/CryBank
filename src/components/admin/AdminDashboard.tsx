@@ -3332,13 +3332,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             description: '',
                             minInvestmentUSD: '500',
                             maxInvestmentUSD: '50000',
-                            weeklyRatePercent: '2.0',
-                            durationOptionsCsv: '12, 24, 36',
+                            weeklyRatePercent: '2.05',
+                            durationOptionsCsv: '4, 8, 12',
                             paymentFrequency: 'WEEKLY',
                             earlyWithdrawalAllowed: true,
                             earlyWithdrawalPenaltyPercent: '10',
                             riskDisclosure:
-                              'Projected returns are non-guaranteed and subject to market liquidity.',
+                              'Projected returns are illustrative estimates only and are non-guaranteed.',
                             status: 'ACTIVE',
                           })
                         }
