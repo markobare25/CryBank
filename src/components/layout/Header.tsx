@@ -100,10 +100,10 @@ export const Header: React.FC<HeaderProps> = ({
         >
           <img
             src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-            alt="HSBC Capital Crypto Bank"
+            alt="Aethelgard Capital"
             className="w-9 h-9 rounded-xl object-contain shrink-0 shadow-xs"
           />
-          <span>HSBC CAPITAL</span>
+          <span>AETHELGARD CAPITAL</span>
         </button>
 
         {/* Public Desktop Nav */}
@@ -297,7 +297,7 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <div className="space-y-1.5">
                 <div className="text-[10px] font-bold uppercase tracking-wider text-[#6B7280] px-3 py-1">
-                  HSBC Capital Platform
+                  Aethelgard Capital Platform
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
                   {PUBLIC_NAV_ITEMS.map((link) => {

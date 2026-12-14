@@ -53,7 +53,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Daniel K.',
     rating: 5,
     comment:
-      'Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside HSBC Capital saved us network gas fees.',
+      'Zero-fee internal transfers by customer ID arrive in seconds. Sending USDT to my business partner inside Aethelgard Capital saved us network gas fees.',
     helpfulYesCount: 31,
     helpfulNoCount: 1,
     verifiedUser: true,
@@ -67,7 +67,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Nadia H.',
     rating: 5,
     comment:
-      'The 24-hour HSBC mining cycle keeps running reliably on the server even when I close the browser. Claiming into my wallet and checking daily caps is simple.',
+      'The 24-hour AETHEL promotional mining cycle keeps running reliably on the server even when I close the browser. Tracking points and checking daily caps is simple.',
     helpfulYesCount: 28,
     helpfulNoCount: 2,
     verifiedUser: true,
@@ -235,7 +235,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Amara E.',
     rating: 5,
     comment:
-      'Reached Silver mining tier after inviting three verified friends. The daily HSBC validator cap jump is noticeable and payouts convert cleanly.',
+      'Reached Silver tier after inviting three verified friends. The daily AETHEL promotional mining cap jump is noticeable and rewards are clearly tracked.',
     helpfulYesCount: 12,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -389,7 +389,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Robert H.',
     rating: 5,
     comment:
-      'Been using HSBC Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.',
+      'Been using Aethelgard Capital for three months across desktop and mobile. Reliable deposits, clean portfolio charts, and zero surprises.',
     helpfulYesCount: 7,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -431,7 +431,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Rachel T.',
     rating: 5,
     comment:
-      'The daily 24h HSBC mining reminder and simple Start/Claim flow fit neatly into my routine. Great extra yield alongside fixed plans.',
+      'The daily 24h AETHEL promotional mining reminder and simple Start/Stop flow fit neatly into my routine. Great extra promotional rewards alongside fixed plans.',
     helpfulYesCount: 6,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -473,7 +473,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Martin L.',
     rating: 5,
     comment:
-      'Having deposits, loans, fixed-term investments, and HSBC mining under one roof eliminates juggling four different crypto wallets.',
+      'Having deposits, loans, fixed-term investments, and AETHEL promotional mining under one roof eliminates juggling four different crypto wallets.',
     helpfulYesCount: 5,
     helpfulNoCount: 0,
     verifiedUser: true,
@@ -627,7 +627,7 @@ export const DEFAULT_APP_REVIEWS: AppReview[] = [
     reviewerName: 'Joseph M.',
     rating: 5,
     comment:
-      'Consistent 24-hour HSBC validator tracking and smooth withdrawal to my external wallet once KYC was verified.',
+      'Consistent 24-hour AETHEL promotional mining tracking and smooth withdrawal to my external wallet once KYC was verified.',
     helpfulYesCount: 2,
     helpfulNoCount: 0,
     verifiedUser: true,

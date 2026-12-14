@@ -22,19 +22,19 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
             <div className="flex items-center gap-2.5">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                alt="HSBC Capital Crypto Bank"
+                alt="Aethelgard Capital"
                 className="w-8 h-8 rounded-lg object-contain shrink-0"
               />
               <span className="text-base font-bold text-[#1A1D26] tracking-tight">
-                HSBC Capital
+                Aethelgard Capital
               </span>
             </div>
             <p className="text-[#6B7280] leading-relaxed text-xs">
-              Crypto banking, investments, credit, transfers, and HSBC mining.
+              Crypto banking, investments, credit, transfers, and simulated AETHEL mining points.
             </p>
             <div className="text-[11px] text-[#6B7280] space-y-0.5 font-mono">
               <p>BTC · ETH · USDT</p>
-              <p>HSBC: 0.056 USDT</p>
+              <p>AETHEL (Sim.): 0.056 USDT</p>
             </div>
           </div>
 
@@ -268,7 +268,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate, hideOnMobilePortal =
 
         <div className="pt-5 border-t border-slate-100 text-[11px] text-[#6B7280] flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <p>
-            © {new Date().getFullYear()} HSBC Capital Management Ltd. Not a chartered depository bank. Returns are non-guaranteed.
+            © {new Date().getFullYear()} Aethelgard Capital Management Ltd. Not a chartered depository bank. Returns are non-guaranteed.
           </p>
           <span className="font-mono text-[#FA6800] font-semibold shrink-0">AML &amp; KYC Monitored</span>
         </div>

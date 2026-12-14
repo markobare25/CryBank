@@ -70,7 +70,7 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `hsbc-statement-${customerId}.csv`;
+    link.download = `aethelgard-statement-${customerId}.csv`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -191,7 +191,7 @@ export const TransactionsPanel: React.FC<TransactionsPanelProps> = ({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-bold text-[#1A1D26]">Receipt</h3>
-                <p className="text-[11px] font-mono text-[#FA6800]">HSBC Capital</p>
+                <p className="text-[11px] font-mono text-[#FA6800]">Aethelgard Capital</p>
               </div>
               <button
                 type="button"

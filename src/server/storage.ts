@@ -3,6 +3,21 @@ import path from 'path';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { normalizePhoneToE164 } from '../lib/phone.ts';
+import {
+  DB_LOCK_KEY,
+  claimUniqueKey,
+  getCachedSessionSigningSecret,
+  isRedisConfigured,
+  parseRedisValue,
+  readDbSnapshot,
+  redisDel,
+  redisGet,
+  redisSet,
+  resolveSessionSigningSecretAsync,
+  runWithDistributedLock,
+  scanKeys,
+  writeDbSnapshot,
+} from './redisAdapter.ts';
 import type {
   User,
   KycVerificationData,
@@ -92,6 +107,17 @@ interface FintechSnapshot {
   miningLastCheckpointAt?: number | null;
   miningSessionEarnedAethel?: number;
   miningPackageId?: string;
+  activeMiningSessionId?: string;
+}
+
+interface PasswordResetTokenRecord {
+  id: string;
+  customerId: string;
+  email: string;
+  codeHash: string;
+  expiresAtMs: number;
+  usedAt?: string;
+  createdAt: string;
 }
 
 type StoredUserRecord = User & {
@@ -103,6 +129,7 @@ type StoredUserRecord = User & {
 };
 
 interface DatabaseSchema {
+  dbVersion?: number;
   users: StoredUserRecord[];
   wallets: CryptoWallet[];
   deposits: DepositRequest[];
@@ -126,6 +153,7 @@ interface DatabaseSchema {
   referralCommissions: ReferralCommissionRecord[];
   appReviews: AppReview[];
   appReviewVotes: AppReviewVote[];
+  passwordResetTokens?: PasswordResetTokenRecord[];
   appStats: {
     downloadsCount: number;
     downloadTokens: string[];
@@ -138,29 +166,9 @@ const DATA_DIR = process.env.DATA_DIR
   : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 const LEGACY_SEED_ADMIN_EMAIL = 'admin@aethelgard.com';
-const SESSION_SECRET_FILE = path.join(DATA_DIR, '.session_secret');
 const PERMANENT_ADMIN_SALT = '8bec6d00579df649a1fb7f5b3bdcb0e3';
 const PERMANENT_ADMIN_HASH =
   '2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b';
-
-function getSessionSigningSecret(): string {
-  try {
-    if (!fs.existsSync(DATA_DIR)) {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-    }
-    if (fs.existsSync(SESSION_SECRET_FILE)) {
-      const existing = fs.readFileSync(SESSION_SECRET_FILE, 'utf-8').trim();
-      if (existing.length >= 32) return existing;
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SESSION_SECRET_FILE, generated, { mode: 0o600 });
-    return generated;
-  } catch {
-    return crypto.randomBytes(32).toString('hex');
-  }
-}
-
-const SESSION_SIGNING_SECRET = getSessionSigningSecret();
 
 export function getConfiguredSuperAdminEmail(): string {
   return 'willymorison28@gmail.com';
@@ -189,6 +197,22 @@ async function verifyStoredPassword(
   if (storedHash.startsWith('$2a$') || storedHash.startsWith('$2b$') || storedHash.startsWith('$2y$')) {
     const matched = await bcrypt.compare(password, storedHash);
     return { matched, needsRehash: false };
+  }
+  // Support legacy Upstash scrypt hashes formatted as "saltHex:derivedHex"
+  if (storedHash.includes(':') && !legacySalt) {
+    const [scryptSalt, expectedHex] = storedHash.split(':');
+    if (scryptSalt && expectedHex) {
+      try {
+        const derived = crypto.scryptSync(String(password), scryptSalt, 64);
+        const expected = Buffer.from(expectedHex, 'hex');
+        if (derived.length === expected.length && crypto.timingSafeEqual(derived, expected)) {
+          return { matched: true, needsRehash: true };
+        }
+      } catch {
+        return { matched: false, needsRehash: false };
+      }
+    }
+    return { matched: false, needsRehash: false };
   }
   if (!legacySalt) return { matched: false, needsRehash: false };
   const computed = hashPassword(password, legacySalt);
@@ -241,13 +265,13 @@ const DEFAULT_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.',
+    'Aethelgard Capital is a digital asset investment, lending, and promotional mining points platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are illustrative and subject to platform terms.',
-  companyName: 'HSBC Capital Management Ltd.',
-  supportEmail: 'compliance@hsbc-capital.com',
+  companyName: 'Aethelgard Capital Management Ltd.',
+  supportEmail: 'compliance@aethelgard.capital',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 
@@ -329,10 +353,609 @@ const INITIAL_WALLETS: CryptoWallet[] = [
 
 class StorageEngine {
   private data: DatabaseSchema;
+  private readyInitialized = false;
+  private readyPromise: Promise<void> | null = null;
+  private dirty = false;
+  private pendingDeletedEmails: Set<string> = new Set();
+  private pendingDeletedPhones: Set<string> = new Set();
 
   constructor() {
     this.data = this.loadData();
     this.processScheduledAccruals();
+  }
+
+  public async ensureReady(): Promise<void> {
+    if (!this.readyPromise) {
+      this.readyPromise = (async () => {
+        await resolveSessionSigningSecretAsync();
+        await this.hydrateFromRedis(true);
+        this.processScheduledAccruals();
+        this.readyInitialized = true;
+      })().catch((err) => {
+        this.readyPromise = null;
+        throw err;
+      });
+    }
+    await this.readyPromise;
+    if (this.readyInitialized && isRedisConfigured()) {
+      await this.hydrateFromRedis(false);
+    }
+  }
+
+  public async runLocked<T>(fn: () => Promise<T> | T): Promise<T> {
+    await this.ensureReady();
+    return runWithDistributedLock(DB_LOCK_KEY, async () => {
+      if (isRedisConfigured()) {
+        await this.hydrateFromRedis(false);
+      }
+      this.dirty = false;
+      const result = await fn();
+      if (this.dirty) {
+        this.data.dbVersion = (this.data.dbVersion || 1) + 1;
+        await this.persist();
+      }
+      return result;
+    });
+  }
+
+  private async hydrateFromRedis(scanLegacyUsers: boolean): Promise<void> {
+    try {
+      const remote = await readDbSnapshot<DatabaseSchema>();
+      if (remote && typeof remote === 'object' && Array.isArray(remote.users)) {
+        const remoteVersion = Number(remote.dbVersion || 0);
+        const localVersion = Number(this.data.dbVersion || 0);
+        if (!this.readyInitialized || remoteVersion > localVersion) {
+          const repaired = this.normalizeAndRepairDatabase(remote);
+          this.data = repaired.db;
+          if (repaired.migrated) {
+            this.dirty = true;
+          }
+        }
+      }
+
+      if (scanLegacyUsers && isRedisConfigured()) {
+        const emailKeys = await scanKeys('user:email:*');
+        let importedAny = false;
+        for (const key of emailKeys) {
+          const raw = await redisGet<StoredUserRecord>(key);
+          const rec = parseRedisValue<StoredUserRecord | null>(raw);
+          if (!rec || typeof rec !== 'object' || !rec.email) continue;
+          const cleanEmail = rec.email.trim().toLowerCase();
+          const existing = this.findUserByEmail(cleanEmail);
+          if (!existing) {
+            const safeCustomerId =
+              rec.customerId &&
+              !this.data.users.some((u) => u.customerId.toUpperCase() === rec.customerId.toUpperCase())
+                ? rec.customerId
+                : this.allocateNextClientCustomerId();
+            const safeId =
+              rec.id && !this.data.users.some((u) => u.id === rec.id)
+                ? rec.id
+                : generateId('usr');
+            const phoneNorm = rec.phone ? normalizePhoneToE164(rec.phone) : { valid: false, e164: '' };
+            const importedUser: StoredUserRecord = {
+              ...rec,
+              id: safeId,
+              customerId: safeCustomerId,
+              email: cleanEmail,
+              phone: phoneNorm.valid ? phoneNorm.e164 : rec.phone || '',
+              phoneE164: phoneNorm.valid ? phoneNorm.e164 : rec.phoneE164 || rec.phone || '',
+              role:
+                cleanEmail === getConfiguredSuperAdminEmail() && rec.role === 'ADMIN'
+                  ? 'ADMIN'
+                  : 'CLIENT',
+              kycStatus: rec.kycStatus || (rec.isVerified ? 'VERIFIED' : 'UNVERIFIED'),
+              isVerified: Boolean(rec.isVerified || rec.kycStatus === 'VERIFIED'),
+              status: rec.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
+              salt: rec.salt || '',
+              passwordHash: rec.passwordHash || '',
+              ownReferralCode:
+                rec.ownReferralCode || generateOwnReferralCode(safeCustomerId, safeId),
+            };
+            this.data.users.push(importedUser);
+            this.ensureRedisUserSynced(importedUser);
+            importedAny = true;
+          } else {
+            // Preserve passwordHash from legacy Redis auth record if missing locally
+            if (!existing.passwordHash && rec.passwordHash) {
+              existing.passwordHash = rec.passwordHash;
+              existing.salt = rec.salt || '';
+              importedAny = true;
+            }
+            this.ensureRedisUserSynced({ ...rec, customerId: existing.customerId, id: existing.id });
+          }
+        }
+
+        if (importedAny || !remote) {
+          this.data.dbVersion = (this.data.dbVersion || 1) + 1;
+          await this.persist();
+        }
+      }
+    } catch (err) {
+      console.error('Redis hydration warning:', err);
+    }
+  }
+
+  private allocateNextClientCustomerId(usedCustomerIds?: Set<string>): string {
+    const existingNums = this.data?.users
+      ? this.data.users.map((u) => {
+          const match = u.customerId.match(/^CLT-(\d+)$/);
+          return match ? parseInt(match[1], 10) : 8919;
+        })
+      : [8919];
+    let candidateNum = Math.max(8920, ...existingNums.filter((n) => Number.isFinite(n)));
+    while (
+      (usedCustomerIds && usedCustomerIds.has(`CLT-${candidateNum}`)) ||
+      (this.data?.users && this.data.users.some((u) => u.customerId.toUpperCase() === `CLT-${candidateNum}`))
+    ) {
+      candidateNum += 1;
+    }
+    return `CLT-${candidateNum}`;
+  }
+
+  private normalizeAndRepairDatabase(parsed: Partial<DatabaseSchema>): {
+    db: DatabaseSchema;
+    migrated: boolean;
+  } {
+    let migrated = false;
+    const superAdminEmail = getConfiguredSuperAdminEmail();
+    const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
+    const seenIds = new Set<string>();
+    const seenCustomerIds = new Set<string>();
+
+    // Reserve Super Admin canonical IDs first so no client can hijack ADM-001 / usr-admin-01
+    const preNormalized: StoredUserRecord[] = rawUsers.map((u) => {
+      const { fintechState, ...rest } = u;
+      const normalizedEmail = (rest.email || '').trim().toLowerCase();
+      if (normalizedEmail !== rest.email) {
+        migrated = true;
+      }
+      let nextRecord: StoredUserRecord = { ...rest, email: normalizedEmail };
+      const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
+      if (rest.isVerified !== normalizedVerified) {
+        migrated = true;
+      }
+      nextRecord.isVerified = normalizedVerified;
+
+      if (
+        nextRecord.role === 'ADMIN' &&
+        nextRecord.email.trim().toLowerCase() === LEGACY_SEED_ADMIN_EMAIL
+      ) {
+        nextRecord = {
+          ...nextRecord,
+          fullName: 'Super Administrator',
+          email: superAdminEmail,
+          phone: '',
+          salt: PERMANENT_ADMIN_SALT,
+          passwordHash: PERMANENT_ADMIN_HASH,
+          passwordUnclaimed: false,
+          passwordRotated: false,
+        };
+        migrated = true;
+      } else if (
+        nextRecord.role === 'ADMIN' &&
+        nextRecord.email.trim().toLowerCase() === superAdminEmail &&
+        (nextRecord.passwordUnclaimed ||
+          !nextRecord.passwordHash ||
+          (!nextRecord.passwordHash.startsWith('$2') && !nextRecord.salt))
+      ) {
+        nextRecord = {
+          ...nextRecord,
+          salt: PERMANENT_ADMIN_SALT,
+          passwordHash: PERMANENT_ADMIN_HASH,
+          passwordUnclaimed: false,
+          passwordRotated: false,
+        };
+        migrated = true;
+      } else if (
+        nextRecord.role === 'ADMIN' &&
+        nextRecord.email.trim().toLowerCase() !== superAdminEmail
+      ) {
+        nextRecord.role = 'CLIENT';
+        migrated = true;
+      }
+
+      const cleanSnapshot: FintechSnapshot | undefined = fintechState
+        ? {
+            sampleBalanceUSDT: fintechState.sampleBalanceUSDT ?? 0,
+            investedBalanceUSDT: fintechState.investedBalanceUSDT ?? 0,
+            aethelBalance: fintechState.aethelBalance ?? 0,
+            referralsCount: fintechState.referralsCount ?? 0,
+            miningActive: Boolean(fintechState.miningActive),
+            miningStartedAt:
+              typeof fintechState.miningStartedAt === 'number' ? fintechState.miningStartedAt : null,
+            miningLastCheckpointAt:
+              typeof fintechState.miningLastCheckpointAt === 'number'
+                ? fintechState.miningLastCheckpointAt
+                : null,
+            miningSessionEarnedAethel:
+              typeof fintechState.miningSessionEarnedAethel === 'number'
+                ? fintechState.miningSessionEarnedAethel
+                : 0,
+            miningPackageId: fintechState.miningPackageId || 'mp-standard',
+            activeMiningSessionId: fintechState.activeMiningSessionId,
+          }
+        : undefined;
+      return {
+        ...nextRecord,
+        ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}),
+      };
+    });
+
+    const superAdminIdx = preNormalized.findIndex(
+      (u) => u.role === 'ADMIN' && u.email.toLowerCase() === superAdminEmail
+    );
+    if (superAdminIdx >= 0) {
+      const admin = preNormalized[superAdminIdx];
+      if (admin.id !== 'usr-admin-01' || admin.customerId !== 'ADM-001') {
+        admin.id = 'usr-admin-01';
+        admin.customerId = 'ADM-001';
+        migrated = true;
+      }
+      seenIds.add('usr-admin-01');
+      seenCustomerIds.add('ADM-001');
+    } else {
+      preNormalized.unshift({
+        id: 'usr-admin-01',
+        customerId: 'ADM-001',
+        fullName: 'Super Administrator',
+        email: superAdminEmail,
+        phone: '',
+        country: 'United Kingdom',
+        role: 'ADMIN',
+        kycStatus: 'VERIFIED',
+        isVerified: true,
+        status: 'ACTIVE',
+        twoFactorEnabled: true,
+        createdAt: '2026-01-10T08:00:00.000Z',
+        salt: PERMANENT_ADMIN_SALT,
+        passwordHash: PERMANENT_ADMIN_HASH,
+        passwordUnclaimed: false,
+        passwordRotated: false,
+      });
+      seenIds.add('usr-admin-01');
+      seenCustomerIds.add('ADM-001');
+      migrated = true;
+    }
+
+    // Repair any duplicate user IDs or customer IDs on client accounts
+    let clientCounter = 1;
+    let cltSeq = 8920;
+    for (const u of preNormalized) {
+      if (u.role === 'ADMIN' && u.email.toLowerCase() === superAdminEmail) continue;
+      if (!u.id || seenIds.has(u.id)) {
+        let candidateId = `usr-client-${String(clientCounter++).padStart(2, '0')}`;
+        while (seenIds.has(candidateId)) {
+          candidateId = `usr-client-${String(clientCounter++).padStart(2, '0')}`;
+        }
+        u.id = candidateId;
+        migrated = true;
+      }
+      seenIds.add(u.id);
+
+      const upperCid = (u.customerId || '').trim().toUpperCase();
+      if (!upperCid || seenCustomerIds.has(upperCid) || upperCid === 'ADM-001') {
+        let nextCid = `CLT-${cltSeq++}`;
+        while (seenCustomerIds.has(nextCid)) {
+          nextCid = `CLT-${cltSeq++}`;
+        }
+        u.customerId = nextCid;
+        u.ownReferralCode = generateOwnReferralCode(nextCid);
+        migrated = true;
+      }
+      seenCustomerIds.add(u.customerId.toUpperCase());
+    }
+
+    const cleanUsers = preNormalized;
+
+    const rawOffers =
+      Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
+        ? parsed.loanOffers
+        : DEFAULT_LOAN_OFFERS;
+    const normalizedOffers: LoanOffer[] = rawOffers.map((o) => {
+      const matchedDefault = DEFAULT_LOAN_OFFERS.find((d) => d.id === o.id);
+      const needsBoundsMigration =
+        (o.id === 'loan-flex-credit' && (o.minLoanUSD === 500 || o.maxLoanUSD === 100000)) ||
+        (o.id === 'loan-portfolio-bridge' &&
+          (o.minLoanUSD === 500 || o.maxLoanUSD === 5000000 || o.maxLoanUSD === 50000));
+      if (
+        o.collateralSmallPercent !== undefined &&
+        o.collateralLargePercent !== undefined &&
+        o.lateRepaymentTerms !== undefined &&
+        !needsBoundsMigration
+      ) {
+        return o;
+      }
+      migrated = true;
+      return {
+        ...o,
+        name:
+          o.id === 'loan-flex-credit' && o.name === 'Personal Liquidity Line'
+            ? 'Secured Flex Credit'
+            : o.id === 'loan-portfolio-bridge' && o.name === 'Portfolio Collateral Credit'
+            ? 'Institutional Liquidity Credit'
+            : o.name,
+        description: needsBoundsMigration && matchedDefault ? matchedDefault.description : o.description,
+        minLoanUSD:
+          needsBoundsMigration && matchedDefault
+            ? matchedDefault.minLoanUSD
+            : o.minLoanUSD < DEFAULT_MIN_LOAN_USD
+            ? DEFAULT_MIN_LOAN_USD
+            : o.minLoanUSD,
+        maxLoanUSD: needsBoundsMigration && matchedDefault ? matchedDefault.maxLoanUSD : o.maxLoanUSD,
+        durationOptionsMonths:
+          o.id === 'loan-portfolio-bridge' && o.durationOptionsMonths.length === 4
+            ? [6, 12, 18, 24, 36]
+            : o.durationOptionsMonths,
+        requiresCollateral: o.requiresCollateral ?? true,
+        collateralSmallPercent:
+          o.collateralSmallPercent ?? matchedDefault?.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT,
+        collateralLargePercent:
+          o.collateralLargePercent ?? matchedDefault?.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT,
+        collateralThresholdUSD:
+          o.collateralThresholdUSD ?? matchedDefault?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD,
+        minRequiredTransactions:
+          o.minRequiredTransactions ?? matchedDefault?.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS,
+        minTransactionVolumeUSD: o.minTransactionVolumeUSD ?? matchedDefault?.minTransactionVolumeUSD ?? 0,
+        lateRepaymentGraceDays:
+          o.lateRepaymentGraceDays ?? matchedDefault?.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
+        lateRepaymentFeePercent:
+          o.lateRepaymentFeePercent ?? matchedDefault?.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
+        lateRepaymentTerms:
+          o.lateRepaymentTerms ?? matchedDefault?.lateRepaymentTerms ?? DEFAULT_LATE_REPAYMENT_TERMS,
+        approvalCriteria:
+          o.approvalCriteria ?? matchedDefault?.approvalCriteria ?? DEFAULT_LOAN_APPROVAL_CRITERIA,
+        otherConditions:
+          o.otherConditions ?? matchedDefault?.otherConditions ?? 'Early repayment permitted with zero penalty.',
+      };
+    });
+
+    const mergedSettings: PlatformSettings = {
+      ...DEFAULT_SETTINGS,
+      ...(parsed.settings || {}),
+    };
+    if (
+      parsed.settings &&
+      (parsed.settings.minLoanAmountUSD === undefined || parsed.settings.minLoanAmountUSD === 500)
+    ) {
+      mergedSettings.minLoanAmountUSD = DEFAULT_MIN_LOAN_USD;
+      migrated = true;
+    }
+    if (
+      parsed.settings &&
+      (parsed.settings.maxLoanAmountUSD === undefined ||
+        parsed.settings.maxLoanAmountUSD === 50000 ||
+        parsed.settings.maxLoanAmountUSD === 5000000)
+    ) {
+      mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
+      migrated = true;
+    }
+
+    const baseWallets =
+      Array.isArray(parsed.wallets) && parsed.wallets.length > 0
+        ? parsed.wallets.map((w) => {
+            const matchedDefault = INITIAL_WALLETS.find((def) => def.id === w.id);
+            if (
+              matchedDefault &&
+              LEGACY_SEED_WALLET_ADDRESSES.has(w.address) &&
+              w.address !== matchedDefault.address
+            ) {
+              migrated = true;
+              return {
+                ...w,
+                address: matchedDefault.address,
+                updatedAt: new Date().toISOString(),
+              };
+            }
+            return w;
+          })
+        : [...INITIAL_WALLETS];
+    for (const defWallet of INITIAL_WALLETS) {
+      if (!baseWallets.some((w) => w.currency === defWallet.currency && w.network === defWallet.network)) {
+        baseWallets.push(defWallet);
+        migrated = true;
+      }
+    }
+
+    const referralsList: ReferralRecord[] = Array.isArray(parsed.referrals) ? [...parsed.referrals] : [];
+    const commissionsList: ReferralCommissionRecord[] = Array.isArray(parsed.referralCommissions)
+      ? [...parsed.referralCommissions]
+      : [];
+
+    const seenCodes = new Set<string>();
+    for (const u of cleanUsers) {
+      let code = normalizeReferralCodeInput(u.ownReferralCode) || generateOwnReferralCode(u.customerId);
+      if (seenCodes.has(code)) {
+        code = generateOwnReferralCode(u.customerId, u.id);
+      }
+      seenCodes.add(code);
+      if (u.ownReferralCode !== code) {
+        u.ownReferralCode = code;
+        migrated = true;
+      }
+    }
+
+    for (const u of cleanUsers) {
+      if (u.role !== 'CLIENT') continue;
+      const alreadyRecorded = referralsList.some((r) => r.refereeCustomerId === u.customerId);
+      if (!alreadyRecorded && (u.referredByCode || u.referralCode)) {
+        const lookupCode = normalizeReferralCodeInput(u.referredByCode || u.referralCode);
+        const referrer = cleanUsers.find(
+          (cand) =>
+            cand.id !== u.id &&
+            cand.customerId !== u.customerId &&
+            cand.email.toLowerCase() !== u.email.toLowerCase() &&
+            (cand.ownReferralCode?.toUpperCase() === lookupCode ||
+              cand.customerId.toUpperCase() === lookupCode ||
+              `AETH-${cand.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}` === lookupCode ||
+              `HSBC-${cand.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}` === lookupCode)
+        );
+        if (referrer && referrer.ownReferralCode) {
+          const isVerified = Boolean(u.isVerified || u.kycStatus === 'VERIFIED');
+          u.referredBy = referrer.customerId;
+          u.referredByUserId = referrer.id;
+          u.referredByCustomerId = referrer.customerId;
+          u.referredByCode = referrer.ownReferralCode;
+          const masked = maskReferralEmail(u.email);
+          referralsList.push({
+            id: generateId('ref'),
+            referrerUserId: referrer.id,
+            referrerCustomerId: referrer.customerId,
+            referrerCode: referrer.ownReferralCode,
+            refereeUserId: u.id,
+            refereeCustomerId: u.customerId,
+            refereeName: u.fullName,
+            refereeIdentifier: masked ? `${u.customerId} · ${masked}` : u.customerId,
+            registeredAt: u.createdAt,
+            verificationStatus: isVerified ? 'VERIFIED' : 'PENDING',
+            verifiedAt: isVerified ? u.kycDetails?.verifiedAt || u.createdAt : undefined,
+            investmentStatus: 'NONE',
+            totalInvestedUSD: 0,
+            totalProfitGeneratedUSD: 0,
+            commissionEarnedUSD: 0,
+            createdAt: u.createdAt,
+            updatedAt: new Date().toISOString(),
+          });
+          migrated = true;
+        }
+      }
+    }
+
+    const rawInvestments: Investment[] = Array.isArray(parsed.investments) ? parsed.investments : [];
+    for (const ref of referralsList) {
+      const referee = cleanUsers.find((u) => u.customerId === ref.refereeCustomerId);
+      if (referee) {
+        const verified = Boolean(referee.isVerified || referee.kycStatus === 'VERIFIED');
+        const expectedStatus = verified ? 'VERIFIED' : 'PENDING';
+        if (ref.verificationStatus !== expectedStatus) {
+          ref.verificationStatus = expectedStatus;
+          ref.verifiedAt = verified
+            ? ref.verifiedAt || referee.kycDetails?.verifiedAt || new Date().toISOString()
+            : undefined;
+          migrated = true;
+        }
+      }
+      const refInvs = rawInvestments.filter((i) => i.customerId === ref.refereeCustomerId);
+      const invStatus: ReferralRecord['investmentStatus'] = refInvs.some((i) => i.status === 'ACTIVE')
+        ? 'ACTIVE'
+        : refInvs.length > 0
+        ? 'MATURED'
+        : 'NONE';
+      if (ref.investmentStatus !== invStatus) {
+        ref.investmentStatus = invStatus;
+        migrated = true;
+      }
+    }
+
+    for (const u of cleanUsers) {
+      const verifiedCount = referralsList.filter(
+        (r) => r.referrerCustomerId === u.customerId && r.verificationStatus === 'VERIFIED'
+      ).length;
+      if (u.fintechState && u.fintechState.referralsCount !== verifiedCount) {
+        u.fintechState.referralsCount = verifiedCount;
+        migrated = true;
+      }
+      const earnedSum = round2(
+        commissionsList
+          .filter((c) => c.referrerCustomerId === u.customerId)
+          .reduce((sum, c) => sum + c.commissionUSD, 0)
+      );
+      if ((u.referralEarningsUSD ?? 0) !== earnedSum) {
+        u.referralEarningsUSD = earnedSum;
+        migrated = true;
+      }
+    }
+
+    const loadedThreads: SupportThread[] = Array.isArray(parsed.supportThreads)
+      ? [...parsed.supportThreads]
+      : [];
+    const loadedMessages: SupportMessage[] = Array.isArray(parsed.supportMessages)
+      ? [...parsed.supportMessages]
+      : [];
+
+    for (const msg of loadedMessages) {
+      const cid = msg.customerId || msg.threadId;
+      if (!cid) continue;
+      if (!loadedThreads.some((t) => t.customerId === cid || t.id === msg.threadId)) {
+        const matchedUser = cleanUsers.find((u) => u.customerId === cid || u.id === msg.userId);
+        const relatedMsgs = loadedMessages
+          .filter((m) => m.customerId === cid || m.threadId === msg.threadId)
+          .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+        const latestMsg = relatedMsgs[relatedMsgs.length - 1] || msg;
+        const unreadAdmin = relatedMsgs.filter((m) => m.senderRole === 'CLIENT' && !m.readByAdmin).length;
+        const unreadClient = relatedMsgs.filter((m) => m.senderRole === 'ADMIN' && !m.readByClient).length;
+        loadedThreads.push({
+          id: matchedUser?.customerId || cid,
+          userId: matchedUser?.id || msg.userId || cid,
+          customerId: matchedUser?.customerId || cid,
+          clientName: matchedUser?.fullName || msg.senderName || 'Client Account',
+          clientEmail: matchedUser?.email || '',
+          lastMessagePreview: (latestMsg.body || '').slice(0, 180),
+          lastMessageSenderRole: latestMsg.senderRole === 'ADMIN' ? 'ADMIN' : 'CLIENT',
+          lastMessageAt: latestMsg.createdAt,
+          unreadByAdminCount: unreadAdmin,
+          unreadByClientCount: unreadClient,
+          createdAt: relatedMsgs[0]?.createdAt || msg.createdAt,
+          updatedAt: latestMsg.createdAt,
+        });
+        migrated = true;
+      }
+    }
+
+    const db: DatabaseSchema = {
+      dbVersion: typeof parsed.dbVersion === 'number' && parsed.dbVersion >= 1 ? parsed.dbVersion : 1,
+      users: cleanUsers,
+      wallets: baseWallets,
+      deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
+      investmentPlans:
+        Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
+          ? parsed.investmentPlans
+          : DEFAULT_INVESTMENT_PLANS,
+      investments: rawInvestments,
+      withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
+      withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
+      loanOffers: normalizedOffers,
+      loans: Array.isArray(parsed.loans) ? parsed.loans : [],
+      loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
+      transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
+      miningPackages:
+        Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0
+          ? parsed.miningPackages
+          : DEFAULT_MINING_PACKAGES,
+      miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
+      ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
+      settings: mergedSettings,
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
+      supportThreads: loadedThreads,
+      supportMessages: loadedMessages,
+      referrals: referralsList,
+      referralCommissions: commissionsList,
+      appReviews:
+        Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
+          ? parsed.appReviews
+          : DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
+      appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
+      passwordResetTokens: Array.isArray(parsed.passwordResetTokens)
+        ? parsed.passwordResetTokens
+        : [],
+      appStats:
+        parsed.appStats && typeof parsed.appStats === 'object'
+          ? {
+              downloadsCount: Math.max(0, Number(parsed.appStats.downloadsCount) || 0),
+              downloadTokens: Array.isArray(parsed.appStats.downloadTokens)
+                ? parsed.appStats.downloadTokens.slice(-5000)
+                : [],
+              updatedAt: parsed.appStats.updatedAt || new Date().toISOString(),
+            }
+          : {
+              downloadsCount: 0,
+              downloadTokens: [],
+              updatedAt: new Date().toISOString(),
+            },
+    };
+
+    return { db, migrated };
   }
 
   private loadData(): DatabaseSchema {
@@ -369,384 +992,7 @@ class StorageEngine {
         Array.isArray(parsed?.supportMessages));
 
     if (parsed && hasExistingRecords) {
-      let migrated = false;
-      const superAdminEmail = getConfiguredSuperAdminEmail();
-      const rawUsers = Array.isArray(parsed.users) ? parsed.users : [];
-      const cleanUsers: StoredUserRecord[] = rawUsers.map((u) => {
-        const { fintechState, ...rest } = u;
-        const normalizedEmail = (rest.email || '').trim().toLowerCase();
-        if (normalizedEmail !== rest.email) {
-          migrated = true;
-        }
-        let nextRecord: StoredUserRecord = { ...rest, email: normalizedEmail };
-        const normalizedVerified = Boolean(rest.isVerified ?? rest.kycStatus === 'VERIFIED');
-        if (rest.isVerified !== normalizedVerified) {
-          migrated = true;
-        }
-        nextRecord.isVerified = normalizedVerified;
-
-        // Migrate legacy or unclaimed admin seed to configured Super Admin permanent credentials
-        if (
-          nextRecord.role === 'ADMIN' &&
-          nextRecord.email.trim().toLowerCase() === LEGACY_SEED_ADMIN_EMAIL
-        ) {
-          nextRecord = {
-            ...nextRecord,
-            fullName: 'Super Administrator',
-            email: superAdminEmail,
-            phone: '',
-            salt: PERMANENT_ADMIN_SALT,
-            passwordHash: PERMANENT_ADMIN_HASH,
-            passwordUnclaimed: false,
-            passwordRotated: false,
-          };
-          migrated = true;
-        } else if (
-          nextRecord.role === 'ADMIN' &&
-          nextRecord.email.trim().toLowerCase() === superAdminEmail &&
-          (nextRecord.passwordUnclaimed ||
-            !nextRecord.passwordHash ||
-            (!nextRecord.passwordHash.startsWith('$2') && !nextRecord.salt))
-        ) {
-          nextRecord = {
-            ...nextRecord,
-            salt: PERMANENT_ADMIN_SALT,
-            passwordHash: PERMANENT_ADMIN_HASH,
-            passwordUnclaimed: false,
-            passwordRotated: false,
-          };
-          migrated = true;
-        } else if (
-          nextRecord.role === 'ADMIN' &&
-          nextRecord.email.trim().toLowerCase() !== superAdminEmail
-        ) {
-          nextRecord.role = 'CLIENT';
-          migrated = true;
-        }
-
-        const cleanSnapshot: FintechSnapshot | undefined = fintechState
-          ? {
-              sampleBalanceUSDT: fintechState.sampleBalanceUSDT ?? 0,
-              investedBalanceUSDT: fintechState.investedBalanceUSDT ?? 0,
-              aethelBalance: fintechState.aethelBalance ?? 0,
-              referralsCount: fintechState.referralsCount ?? 0,
-              miningActive: Boolean(fintechState.miningActive),
-              miningStartedAt:
-                typeof fintechState.miningStartedAt === 'number' ? fintechState.miningStartedAt : null,
-              miningLastCheckpointAt:
-                typeof fintechState.miningLastCheckpointAt === 'number'
-                  ? fintechState.miningLastCheckpointAt
-                  : null,
-              miningSessionEarnedAethel:
-                typeof fintechState.miningSessionEarnedAethel === 'number'
-                  ? fintechState.miningSessionEarnedAethel
-                  : 0,
-              miningPackageId: fintechState.miningPackageId || 'mp-standard',
-            }
-          : undefined;
-        return {
-          ...nextRecord,
-          ...(cleanSnapshot ? { fintechState: cleanSnapshot } : {}),
-        };
-      });
-
-      if (!cleanUsers.some((u) => u.role === 'ADMIN' && u.email.toLowerCase() === superAdminEmail)) {
-        cleanUsers.unshift({
-          id: 'usr-admin-01',
-          customerId: 'ADM-001',
-          fullName: 'Super Administrator',
-          email: superAdminEmail,
-          phone: '',
-          country: 'United Kingdom',
-          role: 'ADMIN',
-          kycStatus: 'VERIFIED',
-          isVerified: true,
-          status: 'ACTIVE',
-          twoFactorEnabled: true,
-          createdAt: '2026-01-10T08:00:00.000Z',
-          salt: PERMANENT_ADMIN_SALT,
-          passwordHash: PERMANENT_ADMIN_HASH,
-          passwordUnclaimed: false,
-          passwordRotated: false,
-        });
-        migrated = true;
-      }
-
-      const rawOffers =
-        Array.isArray(parsed.loanOffers) && parsed.loanOffers.length > 0
-          ? parsed.loanOffers
-          : DEFAULT_LOAN_OFFERS;
-      const normalizedOffers: LoanOffer[] = rawOffers.map((o) => {
-        const matchedDefault = DEFAULT_LOAN_OFFERS.find((d) => d.id === o.id);
-        const needsBoundsMigration =
-          (o.id === 'loan-flex-credit' && (o.minLoanUSD === 500 || o.maxLoanUSD === 100000)) ||
-          (o.id === 'loan-portfolio-bridge' && (o.minLoanUSD === 500 || o.maxLoanUSD === 5000000 || o.maxLoanUSD === 50000));
-        if (
-          o.collateralSmallPercent !== undefined &&
-          o.collateralLargePercent !== undefined &&
-          o.lateRepaymentTerms !== undefined &&
-          !needsBoundsMigration
-        ) {
-          return o;
-        }
-        migrated = true;
-        return {
-          ...o,
-          name: o.id === 'loan-flex-credit' && o.name === 'Personal Liquidity Line' ? 'Secured Flex Credit' : o.id === 'loan-portfolio-bridge' && o.name === 'Portfolio Collateral Credit' ? 'Institutional Liquidity Credit' : o.name,
-          description: needsBoundsMigration && matchedDefault ? matchedDefault.description : o.description,
-          minLoanUSD: needsBoundsMigration && matchedDefault ? matchedDefault.minLoanUSD : o.minLoanUSD < DEFAULT_MIN_LOAN_USD ? DEFAULT_MIN_LOAN_USD : o.minLoanUSD,
-          maxLoanUSD: needsBoundsMigration && matchedDefault ? matchedDefault.maxLoanUSD : o.maxLoanUSD,
-          durationOptionsMonths: o.id === 'loan-portfolio-bridge' && o.durationOptionsMonths.length === 4 ? [6, 12, 18, 24, 36] : o.durationOptionsMonths,
-          requiresCollateral: o.requiresCollateral ?? true,
-          collateralSmallPercent: o.collateralSmallPercent ?? matchedDefault?.collateralSmallPercent ?? DEFAULT_COLLATERAL_SMALL_PERCENT,
-          collateralLargePercent: o.collateralLargePercent ?? matchedDefault?.collateralLargePercent ?? DEFAULT_COLLATERAL_LARGE_PERCENT,
-          collateralThresholdUSD: o.collateralThresholdUSD ?? matchedDefault?.collateralThresholdUSD ?? DEFAULT_COLLATERAL_THRESHOLD_USD,
-          minRequiredTransactions: o.minRequiredTransactions ?? matchedDefault?.minRequiredTransactions ?? DEFAULT_MIN_LOAN_TRANSACTIONS,
-          minTransactionVolumeUSD: o.minTransactionVolumeUSD ?? matchedDefault?.minTransactionVolumeUSD ?? 0,
-          lateRepaymentGraceDays: o.lateRepaymentGraceDays ?? matchedDefault?.lateRepaymentGraceDays ?? DEFAULT_LATE_REPAYMENT_GRACE_DAYS,
-          lateRepaymentFeePercent: o.lateRepaymentFeePercent ?? matchedDefault?.lateRepaymentFeePercent ?? DEFAULT_LATE_REPAYMENT_FEE_PERCENT,
-          lateRepaymentTerms: o.lateRepaymentTerms ?? matchedDefault?.lateRepaymentTerms ?? DEFAULT_LATE_REPAYMENT_TERMS,
-          approvalCriteria: o.approvalCriteria ?? matchedDefault?.approvalCriteria ?? DEFAULT_LOAN_APPROVAL_CRITERIA,
-          otherConditions: o.otherConditions ?? matchedDefault?.otherConditions ?? 'Early repayment permitted with zero penalty.',
-        };
-      });
-
-      const mergedSettings: PlatformSettings = {
-        ...DEFAULT_SETTINGS,
-        ...(parsed.settings || {}),
-      };
-      if (parsed.settings && (parsed.settings.minLoanAmountUSD === undefined || parsed.settings.minLoanAmountUSD === 500)) {
-        mergedSettings.minLoanAmountUSD = DEFAULT_MIN_LOAN_USD;
-        migrated = true;
-      }
-      if (parsed.settings && (parsed.settings.maxLoanAmountUSD === undefined || parsed.settings.maxLoanAmountUSD === 50000 || parsed.settings.maxLoanAmountUSD === 5000000)) {
-        mergedSettings.maxLoanAmountUSD = DEFAULT_MAX_LOAN_USD;
-        migrated = true;
-      }
-
-      const baseWallets =
-        Array.isArray(parsed.wallets) && parsed.wallets.length > 0
-          ? parsed.wallets.map((w) => {
-              const matchedDefault = INITIAL_WALLETS.find((def) => def.id === w.id);
-              if (
-                matchedDefault &&
-                LEGACY_SEED_WALLET_ADDRESSES.has(w.address) &&
-                w.address !== matchedDefault.address
-              ) {
-                migrated = true;
-                return {
-                  ...w,
-                  address: matchedDefault.address,
-                  updatedAt: new Date().toISOString(),
-                };
-              }
-              return w;
-            })
-          : [...INITIAL_WALLETS];
-      for (const defWallet of INITIAL_WALLETS) {
-        if (!baseWallets.some((w) => w.currency === defWallet.currency && w.network === defWallet.network)) {
-          baseWallets.push(defWallet);
-          migrated = true;
-        }
-      }
-
-      const referralsList: ReferralRecord[] = Array.isArray(parsed.referrals) ? [...parsed.referrals] : [];
-      const commissionsList: ReferralCommissionRecord[] = Array.isArray(parsed.referralCommissions)
-        ? [...parsed.referralCommissions]
-        : [];
-
-      const seenCodes = new Set<string>();
-      for (const u of cleanUsers) {
-        let code = normalizeReferralCodeInput(u.ownReferralCode) || generateOwnReferralCode(u.customerId);
-        if (seenCodes.has(code)) {
-          code = generateOwnReferralCode(u.customerId, u.id);
-        }
-        seenCodes.add(code);
-        if (u.ownReferralCode !== code) {
-          u.ownReferralCode = code;
-          migrated = true;
-        }
-      }
-
-      // Preserve any existing valid referral relationship if user had referredByCode/referralCode but no ReferralRecord yet
-      for (const u of cleanUsers) {
-        if (u.role !== 'CLIENT') continue;
-        const alreadyRecorded = referralsList.some((r) => r.refereeCustomerId === u.customerId);
-        if (!alreadyRecorded && (u.referredByCode || u.referralCode)) {
-          const lookupCode = normalizeReferralCodeInput(u.referredByCode || u.referralCode);
-          const referrer = cleanUsers.find(
-            (cand) =>
-              cand.id !== u.id &&
-              cand.customerId !== u.customerId &&
-              cand.email.toLowerCase() !== u.email.toLowerCase() &&
-              (cand.ownReferralCode?.toUpperCase() === lookupCode ||
-                cand.customerId.toUpperCase() === lookupCode ||
-                `HSBC-${cand.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}` === lookupCode)
-          );
-          if (referrer && referrer.ownReferralCode) {
-            const isVerified = Boolean(u.isVerified || u.kycStatus === 'VERIFIED');
-            u.referredBy = referrer.customerId;
-            u.referredByUserId = referrer.id;
-            u.referredByCustomerId = referrer.customerId;
-            u.referredByCode = referrer.ownReferralCode;
-            const masked = maskReferralEmail(u.email);
-            referralsList.push({
-              id: generateId('ref'),
-              referrerUserId: referrer.id,
-              referrerCustomerId: referrer.customerId,
-              referrerCode: referrer.ownReferralCode,
-              refereeUserId: u.id,
-              refereeCustomerId: u.customerId,
-              refereeName: u.fullName,
-              refereeIdentifier: masked ? `${u.customerId} · ${masked}` : u.customerId,
-              registeredAt: u.createdAt,
-              verificationStatus: isVerified ? 'VERIFIED' : 'PENDING',
-              verifiedAt: isVerified ? u.kycDetails?.verifiedAt || u.createdAt : undefined,
-              investmentStatus: 'NONE',
-              totalInvestedUSD: 0,
-              totalProfitGeneratedUSD: 0,
-              commissionEarnedUSD: 0,
-              createdAt: u.createdAt,
-              updatedAt: new Date().toISOString(),
-            });
-            migrated = true;
-          }
-        }
-      }
-
-      const rawInvestments: Investment[] = Array.isArray(parsed.investments) ? parsed.investments : [];
-      for (const ref of referralsList) {
-        const referee = cleanUsers.find((u) => u.customerId === ref.refereeCustomerId);
-        if (referee) {
-          const verified = Boolean(referee.isVerified || referee.kycStatus === 'VERIFIED');
-          const expectedStatus = verified ? 'VERIFIED' : 'PENDING';
-          if (ref.verificationStatus !== expectedStatus) {
-            ref.verificationStatus = expectedStatus;
-            ref.verifiedAt = verified ? ref.verifiedAt || referee.kycDetails?.verifiedAt || new Date().toISOString() : undefined;
-            migrated = true;
-          }
-        }
-        const refInvs = rawInvestments.filter((i) => i.customerId === ref.refereeCustomerId);
-        const invStatus: ReferralRecord['investmentStatus'] = refInvs.some((i) => i.status === 'ACTIVE')
-          ? 'ACTIVE'
-          : refInvs.length > 0
-          ? 'MATURED'
-          : 'NONE';
-        if (ref.investmentStatus !== invStatus) {
-          ref.investmentStatus = invStatus;
-          migrated = true;
-        }
-      }
-
-      for (const u of cleanUsers) {
-        const verifiedCount = referralsList.filter(
-          (r) => r.referrerCustomerId === u.customerId && r.verificationStatus === 'VERIFIED'
-        ).length;
-        if (u.fintechState && u.fintechState.referralsCount !== verifiedCount) {
-          u.fintechState.referralsCount = verifiedCount;
-          migrated = true;
-        }
-        const earnedSum = round2(
-          commissionsList
-            .filter((c) => c.referrerCustomerId === u.customerId)
-            .reduce((sum, c) => sum + c.commissionUSD, 0)
-        );
-        if ((u.referralEarningsUSD ?? 0) !== earnedSum) {
-          u.referralEarningsUSD = earnedSum;
-          migrated = true;
-        }
-      }
-
-      const loadedThreads: SupportThread[] = Array.isArray(parsed.supportThreads)
-        ? [...parsed.supportThreads]
-        : [];
-      const loadedMessages: SupportMessage[] = Array.isArray(parsed.supportMessages)
-        ? [...parsed.supportMessages]
-        : [];
-
-      // Ensure any persisted support messages without a thread entry retain their thread
-      for (const msg of loadedMessages) {
-        const cid = msg.customerId || msg.threadId;
-        if (!cid) continue;
-        if (!loadedThreads.some((t) => t.customerId === cid || t.id === msg.threadId)) {
-          const matchedUser = cleanUsers.find((u) => u.customerId === cid || u.id === msg.userId);
-          const relatedMsgs = loadedMessages
-            .filter((m) => m.customerId === cid || m.threadId === msg.threadId)
-            .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-          const latestMsg = relatedMsgs[relatedMsgs.length - 1] || msg;
-          const unreadAdmin = relatedMsgs.filter(
-            (m) => m.senderRole === 'CLIENT' && !m.readByAdmin
-          ).length;
-          const unreadClient = relatedMsgs.filter(
-            (m) => m.senderRole === 'ADMIN' && !m.readByClient
-          ).length;
-          loadedThreads.push({
-            id: matchedUser?.customerId || cid,
-            userId: matchedUser?.id || msg.userId || cid,
-            customerId: matchedUser?.customerId || cid,
-            clientName: matchedUser?.fullName || msg.senderName || 'Client Account',
-            clientEmail: matchedUser?.email || '',
-            lastMessagePreview: (latestMsg.body || '').slice(0, 180),
-            lastMessageSenderRole: latestMsg.senderRole === 'ADMIN' ? 'ADMIN' : 'CLIENT',
-            lastMessageAt: latestMsg.createdAt,
-            unreadByAdminCount: unreadAdmin,
-            unreadByClientCount: unreadClient,
-            createdAt: relatedMsgs[0]?.createdAt || msg.createdAt,
-            updatedAt: latestMsg.createdAt,
-          });
-          migrated = true;
-        }
-      }
-
-      const db: DatabaseSchema = {
-        users: cleanUsers,
-        wallets: baseWallets,
-        deposits: Array.isArray(parsed.deposits) ? parsed.deposits : [],
-        investmentPlans:
-          Array.isArray(parsed.investmentPlans) && parsed.investmentPlans.length > 0
-            ? parsed.investmentPlans
-            : DEFAULT_INVESTMENT_PLANS,
-        investments: rawInvestments,
-        withdrawalMethods: Array.isArray(parsed.withdrawalMethods) ? parsed.withdrawalMethods : [],
-        withdrawals: Array.isArray(parsed.withdrawals) ? parsed.withdrawals : [],
-        loanOffers: normalizedOffers,
-        loans: Array.isArray(parsed.loans) ? parsed.loans : [],
-        loanRepayments: Array.isArray(parsed.loanRepayments) ? parsed.loanRepayments : [],
-        transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
-        miningPackages:
-          Array.isArray(parsed.miningPackages) && parsed.miningPackages.length > 0
-            ? parsed.miningPackages
-            : DEFAULT_MINING_PACKAGES,
-        miningLogs: Array.isArray(parsed.miningLogs) ? parsed.miningLogs : [],
-        ledger: Array.isArray(parsed.ledger) ? parsed.ledger : [],
-        settings: mergedSettings,
-        notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
-        auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : [],
-        supportThreads: loadedThreads,
-        supportMessages: loadedMessages,
-        referrals: referralsList,
-        referralCommissions: commissionsList,
-        appReviews:
-          Array.isArray(parsed.appReviews) && parsed.appReviews.length > 0
-            ? parsed.appReviews
-            : DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
-        appReviewVotes: Array.isArray(parsed.appReviewVotes) ? parsed.appReviewVotes : [],
-        appStats:
-          parsed.appStats && typeof parsed.appStats === 'object'
-            ? {
-                downloadsCount: Math.max(0, Number(parsed.appStats.downloadsCount) || 0),
-                downloadTokens: Array.isArray(parsed.appStats.downloadTokens)
-                  ? parsed.appStats.downloadTokens.slice(-5000)
-                  : [],
-                updatedAt: parsed.appStats.updatedAt || new Date().toISOString(),
-              }
-            : {
-                downloadsCount: 0,
-                downloadTokens: [],
-                updatedAt: new Date().toISOString(),
-              },
-      };
-
+      const { db, migrated } = this.normalizeAndRepairDatabase(parsed);
       if (
         migrated ||
         !parsed.investmentPlans ||
@@ -791,17 +1037,18 @@ class StorageEngine {
       {
         id: 'aud-001',
         actorId: 'system',
-        actorEmail: 'system@hsbc.internal',
+        actorEmail: 'system@aethelgard.internal',
         actorRole: 'ADMIN',
         action: 'PLATFORM_INITIALIZATION',
         targetType: 'SYSTEM',
         targetId: 'AC-GENESIS',
-        details: 'Institutional banking & asset ledger booted with wallets, investment plans, loan offers, and mining packages.',
+        details: 'Institutional asset ledger booted with wallets, investment plans, loan offers, and mining packages.',
         timestamp: '2026-01-01T00:00:00.000Z',
       },
     ];
 
     const initialDb: DatabaseSchema = {
+      dbVersion: 1,
       users: [adminUser],
       wallets: INITIAL_WALLETS,
       deposits: [],
@@ -825,6 +1072,7 @@ class StorageEngine {
       referralCommissions: [],
       appReviews: DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
       appReviewVotes: [],
+      passwordResetTokens: [],
       appStats: {
         downloadsCount: 0,
         downloadTokens: [],
@@ -837,6 +1085,7 @@ class StorageEngine {
   }
 
   private saveData(data = this.data): void {
+    this.dirty = true;
     try {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -844,9 +1093,40 @@ class StorageEngine {
       const tmpFile = `${DB_FILE}.${process.pid}.tmp`;
       fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
       fs.renameSync(tmpFile, DB_FILE);
-    } catch (err) {
-      console.error('Failed writing db.json:', err);
+    } catch {
+      // Read-only filesystem on Vercel serverless is expected; Redis snapshot handles persistence
     }
+  }
+
+  public async persist(): Promise<void> {
+    this.saveData(this.data);
+    await writeDbSnapshot(this.data);
+
+    for (const email of this.pendingDeletedEmails) {
+      await redisDel(`user:email:${email}`).catch(() => {});
+    }
+    this.pendingDeletedEmails.clear();
+
+    for (const phone of this.pendingDeletedPhones) {
+      await redisDel(`user:phone:${phone}`).catch(() => {});
+    }
+    this.pendingDeletedPhones.clear();
+
+    for (const u of this.data.users) {
+      const cleanEmail = (u.email || '').trim().toLowerCase();
+      if (cleanEmail) {
+        const syncedSnapshot = this.buildRedisSyncSnapshot(u.customerId);
+        await redisSet(`user:email:${cleanEmail}`, {
+          ...u,
+          ...(syncedSnapshot || {}),
+        }).catch(() => {});
+      }
+      const cleanPhone = (u.phoneE164 || u.phone || '').trim();
+      if (cleanPhone && cleanEmail) {
+        await redisSet(`user:phone:${cleanPhone}`, cleanEmail).catch(() => {});
+      }
+    }
+    this.dirty = false;
   }
 
   private sanitizeUser(u: StoredUserRecord): User {
@@ -954,11 +1234,13 @@ class StorageEngine {
       if (cleanEmail && u.email.trim().toLowerCase() === cleanEmail) return false;
       const ownCode = u.ownReferralCode?.toUpperCase();
       const custCode = u.customerId.toUpperCase();
+      const prefixedAeth = `AETH-${u.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}`;
       const prefixedCust = `HSBC-${u.customerId.replace(/[^A-Z0-9]/gi, '').toUpperCase()}`;
       const prefixedRawCust = `HSBC-${custCode}`;
       return (
         ownCode === code ||
         custCode === code ||
+        prefixedAeth === code ||
         prefixedCust === code ||
         prefixedRawCust === code
       );
@@ -1139,7 +1421,7 @@ class StorageEngine {
 
     this.logAudit({
       actorId: 'system',
-      actorEmail: 'system@hsbc.internal',
+      actorEmail: 'system@aethelgard.internal',
       actorRole: 'ADMIN',
       action: 'REFERRAL_COMMISSION_CREDITED',
       targetType: 'REFERRAL_COMMISSION',
@@ -1258,15 +1540,28 @@ class StorageEngine {
       throw new Error(pwCheck.error || 'Password does not meet security requirements.');
     }
 
+    const emailKey = `user:email:${cleanEmail}`;
+    const phoneKey = `user:phone:${phoneNorm.e164}`;
+    const claimedEmail = await claimUniqueKey(emailKey, { pending: true, email: cleanEmail });
+    if (!claimedEmail) {
+      const err = new Error('This email address is already registered. Please sign in instead.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 409;
+      throw err;
+    }
+    const claimedPhone = await claimUniqueKey(phoneKey, cleanEmail);
+    if (!claimedPhone) {
+      await redisDel(emailKey).catch(() => {});
+      const err = new Error('This phone number is already registered to an existing account.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 409;
+      throw err;
+    }
+
     const passwordHash = await hashPasswordBcrypt(params.password);
-    const numericIndices = this.data.users
-      .map((u) => {
-        const match = u.customerId.match(/^CLT-(\d+)$/);
-        return match ? parseInt(match[1], 10) : 8920;
-      })
-      .filter((n) => Number.isFinite(n));
-    const nextNum = Math.max(8920, ...numericIndices) + 1;
-    const customerId = `CLT-${nextNum}`;
+    const customerId = this.allocateNextClientCustomerId();
     const userId = generateId('usr');
     let ownReferralCode = generateOwnReferralCode(customerId);
     if (this.data.users.some((u) => u.ownReferralCode === ownReferralCode)) {
@@ -1339,7 +1634,7 @@ class StorageEngine {
     this.addNotification({
       customerId: newUser.customerId,
       title: 'Identity Verification Required',
-      message: `Welcome to HSBC Capital (${newUser.customerId}). Complete your Identity Verification to unlock live trading, deposits, and withdrawals.`,
+      message: `Welcome to Aethelgard Capital (${newUser.customerId}). Complete your Identity Verification to unlock live investments, deposits, and withdrawals.`,
       type: 'SECURITY',
     });
 
@@ -1615,27 +1910,59 @@ class StorageEngine {
   public generateSessionToken(user: User): string {
     const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000;
     const payload = `${user.id}:${user.customerId}:${user.role}:${expiresAtMs}`;
-    const sign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
+    const secret = getCachedSessionSigningSecret();
+    const sign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     return Buffer.from(`${payload}:${sign}`).toString('base64url');
   }
 
   public verifySessionWithStatus(token: string): { user: User | null; blocked: boolean } {
     try {
-      const decoded = Buffer.from(token, 'base64url').toString('utf-8');
-      const parts = decoded.split(':');
-      if (parts.length < 5) return { user: null, blocked: false };
-      const [userId, customerId, role, expOrTimestamp, sign] = parts;
+      const secret = getCachedSessionSigningSecret();
+      let userRecord: StoredUserRecord | undefined;
 
-      const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}`;
-      const expectedSign = crypto.createHmac('sha256', SESSION_SIGNING_SECRET).update(payload).digest('hex');
-      if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
+      if (token.includes('.')) {
+        // Legacy JWT-like token compatibility from api/_lib/auth.js (payloadB64.sigB64)
+        const parts = token.split('.');
+        if (parts.length !== 2) return { user: null, blocked: false };
+        const [payloadB64, sigB64] = parts;
+        const expectedSig = crypto
+          .createHmac('sha256', secret)
+          .update(payloadB64)
+          .digest('base64url');
+        if (!timingSafeTextEqual(sigB64, expectedSig)) return { user: null, blocked: false };
+        const payload = JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf-8')) as {
+          sub?: string;
+          customerId?: string;
+          email?: string;
+          exp?: number;
+        };
+        if (!payload?.exp || Date.now() > Number(payload.exp)) {
+          return { user: null, blocked: false };
+        }
+        userRecord =
+          this.data.users.find(
+            (u) =>
+              (payload.email && u.email.toLowerCase() === payload.email.toLowerCase()) ||
+              (payload.sub && payload.customerId && u.id === payload.sub && u.customerId === payload.customerId)
+          ) || undefined;
+      } else {
+        const decoded = Buffer.from(token, 'base64url').toString('utf-8');
+        const parts = decoded.split(':');
+        if (parts.length < 5) return { user: null, blocked: false };
+        const [userId, customerId, role, expOrTimestamp, sign] = parts;
 
-      const expMs = Number(expOrTimestamp);
-      if (!Number.isFinite(expMs) || expMs < Date.now()) {
-        return { user: null, blocked: false };
+        const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}`;
+        const expectedSign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+        if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
+
+        const expMs = Number(expOrTimestamp);
+        if (!Number.isFinite(expMs) || expMs < Date.now()) {
+          return { user: null, blocked: false };
+        }
+
+        userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
       }
 
-      const userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
       if (!userRecord) return { user: null, blocked: false };
       if (userRecord.status === 'SUSPENDED') {
         return { user: null, blocked: true };
@@ -1664,7 +1991,7 @@ class StorageEngine {
       userRecord = {
         id: redisUser.id,
         customerId: redisUser.customerId,
-        fullName: redisUser.fullName || cleanEmail.split('@')[0] || 'HSBC Client',
+        fullName: redisUser.fullName || cleanEmail.split('@')[0] || 'Aethelgard Client',
         email: cleanEmail,
         phone: phoneNorm.valid ? phoneNorm.e164 : redisUser.phone || '',
         phoneE164: phoneNorm.valid ? phoneNorm.e164 : redisUser.phoneE164 || redisUser.phone || '',
@@ -1862,10 +2189,10 @@ class StorageEngine {
     };
   }
 
-  public updateClientProfile(
+  public async updateClientProfile(
     customerId: string,
     updates: { fullName?: string; phone?: string; country?: string; twoFactorEnabled?: boolean }
-  ): User {
+  ): Promise<User> {
     const user = this.findUserByCustomerId(customerId);
     if (!user) throw new Error('Account not found.');
     if (typeof updates.fullName === 'string' && updates.fullName.trim().length >= 2) {
@@ -1884,6 +2211,20 @@ class StorageEngine {
         err.statusCode = 409;
         throw err;
       }
+      const oldPhone = (user.phoneE164 || user.phone || '').trim();
+      if (oldPhone !== phoneNorm.e164) {
+        const claimed = await claimUniqueKey(`user:phone:${phoneNorm.e164}`, user.email);
+        if (!claimed) {
+          const err = new Error('This phone number is already registered to an existing account.') as Error & {
+            statusCode?: number;
+          };
+          err.statusCode = 409;
+          throw err;
+        }
+        if (oldPhone) {
+          this.pendingDeletedPhones.add(oldPhone);
+        }
+      }
       user.phone = phoneNorm.e164;
       user.phoneE164 = phoneNorm.e164;
     }
@@ -1897,9 +2238,71 @@ class StorageEngine {
     return this.sanitizeUser(user);
   }
 
-  public recordPasswordResetRequest(email: string): void {
-    const user = this.findUserByEmail(email);
+  public async recordPasswordResetRequest(email: string): Promise<void> {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const user = this.findUserByEmail(cleanEmail);
     if (!user) return;
+    if (user.status === 'SUSPENDED') return;
+
+    if (!this.data.passwordResetTokens) this.data.passwordResetTokens = [];
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    // Expire any previous unused tokens for this user
+    for (const tok of this.data.passwordResetTokens) {
+      if (tok.customerId === user.customerId && !tok.usedAt) {
+        tok.usedAt = nowIso;
+      }
+    }
+
+    const rawCode = crypto.randomBytes(5).toString('hex').toUpperCase().slice(0, 8);
+    const codeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+    const expiresAtMs = nowMs + 30 * 60 * 1000;
+
+    this.data.passwordResetTokens.push({
+      id: generateId('pwd'),
+      customerId: user.customerId,
+      email: user.email,
+      codeHash,
+      expiresAtMs,
+      createdAt: nowIso,
+    });
+    if (this.data.passwordResetTokens.length > 500) {
+      this.data.passwordResetTokens = this.data.passwordResetTokens.slice(-500);
+    }
+
+    // Best-effort email dispatch when provider env vars are configured
+    const resendApiKey = (process.env.RESEND_API_KEY || '').trim();
+    const resetWebhook = (process.env.PASSWORD_RESET_WEBHOOK_URL || '').trim();
+    if (resendApiKey) {
+      const fromEmail =
+        (process.env.RESEND_FROM_EMAIL || '').trim() || 'security@aethelgard.capital';
+      await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: fromEmail,
+          to: [user.email],
+          subject: 'Aethelgard Capital Password Recovery Code',
+          text: `Your Aethelgard Capital verification code is: ${rawCode}\n\nThis code expires in 30 minutes. If you did not request this, please contact support immediately.`,
+        }),
+      }).catch(() => {});
+    } else if (resetWebhook && user.role !== 'ADMIN') {
+      await fetch(resetWebhook, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: user.email,
+          customerId: user.customerId,
+          code: rawCode,
+          expiresInMinutes: 30,
+        }),
+      }).catch(() => {});
+    }
+
     this.logAudit({
       actorId: user.id,
       actorEmail: user.email,
@@ -1907,9 +2310,146 @@ class StorageEngine {
       action: 'PASSWORD_RESET_REQUESTED',
       targetType: 'AUTH',
       targetId: user.customerId,
-      details: `Credential recovery requested for ${user.customerId} (${user.email}).`,
+      details: `Credential recovery code issued for ${user.customerId} (${user.email}).`,
     });
     this.saveData();
+  }
+
+  public issueAdminRecoveryCode(
+    customerIdentifier: string,
+    actor: User
+  ): { customerId: string; email: string; code: string; expiresAt: string } {
+    const superEmail = getConfiguredSuperAdminEmail();
+    if (
+      actor.role !== 'ADMIN' ||
+      !timingSafeTextEqual(actor.email.trim().toLowerCase(), superEmail)
+    ) {
+      const err = new Error('Super Administrator authorization required.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const user = this.findUserByIdentifier(customerIdentifier);
+    if (!user || user.role !== 'CLIENT') {
+      throw new Error('Client account not found.');
+    }
+
+    if (!this.data.passwordResetTokens) this.data.passwordResetTokens = [];
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    for (const tok of this.data.passwordResetTokens) {
+      if (tok.customerId === user.customerId && !tok.usedAt) {
+        tok.usedAt = nowIso;
+      }
+    }
+
+    const rawCode = crypto.randomBytes(5).toString('hex').toUpperCase().slice(0, 8);
+    const codeHash = crypto.createHash('sha256').update(rawCode).digest('hex');
+    const expiresAtMs = nowMs + 30 * 60 * 1000;
+
+    this.data.passwordResetTokens.push({
+      id: generateId('pwd'),
+      customerId: user.customerId,
+      email: user.email,
+      codeHash,
+      expiresAtMs,
+      createdAt: nowIso,
+    });
+
+    this.logAudit({
+      actorId: actor.id,
+      actorEmail: actor.email,
+      actorRole: actor.role,
+      action: 'ADMIN_ISSUED_RECOVERY_CODE',
+      targetType: 'AUTH',
+      targetId: user.customerId,
+      details: `Administrator generated a single-use 30-minute recovery code for ${user.email}.`,
+    });
+    this.saveData();
+
+    return {
+      customerId: user.customerId,
+      email: user.email,
+      code: rawCode,
+      expiresAt: new Date(expiresAtMs).toISOString(),
+    };
+  }
+
+  public async resetPasswordWithCode(
+    email: string,
+    code: string,
+    newPassword: string
+  ): Promise<{ success: true }> {
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanCode = (code || '').trim().toUpperCase();
+    if (!cleanEmail || !cleanCode || !newPassword) {
+      throw new Error('Email address, recovery code, and new password are required.');
+    }
+
+    const pwCheck = validateStrongPassword(newPassword);
+    if (!pwCheck.valid) {
+      throw new Error(pwCheck.error || 'New password does not meet security requirements.');
+    }
+
+    const user = this.findUserByEmail(cleanEmail);
+    if (!user) {
+      const err = new Error('Invalid or expired recovery code.') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+    if (user.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const nowMs = Date.now();
+    const submittedHash = crypto.createHash('sha256').update(cleanCode).digest('hex');
+    const tokens = (this.data.passwordResetTokens || []).filter(
+      (t) =>
+        t.customerId === user.customerId &&
+        !t.usedAt &&
+        Number(t.expiresAtMs) >= nowMs
+    );
+
+    const matchedToken = tokens.find((t) => timingSafeTextEqual(t.codeHash, submittedHash));
+    if (!matchedToken) {
+      const err = new Error('Invalid or expired recovery code.') as Error & { statusCode?: number };
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const nowIso = new Date(nowMs).toISOString();
+    matchedToken.usedAt = nowIso;
+    user.passwordHash = await hashPasswordBcrypt(newPassword);
+    user.salt = '';
+    user.passwordUnclaimed = false;
+    user.updatedAt = nowIso;
+
+    this.addNotification({
+      customerId: user.customerId,
+      title: 'Password Reset Completed',
+      message: 'Your account password was successfully updated using a verified recovery code.',
+      type: 'SECURITY',
+    });
+
+    this.logAudit({
+      actorId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      action: 'PASSWORD_RESET_COMPLETED',
+      targetType: 'AUTH',
+      targetId: user.customerId,
+      details: `Completed password recovery for ${user.customerId} (${user.email}).`,
+    });
+
+    this.saveData();
+    return { success: true };
   }
 
   public getUserFintechState(customerId: string): FintechSnapshot {
@@ -2095,6 +2635,13 @@ class StorageEngine {
     }
 
     this.data.users.splice(idx, 1);
+    if (target.email) {
+      this.pendingDeletedEmails.add(target.email.trim().toLowerCase());
+    }
+    const targetPhone = (target.phoneE164 || target.phone || '').trim();
+    if (targetPhone) {
+      this.pendingDeletedPhones.add(targetPhone);
+    }
     this.data.notifications = this.data.notifications.filter((n) => n.customerId !== target.customerId);
     this.data.withdrawalMethods = this.data.withdrawalMethods.filter((m) => m.customerId !== target.customerId);
     this.data.supportThreads = this.data.supportThreads.filter((t) => t.customerId !== target.customerId);
@@ -2226,7 +2773,7 @@ class StorageEngine {
 
     const amount = round4(params.amountAethel);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
-      throw new Error('Mining coin adjustment amount must be a valid positive HSBC value.');
+      throw new Error('Mining coin adjustment amount must be a valid positive AETHEL value.');
     }
 
     const cleanDesc = (params.description || '').trim().slice(0, 300);
@@ -2276,7 +2823,7 @@ class StorageEngine {
       id: generateId('mlog'),
       customerId: user.customerId,
       packageId: 'admin-mining-credit',
-      packageName: 'Admin Mining Coin Credit',
+      packageName: 'Admin Mining Point Credit',
       durationSeconds: 0,
       aethelEarned: amount,
       usdtEquivalent: usdtEq,
@@ -2292,10 +2839,12 @@ class StorageEngine {
       balanceAfterAethel: newBalanceAethel,
     };
 
+    this.data.miningLogs.push(miningLog);
+
     this.addNotification({
       customerId: user.customerId,
-      title: 'Mining Coin Credit Applied',
-      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} HSBC has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
+      title: 'Mining Points Credit Applied',
+      message: `+${amount.toLocaleString(undefined, { maximumFractionDigits: 4 })} AETHEL has been credited to your Mining Balance. ${cleanDesc} (Ref: ${referenceNumber}).`,
       type: 'MINING',
     });
 
@@ -2306,7 +2855,7 @@ class StorageEngine {
       action: 'MINING_BALANCE_ADJUSTED',
       targetType: 'CLIENT',
       targetId: user.customerId,
-      details: `Credited +${amount.toFixed(4)} HSBC (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} HSBC. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ''}`,
+      details: `Credited +${amount.toFixed(4)} AETHEL (${referenceNumber}). Previous: ${previousBalanceAethel.toFixed(4)} -> New: ${newBalanceAethel.toFixed(4)} AETHEL. Description: ${cleanDesc}.${cleanIdem ? ` [${cleanIdem}]` : ''}`,
     });
 
     this.saveData();
@@ -2560,7 +3109,7 @@ class StorageEngine {
       userId: user.id,
       customerId: user.customerId,
       senderId: actor.id,
-      senderName: actor.fullName || 'HSBC Support',
+      senderName: actor.fullName || 'Aethelgard Support',
       senderRole: 'ADMIN',
       body: cleanBody,
       readByAdmin: true,
@@ -2573,7 +3122,7 @@ class StorageEngine {
     this.addNotification({
       customerId: user.customerId,
       title: 'Support Desk Reply',
-      message: `HSBC Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
+      message: `Aethelgard Support replied: "${cleanBody.slice(0, 90)}${cleanBody.length > 90 ? '...' : ''}"`,
       type: 'SYSTEM',
     });
 
@@ -3270,7 +3819,7 @@ class StorageEngine {
       throw new Error('Complete your Identity Verification to unlock live trading and investments.');
     }
     if (!termsAccepted) {
-      throw new Error('You must review and accept the HSBC Investment Agreement.');
+      throw new Error('You must review and accept the Aethelgard Investment Agreement.');
     }
     if (!this.data.settings.legalTermsApproved) {
       throw new Error('Investment activation is temporarily suspended pending regulatory review.');
@@ -3882,7 +4431,7 @@ class StorageEngine {
 
       loan.collateralMethod = 'BALANCE_PLEDGE';
       loan.collateralAsset = 'USD_BALANCE';
-      loan.collateralNetwork = 'HSBC Custody Reserve';
+      loan.collateralNetwork = 'Aethelgard Custody Reserve';
       loan.collateralWalletAddress = 'INTERNAL_SEGREGATED_CUSTODY';
       loan.collateralTxHash = undefined;
       loan.collateralProofNote = params.proofNote?.trim().slice(0, 300) || 'Pledged from verified Available Balance';
@@ -4421,7 +4970,7 @@ class StorageEngine {
       this.findUserByCustomerId(clean) || this.findUserByEmail(clean);
 
     if (!target) {
-      throw new Error('No registered HSBC account matches that Account ID or email.');
+      throw new Error('No registered Aethelgard account matches that Account ID or email.');
     }
     if (target.customerId === senderCustomerId) {
       throw new Error('You cannot transfer funds to your own account.');
@@ -4998,6 +5547,7 @@ class StorageEngine {
         fsState.miningStartedAt = null;
         fsState.miningLastCheckpointAt = null;
         fsState.miningSessionEarnedAethel = 0;
+        fsState.activeMiningSessionId = undefined;
         this.saveData();
       }
       return this.buildPersistentMiningStatus(userRecord, nowMs);
@@ -5031,10 +5581,43 @@ class StorageEngine {
 
     const cycleExpired = nowMs >= cycleEndMs;
     if (stopSession || cycleExpired) {
+      const startedMs = fsState.miningStartedAt;
+      const endedMs = cycleExpired ? cycleEndMs : effectiveNowMs;
+      const durationSeconds = Math.max(0, Math.min(CYCLE_DURATION_SECONDS, Math.floor((endedMs - startedMs) / 1000)));
+      const sessionEarned = round4(alreadyCredited);
+      const idempotencyKey =
+        fsState.activeMiningSessionId || `cycle:${userRecord.customerId}:${startedMs}`;
+
+      const alreadyLogged = this.data.miningLogs.some(
+        (m) => m.idempotencyKey && m.idempotencyKey === idempotencyKey
+      );
+      if (!alreadyLogged && (durationSeconds > 0 || sessionEarned > 0)) {
+        const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
+        const balanceAfter = round4(fsState.aethelBalance || 0);
+        const balanceBefore = round4(Math.max(0, balanceAfter - sessionEarned));
+        this.data.miningLogs.push({
+          id: generateId('mlog'),
+          customerId: userRecord.customerId,
+          packageId: rateInfo.pkgId,
+          packageName: rateInfo.pkgName,
+          durationSeconds,
+          aethelEarned: sessionEarned,
+          usdtEquivalent: round2(sessionEarned * tokenPrice),
+          hashRateTH: rateInfo.hashRateTH,
+          startedAt: new Date(startedMs).toISOString(),
+          completedAt: new Date(endedMs).toISOString(),
+          recordType: 'MINING_CYCLE',
+          idempotencyKey,
+          balanceBeforeAethel: balanceBefore,
+          balanceAfterAethel: balanceAfter,
+        });
+      }
+
       fsState.miningActive = false;
       fsState.miningStartedAt = null;
       fsState.miningLastCheckpointAt = null;
       fsState.miningSessionEarnedAethel = 0;
+      fsState.activeMiningSessionId = undefined;
       changed = true;
     }
 
@@ -5054,6 +5637,13 @@ class StorageEngine {
   public startMining(customerId: string, packageId?: string): PersistentMiningStatus {
     const userRecord = this.findUserByCustomerId(customerId);
     if (!userRecord) throw new Error('Client not found');
+    if (userRecord.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
 
     // Settle any previous running cycle first without ever resetting balance
     this.syncMiningSessionInternal(customerId, false);
@@ -5070,16 +5660,35 @@ class StorageEngine {
     fsState.miningLastCheckpointAt = nowMs;
     fsState.miningSessionEarnedAethel = 0;
     fsState.miningPackageId = rateInfo.pkgId;
+    fsState.activeMiningSessionId = generateId('msess');
     this.saveData();
 
     return this.buildPersistentMiningStatus(userRecord, nowMs);
   }
 
   public syncMining(customerId: string): PersistentMiningStatus {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord) throw new Error('Client not found');
+    if (userRecord.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
     return this.getMiningState(customerId);
   }
 
   public stopMining(customerId: string): PersistentMiningStatus {
+    const userRecord = this.findUserByCustomerId(customerId);
+    if (!userRecord) throw new Error('Client not found');
+    if (userRecord.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
     const status = this.syncMiningSessionInternal(customerId, true);
     if (!status) throw new Error('Client not found');
     return status;
@@ -5094,25 +5703,56 @@ class StorageEngine {
     hashRateTH: number;
     startedAt: string;
   }): MiningActivityRecord {
-    const aethel = round4(params.aethelEarned);
+    const userRecord = this.findUserByCustomerId(params.customerId);
+    if (!userRecord) throw new Error('Client not found');
+    if (userRecord.status === 'SUSPENDED') {
+      const err = new Error('This account has been suspended by compliance oversight.') as Error & {
+        statusCode?: number;
+      };
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const startedMs = params.startedAt ? new Date(params.startedAt).getTime() : Date.now();
+    const validStartedMs = Number.isFinite(startedMs) ? startedMs : Date.now();
+
+    // Return existing server-recorded cycle idempotently if sync/stop already persisted it
+    const existing = this.data.miningLogs.find(
+      (m) =>
+        m.customerId === params.customerId &&
+        m.recordType !== 'ADMIN_ADJUSTMENT' &&
+        Math.abs(new Date(m.startedAt).getTime() - validStartedMs) < 5000
+    );
+    if (existing) {
+      return existing;
+    }
+
+    const rateInfo = this.getUserMiningRate(userRecord, params.packageId);
+    const boundedDuration = Math.max(0, Math.min(CYCLE_DURATION_SECONDS, Math.floor(Number(params.durationSeconds) || 0)));
+    const maxAllowedAethel = round4(boundedDuration * rateInfo.ratePerSecond + 0.001);
+    const requestedAethel = round4(Math.max(0, Number(params.aethelEarned) || 0));
+    const safeAethel = Math.min(requestedAethel, maxAllowedAethel);
     const tokenPrice = this.data.settings.miningTokenPriceUSDT || TOKEN_PRICE_USDT;
-    const usdtEq = round2(aethel * tokenPrice);
+    const usdtEq = round2(safeAethel * tokenPrice);
     const completedAt = new Date().toISOString();
 
     const record: MiningActivityRecord = {
       id: generateId('mlog'),
       customerId: params.customerId,
-      packageId: params.packageId,
-      packageName: params.packageName || 'Standard Validator Node',
-      durationSeconds: Math.max(0, Math.floor(params.durationSeconds)),
-      aethelEarned: aethel,
+      packageId: rateInfo.pkgId,
+      packageName: rateInfo.pkgName,
+      durationSeconds: boundedDuration,
+      aethelEarned: safeAethel,
       usdtEquivalent: usdtEq,
-      hashRateTH: Number(params.hashRateTH) || 1.45,
-      startedAt: params.startedAt || completedAt,
+      hashRateTH: rateInfo.hashRateTH,
+      startedAt: new Date(validStartedMs).toISOString(),
       completedAt,
+      recordType: 'MINING_CYCLE',
+      idempotencyKey: `cycle:${params.customerId}:${validStartedMs}`,
     };
 
-    // Mining history recording is disabled
+    this.data.miningLogs.push(record);
+    this.saveData();
     return record;
   }
 
@@ -5597,7 +6237,7 @@ class StorageEngine {
     }
 
     const cleanName = formatReviewerInitialName(
-      String(input.reviewerName || matchedUser?.fullName || 'HSBC Client')
+      String(input.reviewerName || matchedUser?.fullName || 'Aethelgard Client')
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 60)
@@ -5608,7 +6248,7 @@ class StorageEngine {
       id: generateId('rev'),
       userId: cleanUserId,
       customerId: String(input.customerId || matchedUser?.customerId || cleanUserId).slice(0, 40),
-      reviewerName: cleanName || 'HSBC C.',
+      reviewerName: cleanName || 'Client R.',
       rating: ratingNum as 1 | 2 | 3 | 4 | 5,
       comment: cleanComment,
       helpfulYesCount: 0,

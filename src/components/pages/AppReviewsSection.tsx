@@ -313,7 +313,7 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
           </span>
         </div>
         <p className="text-xs text-[#6B7280] leading-relaxed">
-          Ratings and reviews come exclusively from verified HSBC Capital account holders.
+          Ratings and reviews come exclusively from verified Aethelgard Capital account holders.
         </p>
       </div>
 
@@ -384,10 +384,10 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-0.5">
               <div className="text-xs font-bold text-[#1A1D26]">
-                Rate HSBC Capital
+                Rate Aethelgard Capital
               </div>
               <p className="text-xs text-[#6B7280]">
-                Sign in with your HSBC Capital account to publish a verified review. One review per account.
+                Sign in with your Aethelgard Capital account to publish a verified review. One review per account.
               </p>
             </div>
             <button
@@ -465,11 +465,11 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="hsbc-review-comment" className="text-xs font-semibold text-[#1A1D26]">
+                  <label htmlFor="aethelgard-review-comment" className="text-xs font-semibold text-[#1A1D26]">
                     Describe your experience
                   </label>
                   <textarea
-                    id="hsbc-review-comment"
+                    id="aethelgard-review-comment"
                     rows={3}
                     maxLength={1000}
                     value={draftComment}
@@ -569,7 +569,7 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
           <p className="text-xs text-[#6B7280] max-w-md mx-auto">
             {ratingFilter
               ? 'Try selecting a different star filter to view other verified reviews.'
-              : 'HSBC Capital displays only authentic reviews submitted by registered account holders.'}
+              : 'Aethelgard Capital displays only authentic reviews submitted by registered account holders.'}
           </p>
         </div>
       ) : (
@@ -592,7 +592,7 @@ export const AppReviewsSection: React.FC<AppReviewsSectionProps> = ({
                         {rev.verifiedUser && (
                           <CheckCircle2
                             className="w-3.5 h-3.5 text-[#0B57D0] shrink-0"
-                            aria-label="Verified HSBC Capital account"
+                            aria-label="Verified Aethelgard Capital account"
                           />
                         )}
                       </div>

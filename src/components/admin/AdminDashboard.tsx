@@ -144,6 +144,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
   const [loadingStatement, setLoadingStatement] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ClientWithOverview | null>(null);
   const [blockTarget, setBlockTarget] = useState<ClientWithOverview | null>(null);
+  const [issuingRecoveryCode, setIssuingRecoveryCode] = useState(false);
+  const [issuedRecoveryCode, setIssuedRecoveryCode] = useState<{
+    customerId: string;
+    code: string;
+    expiresAt: string;
+  } | null>(null);
 
   // Live Support Chat State
   const [supportThreads, setSupportThreads] = useState<SupportThread[]>([]);
@@ -710,6 +716,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
   ) => {
     setInspectedClient(client);
     setInspectorTab(initialTab);
+    setIssuedRecoveryCode(null);
     setLoadingStatement(true);
     try {
       const data = await api.getClientStatement(client.customerId);
@@ -718,6 +725,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
       notify(err?.message || 'Unable to load client transaction history.', 'error');
     } finally {
       setLoadingStatement(false);
+    }
+  };
+
+  const handleIssueRecoveryCode = async (customerId: string) => {
+    if (issuingRecoveryCode) return;
+    setIssuingRecoveryCode(true);
+    try {
+      const res = await api.issueAdminRecoveryCode(customerId);
+      setIssuedRecoveryCode({
+        customerId,
+        code: res.code,
+        expiresAt: res.expiresAt,
+      });
+      notify(`Recovery code issued for ${customerId} (expires in 30 minutes).`);
+    } catch (err: any) {
+      notify(err?.message || 'Failed issuing recovery code.', 'error');
+    } finally {
+      setIssuingRecoveryCode(false);
     }
   };
 
@@ -839,7 +864,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     }
     const amt = Math.round((parseFloat(miningAdjustAmount) || 0) * 10000) / 10000;
     if (!Number.isFinite(amt) || amt <= 0) {
-      notify('Enter a valid positive amount in HSBC.', 'error');
+      notify('Enter a valid positive amount in AETHEL.', 'error');
       return;
     }
     const desc = miningAdjustDescription.trim();
@@ -879,7 +904,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
         adminEmail: adminUser?.email || 'Administrator',
       });
       notify(
-        `Credited +${confirmMiningAdjustModal.amountAethel.toFixed(4)} HSBC to ${confirmMiningAdjustModal.client.customerId} (${res.referenceNumber}).`
+        `Credited +${confirmMiningAdjustModal.amountAethel.toFixed(4)} AETHEL to ${confirmMiningAdjustModal.client.customerId} (${res.referenceNumber}).`
       );
       setConfirmMiningAdjustModal(null);
       setMiningAdjustAmount('');
@@ -1350,7 +1375,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
     type: 'deposits' | 'withdrawals' | 'investments' | 'loans' | 'transfers' | 'ledger'
   ) => {
     let rows: (string | number)[][] = [];
-    const filename = `HSBC_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
+    const filename = `Aethelgard_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
 
     if (type === 'deposits') {
       rows = [
@@ -1705,12 +1730,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
             <div className="flex items-center gap-2.5">
               <img
                 src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                alt="HSBC Capital Crypto Bank"
+                alt="Aethelgard Capital"
                 className="w-10 h-10 rounded-xl object-contain bg-white p-0.5 shrink-0 shadow-xs"
               />
               <div className="min-w-0">
                 <div className="text-xs font-extrabold tracking-tight truncate">
-                  HSBC Capital
+                  Aethelgard Capital
                 </div>
                 <div className="text-[10px] font-mono text-white/90 truncate">ADMIN PANEL</div>
               </div>
@@ -1778,7 +1803,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               <div className="flex items-center gap-2">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="HSBC Capital Crypto Bank"
+                  alt="Aethelgard Capital"
                   className="w-8 h-8 rounded-xl object-contain shrink-0"
                 />
                 <span className="text-sm font-extrabold text-[#1A1D26]">Admin Panel</span>
@@ -1857,7 +1882,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                   {activeNavLabel}
                 </h1>
                 <p className="text-[11px] text-[#6B7280] hidden sm:block">
-                  HSBC Capital Administration
+                  Aethelgard Capital Administration
                 </p>
               </div>
             </div>
@@ -2399,7 +2424,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
           {/* 6. BALANCE MANAGEMENT SECTION */}
           {activeSection === 'balances' && (
             <div className="space-y-6">
-              {/* Mode Switcher: Main Balance (USD) vs Mining Coins (HSBC) */}
+              {/* Mode Switcher: Main Balance (USD) vs Mining Points (AETHEL) */}
               <div className="aeth-card p-2 flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div className="flex items-center gap-1.5">
                   <button
@@ -2426,11 +2451,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     }`}
                   >
                     <Pickaxe className="w-4 h-4" />
-                    <span>Mining Coins (HSBC)</span>
+                    <span>Mining Points (AETHEL)</span>
                   </button>
                 </div>
                 <span className="text-[11px] text-[#6B7280] px-2">
-                  Main USD &amp; Mining HSBC adjustments operate independently.
+                  Main USD &amp; Mining AETHEL adjustments operate independently.
                 </span>
               </div>
 
@@ -2471,18 +2496,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     <div className="font-bold text-emerald-800 flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4" />
                       <span>
-                        Mining Coins Credited · Reference {lastMiningAdjustmentReceipt.referenceNumber}
+                        Mining Points Credited · Reference {lastMiningAdjustmentReceipt.referenceNumber}
                       </span>
                     </div>
                     <p className="text-emerald-700">
                       Added{' '}
-                      <strong>+{lastMiningAdjustmentReceipt.amountAethel.toFixed(4)} HSBC</strong>{' '}
+                      <strong>+{lastMiningAdjustmentReceipt.amountAethel.toFixed(4)} AETHEL</strong>{' '}
                       to{' '}
                       <strong>
                         {lastMiningAdjustmentReceipt.clientName} ({lastMiningAdjustmentReceipt.customerId})
                       </strong>
                       . Updated Mining Balance:{' '}
-                      <strong>{lastMiningAdjustmentReceipt.newBalanceAethel.toFixed(4)} HSBC</strong>{' '}
+                      <strong>{lastMiningAdjustmentReceipt.newBalanceAethel.toFixed(4)} AETHEL</strong>{' '}
                       · Admin: <span className="font-mono">{lastMiningAdjustmentReceipt.adminEmail}</span>
                     </p>
                   </div>
@@ -2535,13 +2560,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                           <div className="text-right shrink-0">
                             <div className="font-mono text-xs font-bold text-[#1A1D26]">
                               {balanceMode === 'mining'
-                                ? `${(c.financialOverview.miningBalanceAethel || 0).toFixed(4)} HSBC`
+                                ? `${(c.financialOverview.miningBalanceAethel || 0).toFixed(4)} AETHEL`
                                 : fmtUSD(c.financialOverview.availableBalanceUSD)}
                             </div>
                             <div className="text-[10px] font-mono text-[#6B7280]">
                               {balanceMode === 'mining'
                                 ? `Main: ${fmtUSD(c.financialOverview.availableBalanceUSD)}`
-                                : `Mined: ${(c.financialOverview.miningBalanceAethel || 0).toFixed(2)} HSBC`}
+                                : `Mined: ${(c.financialOverview.miningBalanceAethel || 0).toFixed(2)} AETHEL`}
                             </div>
                           </div>
                         </button>
@@ -2660,7 +2685,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                               data-testid="selected-client-mining-balance"
                               className="text-2xl font-extrabold font-mono tabular-nums"
                             >
-                              {(selectedBalanceClient.financialOverview.miningBalanceAethel || 0).toFixed(4)} HSBC
+                              {(selectedBalanceClient.financialOverview.miningBalanceAethel || 0).toFixed(4)} AETHEL
                             </div>
                             <div className="text-[11px] text-white/85 font-mono">
                               Est. Value: {fmtUSD(selectedBalanceClient.financialOverview.miningBalanceUSD)}
@@ -2670,12 +2695,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
 
                         <form onSubmit={handlePrepareMiningAdjustment} className="space-y-4">
                           <h4 className="text-sm font-bold text-[#1A1D26]">
-                            Add Mined Coins (HSBC)
+                            Add Mining Points (AETHEL)
                           </h4>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             <div>
                               <label className="block text-xs font-semibold text-[#6B7280] mb-1.5">
-                                Coin Amount (HSBC)
+                                Points Amount (AETHEL)
                               </label>
                               <input
                                 type="number"
@@ -2739,7 +2764,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <h3 className="text-sm font-bold text-[#1A1D26]">Select a client account</h3>
                       <p className="text-xs text-[#6B7280]">
                         {balanceMode === 'mining'
-                          ? 'Search and click any client on the left to inspect their mined HSBC balance and credit coins.'
+                          ? 'Search and click any client on the left to inspect their mined AETHEL balance and credit points.'
                           : 'Search and click any client on the left to inspect their balance and apply a verified credit.'}
                       </p>
                     </div>
@@ -2837,7 +2862,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                                     {entry.adjustedByEmail || 'Admin'}
                                   </td>
                                   <td className="py-3 px-4 text-right font-mono font-bold text-[#FA6800] whitespace-nowrap">
-                                    +{Number(entry.aethelEarned || 0).toFixed(4)} HSBC
+                                    +{Number(entry.aethelEarned || 0).toFixed(4)} AETHEL
                                   </td>
                                 </tr>
                               ))}
@@ -4157,7 +4182,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                             <th className="p-3">Client</th>
                             <th className="p-3">Package</th>
                             <th className="p-3">Hashrate</th>
-                            <th className="p-3">HSBC</th>
+                            <th className="p-3">AETHEL</th>
                             <th className="p-3 text-right">USDT Value</th>
                           </tr>
                         </thead>
@@ -4932,6 +4957,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={issuingRecoveryCode}
+                      onClick={() => handleIssueRecoveryCode(inspectedClient.customerId)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 text-[#1A1D26] font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <KeyRound className="w-3.5 h-3.5 text-[#D81B60]" />
+                      <span>{issuingRecoveryCode ? 'Issuing...' : 'Issue Recovery Code'}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setBlockTarget(inspectedClient)}
                       className={`px-3.5 py-2 rounded-xl font-bold cursor-pointer ${
                         inspectedClient.status === 'SUSPENDED'
@@ -4950,6 +4984,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     </button>
                   </div>
                 </div>
+
+                {issuedRecoveryCode &&
+                  issuedRecoveryCode.customerId === inspectedClient.customerId && (
+                    <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="font-bold text-emerald-800">
+                          Single-Use Password Recovery Code Issued
+                        </div>
+                        <div className="text-emerald-700 mt-0.5">
+                          Share this code securely with {inspectedClient.email}. Expires at{' '}
+                          {new Date(issuedRecoveryCode.expiresAt).toLocaleString()}.
+                        </div>
+                      </div>
+                      <div className="px-3.5 py-2 rounded-xl bg-white border border-emerald-200 font-mono text-sm font-extrabold tracking-widest text-[#1A1D26] shrink-0 select-all">
+                        {issuedRecoveryCode.code}
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
 
@@ -4990,7 +5042,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         statementData?.overview.miningBalanceAethel ??
                         inspectedClient.financialOverview.miningBalanceAethel
                       ).toFixed(4)}{' '}
-                      HSBC
+                      AETHEL
                     </div>
                   </div>
                 </div>
@@ -5019,7 +5071,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                     }}
                     className="px-4 py-2 rounded-xl aeth-gradient text-white text-xs font-bold cursor-pointer"
                   >
-                    Add Mining Coins (HSBC)
+                    Add Mining Points (AETHEL)
                   </button>
                 </div>
               </div>
@@ -5113,7 +5165,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                         </div>
                         <div className="text-right shrink-0">
                           <div className="font-bold text-[#FA6800]">
-                            +{Number(log.aethelEarned || 0).toFixed(4)} HSBC
+                            +{Number(log.aethelEarned || 0).toFixed(4)} AETHEL
                           </div>
                           <div className="text-[10px] text-[#6B7280]">
                             +${Number(log.usdtEquivalent || 0).toFixed(2)}
@@ -5241,15 +5293,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
               </div>
               <div className="flex justify-between gap-2">
                 <span className="font-sans text-[#6B7280]">Previous Mining Balance</span>
-                <span>{confirmMiningAdjustModal.previousBalanceAethel.toFixed(4)} HSBC</span>
+                <span>{confirmMiningAdjustModal.previousBalanceAethel.toFixed(4)} AETHEL</span>
               </div>
               <div className="flex justify-between gap-2 text-[#FA6800] font-bold">
-                <span className="font-sans">Coins to Add</span>
-                <span>+{confirmMiningAdjustModal.amountAethel.toFixed(4)} HSBC</span>
+                <span className="font-sans">Points to Add</span>
+                <span>+{confirmMiningAdjustModal.amountAethel.toFixed(4)} AETHEL</span>
               </div>
               <div className="flex justify-between gap-2 pt-2 border-t border-slate-200 font-bold text-sm text-[#1A1D26]">
                 <span className="font-sans">New Mining Balance</span>
-                <span>{confirmMiningAdjustModal.newBalanceAethel.toFixed(4)} HSBC</span>
+                <span>{confirmMiningAdjustModal.newBalanceAethel.toFixed(4)} AETHEL</span>
               </div>
               <div className="pt-2 border-t border-slate-200 font-sans">
                 <div className="text-[#6B7280] text-[11px]">Adjustment Description</div>
@@ -5277,7 +5329,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                 onClick={handleConfirmMiningAdjustment}
                 className="min-h-[42px] px-5 py-2 rounded-xl aeth-gradient hover:opacity-95 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
-                {isProcessing ? 'Crediting Coins...' : 'Confirm & Credit HSBC'}
+                {isProcessing ? 'Crediting Points...' : 'Confirm & Credit AETHEL'}
               </button>
             </div>
           </div>

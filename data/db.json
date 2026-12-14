@@ -1,4 +1,5 @@
 {
+  "dbVersion": 1,
   "users": [
     {
       "id": "usr-admin-01",
@@ -20,8 +21,8 @@
       "ownReferralCode": "HSBC-ADM001"
     },
     {
-      "id": "usr-admin-01",
-      "customerId": "ADM-001",
+      "id": "usr-client-01",
+      "customerId": "CLT-8920",
       "fullName": "Super Administrator",
       "email": "markobare25@gmail.com",
       "phone": "",
@@ -36,7 +37,7 @@
       "passwordUnclaimed": false,
       "passwordRotated": false,
       "isVerified": true,
-      "ownReferralCode": "HSBC-ADM001-R0C5"
+      "ownReferralCode": "AETH-CLT8920"
     }
   ],
   "wallets": [
@@ -965,6 +966,7 @@
     }
   ],
   "appReviewVotes": [],
+  "passwordResetTokens": [],
   "appStats": {
     "downloadsCount": 0,
     "downloadTokens": [],

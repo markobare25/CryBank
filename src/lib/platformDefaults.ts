@@ -37,13 +37,13 @@ export const DEFAULT_PLATFORM_SETTINGS: PlatformSettings = {
   internalTransferDailyLimitUSD: 25000,
   miningTokenPriceUSDT: TOKEN_PRICE_USDT,
   bankingNotice:
-    'HSBC Capital is a crypto banking, investment, lending, and HSBC mining platform — not a chartered depository bank.',
+    'Aethelgard Capital is a crypto banking, investment, lending, and AETHEL promotional mining platform — not a chartered depository bank.',
   legalTermsApproved: true,
   legalApprovalDate: '2026-09-15',
   complianceReviewNote:
     'Legal and financial framework approved by Investment Oversight Committee. Projected returns are non-guaranteed.',
-  companyName: 'HSBC Capital Management Ltd.',
-  supportEmail: 'compliance@hsbc-capital.com',
+  companyName: 'Aethelgard Capital Management Ltd.',
+  supportEmail: 'compliance@aethelgard-capital.com',
   regulatoryJurisdiction: 'Institutional Digital Asset Registry, Entity #AC-8921-EU',
 };
 

@@ -92,7 +92,7 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({ onNavigate }) => {
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://hsbc-capital.io';
+      : 'https://aethelgard-capital.io';
 
   const referralCode = summary?.referralCode || user?.ownReferralCode || '';
   const referralLink = referralCode ? `${origin}/join?ref=${referralCode}` : '';
@@ -122,7 +122,7 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({ onNavigate }) => {
     }
   };
 
-  const shareText = `Open your HSBC Capital account with my referral link: ${referralLink}`;
+  const shareText = `Open your Aethelgard Capital account with my referral link: ${referralLink}`;
 
   return (
     <div className="w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6 text-[#1A1D26]">
@@ -156,7 +156,7 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({ onNavigate }) => {
           <div className="space-y-1">
             <h2 className="text-lg font-bold text-[#1A1D26]">Sign In to Access Your Referral Link</h2>
             <p className="text-xs text-[#6B7280] max-w-md mx-auto">
-              Sign in or register an HSBC Capital account to view your unique referral link, verified referrals, and earned investment profit commissions.
+              Sign in or register an Aethelgard Capital account to view your unique referral link, verified referrals, and earned investment profit commissions.
             </p>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
@@ -272,7 +272,7 @@ export const ReferralsPage: React.FC<ReferralsPageProps> = ({ onNavigate }) => {
                   WhatsApp
                 </a>
                 <a
-                  href={`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Join HSBC Capital')}`}
+                  href={`https://t.me/share/url?url=${encodeURIComponent(referralLink)}&text=${encodeURIComponent('Join Aethelgard Capital')}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="px-4 py-2 rounded-xl bg-[#F3F2F8] hover:bg-slate-200 text-[#1A1D26] font-semibold transition-colors"

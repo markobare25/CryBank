@@ -389,6 +389,18 @@ export const api = {
     });
   },
 
+  resetPassword: async (payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword?: string;
+  }): Promise<{ message: string }> => {
+    return serverFetch<{ message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   submitKyc: async () => {
     return serverFetch<{ user: User; message: string }>('/api/auth/kyc/submit', {
       method: 'POST',
@@ -978,6 +990,18 @@ export const api = {
         method: 'PUT',
         useAdminAuth: true,
         body: JSON.stringify({ kycStatus }),
+      }
+    );
+  },
+
+  issueAdminRecoveryCode: async (
+    customerIdOrUid: string
+  ): Promise<{ code: string; expiresAt: string; message: string }> => {
+    return serverFetch<{ code: string; expiresAt: string; message: string }>(
+      `/api/admin/clients/${encodeURIComponent(customerIdOrUid)}/recovery-code`,
+      {
+        method: 'POST',
+        useAdminAuth: true,
       }
     );
   },

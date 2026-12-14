@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Play, Square, AlertCircle, ArrowUpRight } from 'lucide-react';
+import { Play, Square, AlertCircle, ArrowUpRight, Info, Clock } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import {
   AETHEL_PER_SECOND,
@@ -8,7 +8,7 @@ import {
   type UserFintechState,
 } from '../../lib/fintechData.ts';
 import { api } from '../../lib/api.ts';
-import type { PersistentMiningStatus } from '../../types/index.ts';
+import type { PersistentMiningStatus, MiningActivityRecord } from '../../types/index.ts';
 
 interface MiningPageProps {
   fintechState: UserFintechState;
@@ -42,6 +42,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
   const [loading, setLoading] = useState<boolean>(Boolean(user && !externalMining));
   const [toggling, setToggling] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
+  const [miningLogs, setMiningLogs] = useState<MiningActivityRecord[]>([]);
   const [nowClientMs, setNowClientMs] = useState<number>(() => Date.now());
   const expirySyncTriggeredRef = useRef<boolean>(false);
 
@@ -67,10 +68,16 @@ export const MiningPage: React.FC<MiningPageProps> = ({
   const fetchLatestMiningData = useCallback(async () => {
     if (!user) return;
     try {
-      const stateRes = await api.getMiningState();
+      const [stateRes, logsRes] = await Promise.all([
+        api.getMiningState(),
+        api.getMiningLogs().catch(() => ({ logs: [] as MiningActivityRecord[] })),
+      ]);
       if (stateRes?.mining) {
         commitStatus(stateRes.mining);
         setError(null);
+      }
+      if (Array.isArray(logsRes?.logs)) {
+        setMiningLogs(logsRes.logs);
       }
     } catch (err: any) {
       setError(err?.message || 'Unable to load mining balance.');
@@ -287,7 +294,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
                   </div>
 
                   <span className="text-xs font-extrabold tracking-wider text-[#FA6800]">
-                    HSBC
+                    AETHEL
                   </span>
 
                   <span
@@ -322,7 +329,7 @@ export const MiningPage: React.FC<MiningPageProps> = ({
             data-testid="mining-rate-value"
             className="font-mono font-bold tabular-nums text-[#FA6800]"
           >
-            {ratePerSecond.toFixed(4)} HSBC/s · {hashRateTH.toFixed(2)} TH/s
+            {ratePerSecond.toFixed(4)} AETHEL/s · {hashRateTH.toFixed(2)} TH/s
           </span>
         </div>
 
@@ -336,7 +343,58 @@ export const MiningPage: React.FC<MiningPageProps> = ({
           <ArrowUpRight className="w-4 h-4 shrink-0" />
           <span>Withdraw (coming soon)</span>
         </button>
+
+        <div className="w-full p-3 rounded-xl bg-amber-50/75 border border-amber-200/70 text-[11px] text-amber-900 text-left flex items-start gap-2 leading-relaxed">
+          <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>
+            <strong>Simulated Promotional Points:</strong> AETHEL rewards are simulated platform loyalty points tracked on our servers—not independently mined cryptocurrency, bank deposits, or guaranteed financial returns.
+          </span>
+        </div>
       </div>
+
+      {user && (
+        <div className="w-full max-w-md aeth-card p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#1A1D26] flex items-center gap-1.5">
+              <Clock className="w-3.5 h-3.5 text-[#FA6800]" />
+              <span>Persisted Mining History</span>
+            </h3>
+            <span className="text-[11px] font-mono text-[#6B7280]">
+              {miningLogs.length} {miningLogs.length === 1 ? 'record' : 'records'}
+            </span>
+          </div>
+
+          {miningLogs.length === 0 ? (
+            <p className="text-xs text-[#6B7280] py-3 text-center">
+              Start and stop a mining cycle to record server-verified reward entries.
+            </p>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {miningLogs.slice(0, 12).map((log) => (
+                <div key={log.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-[#1A1D26] truncate">
+                      {log.description || log.packageName || 'Mining Cycle'}
+                    </div>
+                    <div className="text-[10px] font-mono text-[#6B7280]">
+                      {new Date(log.completedAt).toLocaleString()}
+                      {log.durationSeconds > 0 ? ` · ${log.durationSeconds}s` : ''}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 font-mono tabular-nums">
+                    <div className="font-bold text-[#FA6800]">
+                      +{Number(log.aethelEarned || 0).toFixed(4)} AETHEL
+                    </div>
+                    <div className="text-[10px] text-[#6B7280]">
+                      Sim. ${Number(log.usdtEquivalent || 0).toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

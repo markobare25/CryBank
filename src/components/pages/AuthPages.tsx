@@ -26,6 +26,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     login,
     register,
     forgotPassword,
+    resetPassword,
     blockedNotice,
     clearBlockedNotice,
   } = useAuth();
@@ -61,6 +62,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
   const [resetEmail, setResetEmail] = useState('');
+  const [resetStep, setResetStep] = useState<'request' | 'confirm'>('request');
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [showResetNewPassword, setShowResetNewPassword] = useState(false);
+  const [showResetConfirmPassword, setShowResetConfirmPassword] = useState(false);
   const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +78,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     setCurrentMode(initialView);
     setError(null);
     setResetMessage(null);
+    setResetStep('request');
     setRegistrationNotice(null);
   }, [initialView]);
 
@@ -173,10 +181,47 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
     setError(null);
     setResetMessage(null);
     try {
-      const msg = await forgotPassword(resetEmail.trim());
+      const msg = await forgotPassword(resetEmail.trim().toLowerCase());
       setResetMessage(msg);
+      setResetStep('confirm');
     } catch (err: any) {
-      setError(err?.message || 'Unable to send reset link.');
+      setError(err?.message || 'Unable to process password reset request.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmPasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!resetEmail.trim() || !resetCode.trim()) {
+      setError('Enter your registered email and recovery code.');
+      return;
+    }
+    const pwCheck = validateStrongPassword(resetNewPassword);
+    if (!pwCheck.valid) {
+      setError(pwCheck.error || 'New password does not meet security requirements.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    setResetMessage(null);
+    try {
+      const msg = await resetPassword({
+        email: resetEmail.trim().toLowerCase(),
+        code: resetCode.trim().toUpperCase(),
+        newPassword: resetNewPassword,
+        confirmPassword: resetConfirmPassword,
+      });
+      setResetMessage(msg);
+      setResetCode('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+    } catch (err: any) {
+      setError(err?.message || 'Unable to reset password.');
     } finally {
       setLoading(false);
     }
@@ -198,11 +243,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               <div className="inline-flex items-center gap-2.5">
                 <img
                   src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-                  alt="HSBC Capital Crypto Bank"
+                  alt="Aethelgard Capital"
                   className="w-9 h-9 rounded-lg object-contain shrink-0 shadow-xs"
                 />
                 <span className="text-[11px] font-bold uppercase tracking-wider text-[#9B1C31]">
-                  HSBC Capital
+                  Aethelgard Capital
                 </span>
               </div>
               <h2 id="open-account-title" className="text-2xl font-extrabold text-[#1A1D26] tracking-tight pt-1">
@@ -449,7 +494,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         <div className="aeth-gradient text-white px-6 py-7 text-center space-y-2 relative overflow-hidden">
           <img
             src="/assets/aistudio/IMG-20261210-WA0001_8a9dbe3a.jpg"
-            alt="HSBC Capital Crypto Bank"
+            alt="Aethelgard Capital"
             className="w-14 h-14 mx-auto rounded-2xl object-contain bg-white p-0.5 shadow-sm"
           />
           <h2 className="text-xl font-extrabold tracking-tight">
@@ -457,8 +502,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           </h2>
           <p className="text-xs text-white/90">
             {currentMode === 'sign-in'
-              ? 'Access your HSBC Capital account'
-              : 'Enter your email for reset instructions'}
+              ? 'Access your Aethelgard Capital account'
+              : resetStep === 'request'
+              ? 'Request a verified password recovery code'
+              : 'Enter your recovery code and new password'}
           </p>
         </div>
 
@@ -578,7 +625,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             </form>
           )}
 
-          {currentMode === 'forgot-password' && (
+          {currentMode === 'forgot-password' && resetStep === 'request' && (
             <form onSubmit={handleResetPassword} className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#6B7280] mb-1">Email</label>
@@ -601,7 +648,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 disabled={loading}
                 className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#9B1C31] hover:bg-[#801628] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                {loading ? 'Sending...' : 'Send Reset Email'}
+                {loading ? 'Submitting Request...' : 'Request Recovery Code'}
               </button>
 
               <button
@@ -609,6 +656,133 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 onClick={() => {
                   setError(null);
                   setResetMessage(null);
+                  setResetStep('confirm');
+                }}
+                className="w-full min-h-[42px] py-2 rounded-2xl border border-slate-200 text-xs font-semibold text-[#9B1C31] hover:bg-rose-50/50 cursor-pointer"
+              >
+                Already have a recovery code? Enter code &amp; new password
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setResetMessage(null);
+                  setResetStep('request');
+                  setCurrentMode('sign-in');
+                }}
+                className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#F3F2F8] text-xs font-semibold text-[#1A1D26] hover:bg-slate-200 cursor-pointer"
+              >
+                Back to Sign In
+              </button>
+            </form>
+          )}
+
+          {currentMode === 'forgot-password' && resetStep === 'confirm' && (
+            <form onSubmit={handleConfirmPasswordReset} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Registered Email</label>
+                <div className="relative">
+                  <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="name@example.com"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Recovery Code</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter 8-character code"
+                  value={resetCode}
+                  onChange={(e) => setResetCode(e.target.value.toUpperCase())}
+                  className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl bg-[#F3F2F8] font-mono uppercase text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">New Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type={showResetNewPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Min 8 chars, 1 uppercase, 1 special"
+                    value={resetNewPassword}
+                    onChange={(e) => setResetNewPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetNewPassword((v) => !v)}
+                    aria-label={showResetNewPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
+                  >
+                    {showResetNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#6B7280] mb-1">Confirm New Password</label>
+                <div className="relative">
+                  <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
+                  <input
+                    type={showResetConfirmPassword ? 'text' : 'password'}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    placeholder="Re-enter new password"
+                    value={resetConfirmPassword}
+                    onChange={(e) => setResetConfirmPassword(e.target.value)}
+                    className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowResetConfirmPassword((v) => !v)}
+                    aria-label={showResetConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
+                  >
+                    {showResetConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={loading}
+                className="w-full min-h-[46px] py-2.5 rounded-2xl bg-[#9B1C31] hover:bg-[#801628] disabled:opacity-60 text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                {loading ? 'Updating Password...' : 'Set New Password'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setResetStep('request');
+                }}
+                className="w-full min-h-[40px] py-2 rounded-2xl border border-slate-200 text-xs font-semibold text-[#6B7280] hover:text-[#1A1D26] cursor-pointer"
+              >
+                Request a New Code
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setResetMessage(null);
+                  setResetStep('request');
                   setCurrentMode('sign-in');
                 }}
                 className="w-full min-h-[44px] py-2.5 rounded-2xl bg-[#F3F2F8] text-xs font-semibold text-[#1A1D26] hover:bg-slate-200 cursor-pointer"

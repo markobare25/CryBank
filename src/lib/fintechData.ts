@@ -234,7 +234,7 @@ export function normalizeReferralCodeInput(rawCode?: string | null): string {
 export function generateOwnReferralCode(customerId: string, uniqueSeed?: string): string {
   const cleanCustomer = (customerId || 'USER').replace(/[^A-Z0-9]/gi, '').toUpperCase();
   if (!uniqueSeed) {
-    return `HSBC-${cleanCustomer}`.slice(0, 40);
+    return `AETH-${cleanCustomer}`.slice(0, 40);
   }
   let hash = 2166136261;
   for (let i = 0; i < uniqueSeed.length; i++) {
@@ -242,7 +242,7 @@ export function generateOwnReferralCode(customerId: string, uniqueSeed?: string)
     hash = Math.imul(hash, 16777619);
   }
   const suffix = (hash >>> 0).toString(36).toUpperCase().padStart(4, '0').slice(-4);
-  return `HSBC-${cleanCustomer}-${suffix}`.slice(0, 40);
+  return `AETH-${cleanCustomer}-${suffix}`.slice(0, 40);
 }
 
 export function maskReferralEmail(email: string): string {
@@ -273,7 +273,7 @@ export const DEFAULT_INVESTMENT_PLANS: InvestmentPlan[] = [
   },
   {
     id: 'plan-institutional-yield',
-    name: 'HSBC Core Yield Term',
+    name: 'Aethelgard Core Yield Term',
     description: 'Flagship quantitative fixed-term allocation with audited weekly distributions credited to available balance.',
     minInvestmentUSD: 500,
     maxInvestmentUSD: 100000,
@@ -323,7 +323,7 @@ export const DEFAULT_LOAN_OFFERS: LoanOffer[] = [
   {
     id: 'loan-flex-credit',
     name: 'Secured Flex Credit',
-    description: 'Secured liquidity facility disbursed directly into your available HSBC account balance.',
+    description: 'Secured liquidity facility disbursed directly into your available Aethelgard account balance.',
     minLoanUSD: 5000,
     maxLoanUSD: 250000,
     monthlyInterestRatePercent: 1.5,
@@ -771,7 +771,7 @@ export function calculateInvestmentProjection(
   };
 }
 
-export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per HSBC
+export const TOKEN_PRICE_USDT = 0.056; // 0.056 USDT per simulated AETHEL point
 export const MAX_MINING_SECONDS = 86399; // 23:59:59
 export const CYCLE_DURATION_SECONDS = 86400; // 24 Hours -> closes after 23:59:59
 export const AETHEL_PER_SECOND = 0.045;

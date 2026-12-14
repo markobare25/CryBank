@@ -40,6 +40,12 @@ interface AuthContextType {
     privacyAccepted?: boolean;
   }) => Promise<RegisterOutcome>;
   forgotPassword: (email: string) => Promise<string>;
+  resetPassword: (payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword?: string;
+  }) => Promise<string>;
   logout: () => Promise<void>;
   adminLogout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -229,6 +235,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return res.message;
   };
 
+  const resetPassword = async (payload: {
+    email: string;
+    code: string;
+    newPassword: string;
+    confirmPassword?: string;
+  }): Promise<string> => {
+    const res = await api.resetPassword(payload);
+    return res.message;
+  };
+
   const logout = async () => {
     await api.logout();
     setUser(null);
@@ -256,6 +272,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         changeAdminPassword,
         register,
         forgotPassword,
+        resetPassword,
         logout,
         adminLogout,
         refreshUser,
