@@ -38,6 +38,7 @@ import {
 } from './platformDefaults.ts';
 import {
   serverFetch,
+  refreshAuthSession,
   authStorage,
   adminAuthStorage,
   onSessionRevoked,
@@ -268,8 +269,7 @@ export const api = {
     email: string;
     password: string;
   }): Promise<{ user: User; token: string; message: string }> => {
-    authStorage.clearToken();
-    authStorage.clearMode();
+    authStorage.clearAll();
     const res = await serverFetch<{ user: User; token: string; message: string }>(
       '/api/admin/auth/setup',
       {
@@ -289,20 +289,28 @@ export const api = {
   changeAdminPassword: async (payload: {
     currentPassword: string;
     newPassword: string;
-  }): Promise<{ success: boolean; message: string }> => {
-    return serverFetch<{ success: boolean; message: string }>('/api/admin/auth/change-password', {
-      method: 'POST',
-      useAdminAuth: true,
-      body: JSON.stringify(payload),
-    });
+  }): Promise<{ success: boolean; token?: string; message: string }> => {
+    const res = await serverFetch<{ success: boolean; token?: string; message: string }>(
+      '/api/admin/auth/change-password',
+      {
+        method: 'POST',
+        useAdminAuth: true,
+        body: JSON.stringify(payload),
+      }
+    );
+    if (res.token) {
+      adminAuthStorage.setMode('backend');
+      adminAuthStorage.setToken(res.token);
+      adminAuthStorage.setAuthenticated(true);
+    }
+    return res;
   },
 
   adminLogin: async (payload: {
     email: string;
     password: string;
   }): Promise<{ user: User; token: string; message: string }> => {
-    authStorage.clearToken();
-    authStorage.clearMode();
+    authStorage.clearAll();
     const res = await serverFetch<{ user: User; token: string; message: string }>(
       '/api/admin/auth/login',
       {
@@ -319,10 +327,22 @@ export const api = {
     return res;
   },
 
-  getAdminMe: async (): Promise<{ user: User }> => {
-    return serverFetch<{ user: User }>('/api/admin/auth/me', {
+  getAdminMe: async (): Promise<{ user: User; token?: string }> => {
+    const res = await serverFetch<{ user: User; token?: string }>('/api/admin/auth/me', {
       useAdminAuth: true,
     });
+    if (res.token) {
+      adminAuthStorage.setToken(res.token);
+    }
+    if (res.user) {
+      adminAuthStorage.setMode('backend');
+      adminAuthStorage.setAuthenticated(true);
+    }
+    return res;
+  },
+
+  refreshAdminSession: async (): Promise<string | null> => {
+    return refreshAuthSession(true);
   },
 
   adminLogout: async () => {
@@ -337,17 +357,24 @@ export const api = {
     await serverFetch('/api/auth/logout', {
       method: 'POST',
     }).catch(() => {});
-    authStorage.clearToken();
-    authStorage.clearMode();
+    authStorage.clearAll();
     syncedUserSnapshot = null;
   },
 
-  getMe: async (): Promise<{ user: User }> => {
-    const res = await serverFetch<{ user: User }>('/api/auth/me');
+  getMe: async (): Promise<{ user: User; token?: string }> => {
+    const res = await serverFetch<{ user: User; token?: string }>('/api/auth/me');
+    if (res.token) {
+      authStorage.setToken(res.token);
+    }
     if (res.user) {
+      authStorage.setMode('backend');
       syncedUserSnapshot = res.user;
     }
     return res;
+  },
+
+  refreshSession: async (): Promise<string | null> => {
+    return refreshAuthSession(false);
   },
 
   updateProfile: async (updates: {
@@ -777,11 +804,17 @@ export const api = {
     const check = async () => {
       if (!active) return;
       try {
-        const res = await serverFetch<{ user: User }>('/api/auth/me');
+        const res = await serverFetch<{ user: User; token?: string }>('/api/auth/me');
+        if (res.token) {
+          authStorage.setToken(res.token);
+        }
         if (active && res.user?.status === 'SUSPENDED') {
           onSuspended('Your account has been restricted by compliance oversight.');
         }
       } catch (err) {
+        if (isBackendUnavailableError(err)) {
+          return;
+        }
         if (active && err instanceof Error && err.message.toLowerCase().includes('restricted')) {
           onSuspended(err.message);
         }
@@ -791,7 +824,7 @@ export const api = {
       if (document.visibilityState === 'visible') {
         void check();
       }
-    }, 15000);
+    }, 30000);
     return () => {
       active = false;
       window.clearInterval(timer);

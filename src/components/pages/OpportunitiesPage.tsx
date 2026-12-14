@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { ArrowLeft, ArrowRight, Calendar, FileText, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Calendar, FileText } from 'lucide-react';
 import { DEFAULT_INVESTMENT_PLANS, calculateInvestmentProjection } from '../../lib/fintechData.ts';
 import type { InvestmentPlan } from '../../types/index.ts';
 
@@ -208,16 +208,6 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onNavigate
                       ? `Early redemption prior to maturity incurs a ${selectedPlan.earlyWithdrawalPenaltyPercent}% principal penalty.`
                       : 'Principal remains committed until maturity under this term.'}{' '}
                     Applying requires a verified client account and explicit confirmation inside the client portal.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-amber-50/75 border border-amber-200/80 space-y-1.5">
-                  <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span>Applicable Risk Disclosures</span>
-                  </div>
-                  <p className="text-xs text-amber-900/90 leading-relaxed">
-                    {selectedPlan.riskDisclosure}
                   </p>
                 </div>
               </div>

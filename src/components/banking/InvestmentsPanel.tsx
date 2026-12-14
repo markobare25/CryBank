@@ -15,7 +15,6 @@ import {
   X,
   Lock,
   Calendar,
-  ShieldAlert,
   FileText,
 } from 'lucide-react';
 
@@ -481,20 +480,6 @@ export const InvestmentsPanel: React.FC<InvestmentsPanelProps> = ({
                       {fmtUSD(selectedPlan.maxInvestmentUSD)} per position. Identity verification (KYC) is required.
                     </li>
                   </ul>
-                </div>
-
-                {/* Applicable Risk Disclosures */}
-                <div className="p-4 rounded-xl bg-amber-50/75 border border-amber-200/80 space-y-1.5">
-                  <div className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                    <ShieldAlert className="w-4 h-4 text-amber-700 shrink-0" />
-                    <span>Applicable Risk Disclosures</span>
-                  </div>
-                  <p className="text-xs text-amber-900/90 leading-relaxed">
-                    {selectedPlan.riskDisclosure}
-                  </p>
-                  <p className="text-[11px] text-amber-900/80 leading-relaxed">
-                    Digital asset allocations carry market and liquidity risk and are not insured by statutory bank deposit protection schemes. Return calculations below are illustrative only and do not represent a guarantee of performance.
-                  </p>
                 </div>
               </div>
             </div>

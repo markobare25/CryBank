@@ -66,11 +66,11 @@
         "timestamp": "2026-12-14T08:39:53.304Z"
       }
     ],
-    "updatedAt": "2026-12-14T08:40:11.429Z"
+    "updatedAt": "2026-12-14T12:37:37.371Z"
   },
   "user:phone:+14155558998": "verify.e2e.1797237593038@example.com",
   "aethel:db:state": {
-    "dbVersion": 5,
+    "dbVersion": 11,
     "users": [
       {
         "id": "usr-client-01",
@@ -161,6 +161,32 @@
           "miningLastCheckpointAt": null,
           "miningSessionEarnedAethel": 0,
           "miningPackageId": "mp-standard"
+        }
+      },
+      {
+        "id": "usr-mxn9coc3-3sr1n",
+        "customerId": "CLT-8922",
+        "fullName": "Session Test",
+        "email": "session_test_1797251857@example.com",
+        "phone": "+44712345678",
+        "phoneE164": "+44712345678",
+        "country": "United Kingdom",
+        "role": "CLIENT",
+        "kycStatus": "UNVERIFIED",
+        "isVerified": false,
+        "status": "ACTIVE",
+        "twoFactorEnabled": false,
+        "ownReferralCode": "HSBC-CLT8922",
+        "referralEarningsUSD": 0,
+        "balance": 0,
+        "createdAt": "2026-12-14T12:37:37.204Z",
+        "salt": "",
+        "passwordHash": "$2b$10$FfqcI94OImtdqajVMEE6Y.a2Q6w0pHodqRDhB5K2ui34WSF.KEPO6",
+        "fintechState": {
+          "sampleBalanceUSDT": 0,
+          "investedBalanceUSDT": 0,
+          "aethelBalance": 0,
+          "referralsCount": 0
         }
       }
     ],
@@ -448,6 +474,15 @@
         "type": "SECURITY",
         "read": false,
         "timestamp": "2026-12-14T08:39:53.304Z"
+      },
+      {
+        "id": "notif-mxn9coc4-wskad",
+        "customerId": "CLT-8922",
+        "title": "Identity Verification Required",
+        "message": "Welcome to HSBC Capital (CLT-8922). Complete your Identity Verification to unlock live investments, deposits, and withdrawals.",
+        "type": "SECURITY",
+        "read": false,
+        "timestamp": "2026-12-14T12:37:37.204Z"
       }
     ],
     "auditLogs": [
@@ -538,6 +573,17 @@
         "targetId": "CLT-8921",
         "details": "Successful authenticated session started.",
         "timestamp": "2026-12-14T08:40:11.378Z"
+      },
+      {
+        "id": "aud-mxn9coc4-kakir",
+        "actorId": "usr-mxn9coc3-3sr1n",
+        "actorEmail": "session_test_1797251857@example.com",
+        "actorRole": "CLIENT",
+        "action": "USER_REGISTRATION",
+        "targetType": "USER",
+        "targetId": "CLT-8922",
+        "details": "New client registered from United Kingdom.",
+        "timestamp": "2026-12-14T12:37:37.204Z"
       }
     ],
     "supportThreads": [],
@@ -1133,6 +1179,22 @@
     ],
     "appReviewVotes": [],
     "passwordResetTokens": [],
+    "sessions": [
+      {
+        "id": "ses_aa0e54bce5d4a28b2d7d5b9f199d7844",
+        "userId": "usr-mxn9coc3-3sr1n",
+        "customerId": "CLT-8922",
+        "role": "CLIENT",
+        "refreshTokenHash": "174f78fb5bf0ee3085c7aa7fa3030708a45c6830bfbd8e0af0075c6c1a47b200",
+        "createdAt": "2026-12-14T12:37:37.205Z",
+        "lastActiveAt": "2026-12-14T12:37:37.336Z",
+        "expiresAtMs": 1831811857336,
+        "previousRefreshTokenHash": "e0df61058e9959c86c0a545309f58f0aa98bc855508d1f1ce36590f8f9d68f3b",
+        "previousRefreshGraceUntilMs": 1797251887305,
+        "revokedAt": "2026-12-14T12:37:37.368Z",
+        "revokedReason": "USER_LOGOUT"
+      }
+    ],
     "appStats": {
       "downloadsCount": 0,
       "downloadTokens": [],
@@ -1178,7 +1240,7 @@
     "miningLogs": [],
     "withdrawalMethods": [],
     "notifications": [],
-    "updatedAt": "2026-12-14T08:40:11.427Z"
+    "updatedAt": "2026-12-14T12:37:37.370Z"
   },
   "user:email:markobare25@gmail.com": {
     "id": "usr-admin-01",
@@ -1219,6 +1281,58 @@
     "miningLogs": [],
     "withdrawalMethods": [],
     "notifications": [],
-    "updatedAt": "2026-12-14T08:40:11.428Z"
-  }
+    "updatedAt": "2026-12-14T12:37:37.371Z"
+  },
+  "user:email:session_test_1797251857@example.com": {
+    "id": "usr-mxn9coc3-3sr1n",
+    "customerId": "CLT-8922",
+    "fullName": "Session Test",
+    "email": "session_test_1797251857@example.com",
+    "phone": "+44712345678",
+    "phoneE164": "+44712345678",
+    "country": "United Kingdom",
+    "role": "CLIENT",
+    "kycStatus": "UNVERIFIED",
+    "isVerified": false,
+    "status": "ACTIVE",
+    "twoFactorEnabled": false,
+    "ownReferralCode": "HSBC-CLT8922",
+    "referralEarningsUSD": 0,
+    "balance": 0,
+    "createdAt": "2026-12-14T12:37:37.204Z",
+    "salt": "",
+    "passwordHash": "$2b$10$FfqcI94OImtdqajVMEE6Y.a2Q6w0pHodqRDhB5K2ui34WSF.KEPO6",
+    "fintechState": {
+      "sampleBalanceUSDT": 0,
+      "investedBalanceUSDT": 0,
+      "aethelBalance": 0,
+      "referralsCount": 0,
+      "miningActive": false,
+      "miningStartedAt": null,
+      "miningLastCheckpointAt": null,
+      "miningPackageId": "mp-standard"
+    },
+    "transactions": [],
+    "investments": [],
+    "deposits": [],
+    "withdrawals": [],
+    "transfers": [],
+    "loans": [],
+    "loanRepayments": [],
+    "miningLogs": [],
+    "withdrawalMethods": [],
+    "notifications": [
+      {
+        "id": "notif-mxn9coc4-wskad",
+        "customerId": "CLT-8922",
+        "title": "Identity Verification Required",
+        "message": "Welcome to HSBC Capital (CLT-8922). Complete your Identity Verification to unlock live investments, deposits, and withdrawals.",
+        "type": "SECURITY",
+        "read": false,
+        "timestamp": "2026-12-14T12:37:37.204Z"
+      }
+    ],
+    "updatedAt": "2026-12-14T12:37:37.373Z"
+  },
+  "user:phone:+44712345678": "session_test_1797251857@example.com"
 }

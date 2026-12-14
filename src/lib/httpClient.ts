@@ -12,6 +12,9 @@ const LEGACY_LOCAL_AUTH_KEYS = [
   'isAdminAuthenticated',
 ];
 
+const CLIENT_SESSION_HINT_KEY = 'hsbc_client_session_hint';
+const ADMIN_SESSION_HINT_KEY = 'hsbc_admin_session_hint';
+
 type SessionRevokedListener = (reason: string) => void;
 const sessionRevokedListeners = new Set<SessionRevokedListener>();
 const adminSessionRevokedListeners = new Set<SessionRevokedListener>();
@@ -37,6 +40,28 @@ let adminTokenMemory: string | null = null;
 let adminModeMemory: AuthSessionMode | null = null;
 let adminAuthenticatedMemory = false;
 
+function readHint(key: string): boolean {
+  if (typeof localStorage === 'undefined') return false;
+  try {
+    return localStorage.getItem(key) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeHint(key: string, active: boolean): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    if (active) {
+      localStorage.setItem(key, '1');
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage restriction errors
+  }
+}
+
 function purgeLegacyLocalAuthStorage(): void {
   if (typeof localStorage === 'undefined') return;
   for (const key of LEGACY_LOCAL_AUTH_KEYS) {
@@ -61,9 +86,19 @@ export const authStorage = {
   getMode: (): AuthSessionMode | null => clientModeMemory,
   setMode: (mode: AuthSessionMode) => {
     clientModeMemory = mode;
+    writeHint(CLIENT_SESSION_HINT_KEY, true);
   },
   clearMode: () => {
     clientModeMemory = null;
+  },
+  hasSessionHint: (): boolean => readHint(CLIENT_SESSION_HINT_KEY),
+  setSessionHint: (active: boolean) => {
+    writeHint(CLIENT_SESSION_HINT_KEY, active);
+  },
+  clearAll: () => {
+    clientTokenMemory = null;
+    clientModeMemory = null;
+    writeHint(CLIENT_SESSION_HINT_KEY, false);
   },
 };
 
@@ -78,9 +113,14 @@ export const adminAuthStorage = {
   getMode: (): AuthSessionMode | null => adminModeMemory,
   setMode: (mode: AuthSessionMode) => {
     adminModeMemory = mode;
+    writeHint(ADMIN_SESSION_HINT_KEY, true);
   },
   clearMode: () => {
     adminModeMemory = null;
+  },
+  hasSessionHint: (): boolean => readHint(ADMIN_SESSION_HINT_KEY),
+  setSessionHint: (active: boolean) => {
+    writeHint(ADMIN_SESSION_HINT_KEY, active);
   },
   isAuthenticated: () => adminAuthenticatedMemory,
   setAuthenticated: (value: boolean) => {
@@ -90,12 +130,12 @@ export const adminAuthStorage = {
     adminTokenMemory = null;
     adminModeMemory = null;
     adminAuthenticatedMemory = false;
+    writeHint(ADMIN_SESSION_HINT_KEY, false);
   },
 };
 
 export function notifySessionRevoked(reason: string) {
-  authStorage.clearToken();
-  authStorage.clearMode();
+  authStorage.clearAll();
   sessionRevokedListeners.forEach((fn) => {
     try {
       fn(reason);
@@ -139,17 +179,115 @@ const SILENT_401_PATHS = new Set([
   '/api/auth/me',
   '/api/auth/login',
   '/api/auth/register',
+  '/api/auth/refresh',
   '/api/user/sync',
   '/api/admin/auth/me',
   '/api/admin/auth/login',
   '/api/admin/auth/setup',
+  '/api/admin/auth/refresh',
 ]);
+
+const NO_REFRESH_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/admin/auth/login',
+  '/api/admin/auth/setup',
+  '/api/admin/auth/refresh',
+  '/api/admin/auth/logout',
+]);
+
+let clientRefreshInFlight: Promise<string | null> | null = null;
+let adminRefreshInFlight: Promise<string | null> | null = null;
+
+async function performSessionRefresh(isAdmin: boolean): Promise<string | null> {
+  const path = isAdmin ? '/api/admin/auth/refresh' : '/api/auth/refresh';
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+    });
+  } catch {
+    throw new BackendUnavailableError(undefined, 'network');
+  }
+
+  const contentType = res.headers.get('content-type') || '';
+  const isJson = contentType.includes('application/json');
+
+  if (!isJson) {
+    if (res.ok || res.status === 404 || res.status === 405) {
+      throw new BackendUnavailableError(res.status, 'not-deployed');
+    }
+    if (res.status >= 500) {
+      throw new BackendUnavailableError(res.status, 'server-error');
+    }
+  }
+
+  const data = isJson ? await res.json().catch(() => ({})) : {};
+
+  if (!res.ok) {
+    if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
+      if (isAdmin) {
+        notifyAdminSessionRevoked(
+          data.error || 'This administrator account has been restricted by compliance oversight.'
+        );
+      } else {
+        notifySessionRevoked(
+          data.error || 'This account has been restricted by compliance oversight.'
+        );
+      }
+      throw new Error(data.error || 'Account restricted.');
+    }
+    if (res.status >= 500 && !data?.error) {
+      throw new BackendUnavailableError(res.status, 'server-error');
+    }
+    return null;
+  }
+
+  if (typeof data?.token === 'string' && data.token) {
+    if (isAdmin) {
+      adminAuthStorage.setMode('backend');
+      adminAuthStorage.setToken(data.token);
+      adminAuthStorage.setAuthenticated(true);
+    } else {
+      authStorage.setMode('backend');
+      authStorage.setToken(data.token);
+    }
+    return data.token;
+  }
+
+  return null;
+}
+
+export async function refreshAuthSession(isAdmin = false): Promise<string | null> {
+  if (isAdmin) {
+    if (!adminRefreshInFlight) {
+      adminRefreshInFlight = performSessionRefresh(true).finally(() => {
+        adminRefreshInFlight = null;
+      });
+    }
+    return adminRefreshInFlight;
+  }
+
+  if (!clientRefreshInFlight) {
+    clientRefreshInFlight = performSessionRefresh(false).finally(() => {
+      clientRefreshInFlight = null;
+    });
+  }
+  return clientRefreshInFlight;
+}
 
 export async function serverFetch<T>(
   path: string,
-  init: RequestInit & { useAdminAuth?: boolean } = {}
+  init: RequestInit & { useAdminAuth?: boolean; _retriedAfterRefresh?: boolean } = {}
 ): Promise<T> {
-  const { useAdminAuth, ...fetchInit } = init;
+  const { useAdminAuth, _retriedAfterRefresh, ...fetchInit } = init;
   const isAdminRequest = Boolean(useAdminAuth) || path.startsWith('/api/admin/');
   const skipAuth = path.startsWith('/api/public/');
   const token = skipAuth
@@ -189,6 +327,7 @@ export async function serverFetch<T>(
   const data = isJson ? await res.json().catch(() => ({})) : {};
   if (!res.ok) {
     const cleanPath = path.split('?')[0];
+
     if (res.status === 403 && data?.code === 'ACCOUNT_BLOCKED') {
       if (isAdminRequest) {
         notifyAdminSessionRevoked(
@@ -197,11 +336,24 @@ export async function serverFetch<T>(
       } else {
         notifySessionRevoked(data.error || 'This account has been restricted by compliance oversight.');
       }
-    } else if (res.status === 401 && !SILENT_401_PATHS.has(cleanPath)) {
-      if (isAdminRequest) {
-        notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
-      } else {
-        notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
+    } else if (res.status === 401) {
+      const hasKnownSession = Boolean(token) || (isAdminRequest ? adminAuthStorage.hasSessionHint() : authStorage.hasSessionHint());
+      if (!skipAuth && !_retriedAfterRefresh && !NO_REFRESH_PATHS.has(cleanPath) && hasKnownSession) {
+        const refreshedToken = await refreshAuthSession(isAdminRequest);
+        if (refreshedToken) {
+          return serverFetch<T>(path, {
+            ...init,
+            _retriedAfterRefresh: true,
+          });
+        }
+      }
+
+      if (!SILENT_401_PATHS.has(cleanPath)) {
+        if (isAdminRequest) {
+          notifyAdminSessionRevoked(data.error || 'Your administrator session has expired. Please log in again.');
+        } else {
+          notifySessionRevoked(data.error || 'Your session has expired. Please sign in again.');
+        }
       }
     }
 

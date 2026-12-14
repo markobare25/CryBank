@@ -9,8 +9,10 @@ export const apiApp = express();
 apiApp.set('trust proxy', 1);
 
 const CLIENT_COOKIE_NAME = 'hsbc_session';
+const CLIENT_REFRESH_COOKIE_NAME = 'hsbc_refresh';
 const ADMIN_COOKIE_NAME = 'hsbc_admin_session';
-const SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
+const ADMIN_REFRESH_COOKIE_NAME = 'hsbc_admin_refresh';
+const PERSISTENT_COOKIE_MAX_AGE = 400 * 24 * 60 * 60; // 400 days sliding (max browser cookie cap)
 
 function parseCookies(cookieHeader?: string): Record<string, string> {
   const result: Record<string, string> = {};
@@ -48,13 +50,17 @@ function isSecureRequest(req: Request): boolean {
   if (typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https') {
     return true;
   }
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (origin.startsWith('https://')) return true;
+  const referer = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+  if (referer.startsWith('https://')) return true;
   return false;
 }
 
 function setSessionCookie(req: Request, res: Response, name: string, token: string): void {
   const attrs = isSecureRequest(req)
-    ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}`
-    : `Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_COOKIE_MAX_AGE}`;
+    ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${PERSISTENT_COOKIE_MAX_AGE}`
+    : `Path=/; HttpOnly; SameSite=Lax; Max-Age=${PERSISTENT_COOKIE_MAX_AGE}`;
   appendSetCookie(res, `${name}=${encodeURIComponent(token)}; ${attrs}`);
 }
 
@@ -63,6 +69,29 @@ function clearSessionCookie(req: Request, res: Response, name: string): void {
     ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0'
     : 'Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
   appendSetCookie(res, `${name}=; ${attrs}`);
+}
+
+function setAuthCookies(
+  req: Request,
+  res: Response,
+  isAdmin: boolean,
+  accessToken: string,
+  refreshToken?: string
+): void {
+  setSessionCookie(req, res, isAdmin ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME, accessToken);
+  if (refreshToken) {
+    setSessionCookie(
+      req,
+      res,
+      isAdmin ? ADMIN_REFRESH_COOKIE_NAME : CLIENT_REFRESH_COOKIE_NAME,
+      refreshToken
+    );
+  }
+}
+
+function clearAuthCookies(req: Request, res: Response, isAdmin: boolean): void {
+  clearSessionCookie(req, res, isAdmin ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+  clearSessionCookie(req, res, isAdmin ? ADMIN_REFRESH_COOKIE_NAME : CLIENT_REFRESH_COOKIE_NAME);
 }
 
 function isCookieMutationCsrfSafe(req: Request): boolean {
@@ -113,27 +142,31 @@ apiApp.get('/api/health', (_req: Request, res: Response) => {
 
 interface AuthenticatedRequest extends Request {
   user?: User;
+  refreshedToken?: string;
 }
 
 function extractRequestToken(
   req: Request,
   preferAdminCookie = false
-): { token: string | null; viaCookie: boolean } {
+): { token: string | null; refreshToken: string | null; viaCookie: boolean } {
+  const cookies = parseCookies(req.headers.cookie);
+  const refreshCookie = preferAdminCookie
+    ? cookies[ADMIN_REFRESH_COOKIE_NAME] || null
+    : cookies[CLIENT_REFRESH_COOKIE_NAME] || null;
   const authHeader = req.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const bearer = authHeader.slice('Bearer '.length).trim();
-    if (bearer) return { token: bearer, viaCookie: false };
+    if (bearer) return { token: bearer, refreshToken: refreshCookie, viaCookie: false };
   }
-  const cookies = parseCookies(req.headers.cookie);
   const primary = preferAdminCookie ? cookies[ADMIN_COOKIE_NAME] : cookies[CLIENT_COOKIE_NAME];
-  if (primary) return { token: primary, viaCookie: true };
-  return { token: null, viaCookie: false };
+  if (primary) return { token: primary, refreshToken: refreshCookie, viaCookie: true };
+  return { token: null, refreshToken: refreshCookie, viaCookie: Boolean(refreshCookie) };
 }
 
 const createAuthMiddleware = (preferAdminCookie = false) => {
   return async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    const { token, viaCookie } = extractRequestToken(req, preferAdminCookie);
-    if (!token) {
+    const { token, refreshToken, viaCookie } = extractRequestToken(req, preferAdminCookie);
+    if (!token && !refreshToken) {
       res.status(401).json({ error: 'Authentication required. Please sign in.' });
       return;
     }
@@ -143,24 +176,78 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
       return;
     }
 
-    const sessionCheck = storage.verifySessionWithStatus(token);
-    if (sessionCheck.blocked) {
-      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
-      res.status(403).json({
-        error: 'This account has been restricted by compliance oversight. Active session terminated.',
-        code: 'ACCOUNT_BLOCKED',
-      });
-      return;
+    if (token) {
+      const sessionCheck = storage.verifySessionWithStatus(token);
+      if (sessionCheck.blocked) {
+        clearAuthCookies(req, res, preferAdminCookie);
+        res.status(403).json({
+          error: 'This account has been restricted by compliance oversight. Active session terminated.',
+          code: 'ACCOUNT_BLOCKED',
+        });
+        return;
+      }
+
+      if (sessionCheck.user) {
+        req.user = sessionCheck.user;
+        // On /me bootstrap or if persistent refresh cookie is missing, silently slide session & cookies
+        if (
+          req.path === '/api/auth/me' ||
+          req.path === '/api/admin/auth/me' ||
+          !refreshToken
+        ) {
+          const refreshed = await storage.runLocked(() =>
+            storage.refreshSession(
+              refreshToken || token,
+              preferAdminCookie ? 'ADMIN' : undefined
+            )
+          );
+          if (refreshed.blocked) {
+            clearAuthCookies(req, res, preferAdminCookie);
+            res.status(403).json({
+              error: 'This account has been restricted by compliance oversight. Active session terminated.',
+              code: 'ACCOUNT_BLOCKED',
+            });
+            return;
+          }
+          if (refreshed.user && refreshed.token) {
+            setAuthCookies(req, res, preferAdminCookie, refreshed.token, refreshed.refreshToken);
+            req.user = refreshed.user;
+            req.refreshedToken = refreshed.token;
+          }
+        }
+        next();
+        return;
+      }
     }
 
-    if (sessionCheck.user) {
-      req.user = sessionCheck.user;
-      next();
-      return;
+    // Access token missing/expired — try persistent HttpOnly refresh token seamlessly
+    if (refreshToken) {
+      if (!isCookieMutationCsrfSafe(req)) {
+        res.status(403).json({ error: 'Cross-site request validation failed.' });
+        return;
+      }
+      const refreshed = await storage.runLocked(() =>
+        storage.refreshSession(refreshToken, preferAdminCookie ? 'ADMIN' : undefined)
+      );
+      if (refreshed.blocked) {
+        clearAuthCookies(req, res, preferAdminCookie);
+        res.status(403).json({
+          error: 'This account has been restricted by compliance oversight. Active session terminated.',
+          code: 'ACCOUNT_BLOCKED',
+        });
+        return;
+      }
+      if (refreshed.user && refreshed.token) {
+        setAuthCookies(req, res, preferAdminCookie, refreshed.token, refreshed.refreshToken);
+        req.user = refreshed.user;
+        req.refreshedToken = refreshed.token;
+        next();
+        return;
+      }
     }
 
     if (viaCookie) {
-      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      clearAuthCookies(req, res, preferAdminCookie);
     }
     res.status(401).json({
       error: 'Session expired or invalid. Please sign in again.',
@@ -225,8 +312,8 @@ apiApp.post('/api/auth/register', async (req: Request, res: Response) => {
       })
     );
 
-    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
-    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
+    clearAuthCookies(req, res, true);
+    setAuthCookies(req, res, false, result.token, result.refreshToken);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -243,8 +330,8 @@ apiApp.post('/api/auth/login', async (req: Request, res: Response) => {
     const identifier = String(req.body?.identifier || req.body?.email || '').trim();
     const password = String(req.body?.password || '');
     const result = await storage.runLocked(() => storage.loginUser(identifier, password));
-    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
-    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
+    clearAuthCookies(req, res, true);
+    setAuthCookies(req, res, false, result.token, result.refreshToken);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -257,8 +344,57 @@ apiApp.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 });
 
-apiApp.post('/api/auth/logout', (req: Request, res: Response) => {
-  clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
+apiApp.post('/api/auth/refresh', async (req: Request, res: Response) => {
+  try {
+    const { token, refreshToken, viaCookie } = extractRequestToken(req, false);
+    if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+      res.status(403).json({ error: 'Cross-site request validation failed.' });
+      return;
+    }
+    const candidate = refreshToken || token;
+    if (!candidate) {
+      res.status(401).json({ error: 'No active session to refresh.', code: 'SESSION_INVALID' });
+      return;
+    }
+
+    const refreshed = await storage.runLocked(() => storage.refreshSession(candidate));
+    if (refreshed.blocked) {
+      clearAuthCookies(req, res, false);
+      res.status(403).json({
+        error: 'This account has been restricted by compliance oversight. Active session terminated.',
+        code: 'ACCOUNT_BLOCKED',
+      });
+      return;
+    }
+    if (!refreshed.user || !refreshed.token) {
+      clearAuthCookies(req, res, false);
+      res.status(401).json({ error: 'Session expired or invalid. Please sign in again.', code: 'SESSION_INVALID' });
+      return;
+    }
+
+    setAuthCookies(req, res, false, refreshed.token, refreshed.refreshToken);
+    res.json({
+      user: refreshed.user,
+      token: refreshed.token,
+      refreshed: true,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Unable to refresh session.' });
+  }
+});
+
+apiApp.post('/api/auth/logout', async (req: Request, res: Response) => {
+  const { token, refreshToken, viaCookie } = extractRequestToken(req, false);
+  if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+    res.status(403).json({ error: 'Cross-site request validation failed.' });
+    return;
+  }
+  if (token || refreshToken) {
+    await storage
+      .runLocked(() => storage.revokeSessionByTokens(token, refreshToken, 'USER_LOGOUT'))
+      .catch(() => {});
+  }
+  clearAuthCookies(req, res, false);
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
@@ -286,9 +422,52 @@ apiApp.post('/api/user/sync', requireAuth, async (req: AuthenticatedRequest, res
   }
 });
 
-apiApp.post('/api/admin/auth/logout', (req: Request, res: Response) => {
-  clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+apiApp.post('/api/admin/auth/logout', async (req: Request, res: Response) => {
+  const { token, refreshToken, viaCookie } = extractRequestToken(req, true);
+  if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+    res.status(403).json({ error: 'Cross-site request validation failed.' });
+    return;
+  }
+  if (token || refreshToken) {
+    await storage
+      .runLocked(() => storage.revokeSessionByTokens(token, refreshToken, 'ADMIN_LOGOUT'))
+      .catch(() => {});
+  }
+  clearAuthCookies(req, res, true);
   res.json({ success: true, message: 'Administrator signed out.' });
+});
+
+apiApp.post('/api/admin/auth/refresh', async (req: Request, res: Response) => {
+  try {
+    const { token, refreshToken, viaCookie } = extractRequestToken(req, true);
+    if (viaCookie && !isCookieMutationCsrfSafe(req)) {
+      res.status(403).json({ error: 'Cross-site request validation failed.' });
+      return;
+    }
+    const candidate = refreshToken || token;
+    if (!candidate) {
+      res.status(401).json({ error: 'No active administrator session.', code: 'SESSION_INVALID' });
+      return;
+    }
+    const refreshed = await storage.runLocked(() => storage.refreshSession(candidate, 'ADMIN'));
+    if (refreshed.blocked) {
+      clearAuthCookies(req, res, true);
+      res.status(403).json({
+        error: 'This administrator account has been restricted by compliance oversight.',
+        code: 'ACCOUNT_BLOCKED',
+      });
+      return;
+    }
+    if (!refreshed.user || !refreshed.token) {
+      clearAuthCookies(req, res, true);
+      res.status(401).json({ error: 'Session expired or invalid.', code: 'SESSION_INVALID' });
+      return;
+    }
+    setAuthCookies(req, res, true, refreshed.token, refreshed.refreshToken);
+    res.json({ user: refreshed.user, token: refreshed.token, refreshed: true });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Unable to refresh administrator session.' });
+  }
 });
 
 apiApp.get('/api/admin/auth/status', (_req: Request, res: Response) => {
@@ -301,8 +480,8 @@ apiApp.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
     const result = await storage.runLocked(() =>
       storage.setupSuperAdminPassword(String(email || ''), String(password || ''))
     );
-    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
-    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
+    clearAuthCookies(req, res, false);
+    setAuthCookies(req, res, true, result.token, result.refreshToken);
     res.json({
       user: result.user,
       token: result.token,
@@ -320,8 +499,8 @@ apiApp.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     const result = await storage.runLocked(() =>
       storage.loginAdmin(String(email || ''), String(password || ''))
     );
-    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
-    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
+    clearAuthCookies(req, res, false);
+    setAuthCookies(req, res, true, result.token, result.refreshToken);
     res.json({
       user: result.user,
       token: result.token,
@@ -334,16 +513,24 @@ apiApp.post('/api/admin/auth/login', async (req: Request, res: Response) => {
 });
 
 apiApp.get('/api/admin/auth/me', requireAdmin, (req: AuthenticatedRequest, res: Response) => {
-  res.json({ user: req.user });
+  res.json({
+    user: req.user,
+    ...(req.refreshedToken ? { token: req.refreshedToken } : {}),
+  });
 });
 
 apiApp.post('/api/admin/auth/change-password', requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const { currentPassword, newPassword } = req.body || {};
-    await storage.runLocked(() =>
+    const result = await storage.runLocked(() =>
       storage.changeAdminPassword(req.user!, String(currentPassword || ''), String(newPassword || ''))
     );
-    res.json({ success: true, message: 'Administrator password updated securely.' });
+    setAuthCookies(req, res, true, result.token, result.refreshToken);
+    res.json({
+      success: true,
+      token: result.token,
+      message: 'Administrator password updated securely.',
+    });
   } catch (err: any) {
     const status = typeof err?.statusCode === 'number' ? err.statusCode : 400;
     res.status(status).json({ error: err?.message || 'Unable to update administrator password.' });
@@ -351,7 +538,10 @@ apiApp.post('/api/admin/auth/change-password', requireAdmin, async (req: Authent
 });
 
 apiApp.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
-  res.json({ user: req.user });
+  res.json({
+    user: req.user,
+    ...(req.refreshedToken ? { token: req.refreshedToken } : {}),
+  });
 });
 
 apiApp.put('/api/auth/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
@@ -442,29 +632,52 @@ apiApp.get('/api/public/time', (_req: Request, res: Response) => {
   res.json({ nowMs: Date.now() });
 });
 
-async function resolveReviewActor(req: Request): Promise<
+async function resolveReviewActor(
+  req: Request,
+  res?: Response
+): Promise<
   | { ok: true; userId: string; customerId: string; displayName: string }
   | { ok: false; status: number; error: string }
 > {
-  const { token, viaCookie } = extractRequestToken(req, false);
-  if (!token) {
+  const { token, refreshToken, viaCookie } = extractRequestToken(req, false);
+  if (!token && !refreshToken) {
     return { ok: false, status: 401, error: 'Please sign in to submit a verified review.' };
   }
   if (viaCookie && !isCookieMutationCsrfSafe(req)) {
     return { ok: false, status: 403, error: 'Cross-site request validation failed.' };
   }
 
-  const sessionCheck = storage.verifySessionWithStatus(token);
-  if (sessionCheck.blocked) {
-    return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+  if (token) {
+    const sessionCheck = storage.verifySessionWithStatus(token);
+    if (sessionCheck.blocked) {
+      return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+    }
+    if (sessionCheck.user) {
+      return {
+        ok: true,
+        userId: sessionCheck.user.id,
+        customerId: sessionCheck.user.customerId,
+        displayName: sessionCheck.user.fullName,
+      };
+    }
   }
-  if (sessionCheck.user) {
-    return {
-      ok: true,
-      userId: sessionCheck.user.id,
-      customerId: sessionCheck.user.customerId,
-      displayName: sessionCheck.user.fullName,
-    };
+
+  if (refreshToken) {
+    const refreshed = await storage.runLocked(() => storage.refreshSession(refreshToken));
+    if (refreshed.blocked) {
+      return { ok: false, status: 403, error: 'Suspended accounts cannot submit reviews.' };
+    }
+    if (refreshed.user && refreshed.token) {
+      if (res) {
+        setAuthCookies(req, res, false, refreshed.token, refreshed.refreshToken);
+      }
+      return {
+        ok: true,
+        userId: refreshed.user.id,
+        customerId: refreshed.user.customerId,
+        displayName: refreshed.user.fullName,
+      };
+    }
   }
 
   return { ok: false, status: 401, error: 'Session expired or invalid. Please sign in again.' };
@@ -514,7 +727,7 @@ apiApp.get('/api/public/reviews', async (req: Request, res: Response) => {
     const offset = req.query.offset ? Number(req.query.offset) : 0;
 
     let voterKey: string | null = null;
-    const actor = await resolveReviewActor(req);
+    const actor = await resolveReviewActor(req, res);
     if (actor.ok) {
       voterKey = `user:${actor.userId}`;
     }
@@ -539,7 +752,7 @@ apiApp.post('/api/public/reviews/:id/helpful', async (req: Request, res: Respons
   try {
     const helpful = req.body?.helpful !== false;
     let voterKey: string | null = null;
-    const actor = await resolveReviewActor(req);
+    const actor = await resolveReviewActor(req, res);
     if (actor.ok) {
       voterKey = `user:${actor.userId}`;
     }
@@ -561,7 +774,7 @@ apiApp.post('/api/public/reviews/:id/helpful', async (req: Request, res: Respons
 });
 
 apiApp.get('/api/client/reviews/mine', async (req: Request, res: Response) => {
-  const actor = await resolveReviewActor(req);
+  const actor = await resolveReviewActor(req, res);
   if (!actor.ok) {
     res.status(actor.status).json({ error: actor.error });
     return;
@@ -570,7 +783,7 @@ apiApp.get('/api/client/reviews/mine', async (req: Request, res: Response) => {
 });
 
 apiApp.post('/api/client/reviews', async (req: Request, res: Response) => {
-  const actor = await resolveReviewActor(req);
+  const actor = await resolveReviewActor(req, res);
   if (!actor.ok) {
     res.status(actor.status).json({ error: actor.error });
     return;
@@ -598,7 +811,7 @@ apiApp.post('/api/client/reviews', async (req: Request, res: Response) => {
 });
 
 apiApp.put('/api/client/reviews', async (req: Request, res: Response) => {
-  const actor = await resolveReviewActor(req);
+  const actor = await resolveReviewActor(req, res);
   if (!actor.ok) {
     res.status(actor.status).json({ error: actor.error });
     return;

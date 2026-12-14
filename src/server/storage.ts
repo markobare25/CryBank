@@ -120,6 +120,21 @@ interface PasswordResetTokenRecord {
   createdAt: string;
 }
 
+export interface AuthSessionRecord {
+  id: string;
+  userId: string;
+  customerId: string;
+  role: 'CLIENT' | 'ADMIN';
+  refreshTokenHash: string;
+  previousRefreshTokenHash?: string;
+  previousRefreshGraceUntilMs?: number;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAtMs: number;
+  revokedAt?: string;
+  revokedReason?: string;
+}
+
 type StoredUserRecord = User & {
   passwordHash: string;
   salt: string;
@@ -154,6 +169,7 @@ interface DatabaseSchema {
   appReviews: AppReview[];
   appReviewVotes: AppReviewVote[];
   passwordResetTokens?: PasswordResetTokenRecord[];
+  sessions?: AuthSessionRecord[];
   appStats: {
     downloadsCount: number;
     downloadTokens: string[];
@@ -1133,6 +1149,7 @@ class StorageEngine {
       passwordResetTokens: Array.isArray(parsed.passwordResetTokens)
         ? parsed.passwordResetTokens
         : [],
+      sessions: Array.isArray(parsed.sessions) ? parsed.sessions : [],
       appStats:
         parsed.appStats && typeof parsed.appStats === 'object'
           ? {
@@ -1267,6 +1284,7 @@ class StorageEngine {
       appReviews: DEFAULT_APP_REVIEWS.map((r) => ({ ...r })),
       appReviewVotes: [],
       passwordResetTokens: [],
+      sessions: [],
       appStats: {
         downloadsCount: 0,
         downloadTokens: [],
@@ -1696,7 +1714,7 @@ class StorageEngine {
     country?: string;
     password: string;
     referralCode?: string;
-  }): Promise<{ user: User; token: string }> {
+  }): Promise<{ user: User; token: string; refreshToken: string }> {
     const cleanName = (params.fullName || '').trim().slice(0, 120);
     const cleanEmail = (params.email || '').trim().toLowerCase().slice(0, 200);
     if (!cleanName || cleanName.length < 2 || !cleanEmail || !params.password || !params.phone?.trim()) {
@@ -1844,11 +1862,14 @@ class StorageEngine {
 
     this.saveData();
     const cleanUser = this.sanitizeUser(newUser);
-    const token = this.generateSessionToken(cleanUser);
-    return { user: cleanUser, token };
+    const { token, refreshToken } = this.createPersistentSession(cleanUser);
+    return { user: cleanUser, token, refreshToken };
   }
 
-  public async loginUser(identifier: string, password: string): Promise<{ user: User; token: string }> {
+  public async loginUser(
+    identifier: string,
+    password: string
+  ): Promise<{ user: User; token: string; refreshToken: string }> {
     const cleanIdentifier = (identifier || '').trim();
     if (!cleanIdentifier || !password) {
       const err = new Error('Enter your email or phone number and password.') as Error & {
@@ -1905,14 +1926,14 @@ class StorageEngine {
     this.saveData();
 
     const cleanUser = this.sanitizeUser(userRecord);
-    const token = this.generateSessionToken(cleanUser);
-    return { user: cleanUser, token };
+    const { token, refreshToken } = this.createPersistentSession(cleanUser);
+    return { user: cleanUser, token, refreshToken };
   }
 
   public async setupSuperAdminPassword(
     email: string,
     password: string
-  ): Promise<{ user: User; token: string }> {
+  ): Promise<{ user: User; token: string; refreshToken: string }> {
     const cleanEmail = email.trim().toLowerCase();
     const superEmail = getConfiguredSuperAdminEmail();
     if (!timingSafeTextEqual(cleanEmail, superEmail)) {
@@ -1979,10 +2000,14 @@ class StorageEngine {
     this.saveData();
 
     const cleanUser = this.sanitizeUser(adminRecord);
-    return { user: cleanUser, token: this.generateSessionToken(cleanUser) };
+    const { token, refreshToken } = this.createPersistentSession(cleanUser);
+    return { user: cleanUser, token, refreshToken };
   }
 
-  public async loginAdmin(email: string, password: string): Promise<{ user: User; token: string }> {
+  public async loginAdmin(
+    email: string,
+    password: string
+  ): Promise<{ user: User; token: string; refreshToken: string }> {
     const cleanEmail = email.trim().toLowerCase();
     const superEmail = getConfiguredSuperAdminEmail();
 
@@ -2054,15 +2079,15 @@ class StorageEngine {
     this.saveData();
 
     const cleanUser = this.sanitizeUser(adminRecord);
-    const token = this.generateSessionToken(cleanUser);
-    return { user: cleanUser, token };
+    const { token, refreshToken } = this.createPersistentSession(cleanUser);
+    return { user: cleanUser, token, refreshToken };
   }
 
   public async changeAdminPassword(
     actor: User,
     currentPassword: string,
     newPassword: string
-  ): Promise<{ success: true }> {
+  ): Promise<{ success: true; token: string; refreshToken: string }> {
     const superEmail = getConfiguredSuperAdminEmail();
     if (actor.role !== 'ADMIN' || !timingSafeTextEqual(actor.email.trim().toLowerCase(), superEmail)) {
       const err = new Error('Only the Super Administrator can change administrator credentials.') as Error & {
@@ -2095,6 +2120,7 @@ class StorageEngine {
       adminRecord.passwordRotated = true;
     }
 
+    this.revokeAllUserSessions(actor.id, 'PASSWORD_CHANGED');
     this.logAudit({
       actorId: actor.id,
       actorEmail: actor.email,
@@ -2104,22 +2130,156 @@ class StorageEngine {
       targetId: actor.customerId,
       details: 'Super Administrator password updated securely.',
     });
-    this.saveData();
-    return { success: true };
+    const cleanAdmin = adminRecord ? this.sanitizeUser(adminRecord) : actor;
+    const { token, refreshToken } = this.createPersistentSession(cleanAdmin);
+    return { success: true, token, refreshToken };
   }
 
-  public generateSessionToken(user: User): string {
-    const expiresAtMs = Date.now() + 30 * 24 * 60 * 60 * 1000;
-    const payload = `${user.id}:${user.customerId}:${user.role}:${expiresAtMs}`;
+  private static readonly ACCESS_TOKEN_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours (auto-refreshed seamlessly)
+  private static readonly PERSISTENT_SESSION_TTL_MS = 400 * 24 * 60 * 60 * 1000; // 400 days sliding
+  private static readonly REFRESH_GRACE_MS = 30 * 1000; // 30s multi-tab rotation grace
+
+  private hashRefreshSecret(rawSecret: string): string {
+    return crypto.createHash('sha256').update(rawSecret).digest('hex');
+  }
+
+  private signAccessToken(user: Pick<User, 'id' | 'customerId' | 'role'>, sessionId?: string): string {
+    const expiresAtMs = Date.now() + StorageEngine.ACCESS_TOKEN_TTL_MS;
     const secret = getCachedSessionSigningSecret();
+    if (sessionId) {
+      const payload = `${user.id}:${user.customerId}:${user.role}:${expiresAtMs}:${sessionId}`;
+      const sign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+      return Buffer.from(`${payload}:${sign}`).toString('base64url');
+    }
+    const payload = `${user.id}:${user.customerId}:${user.role}:${expiresAtMs}`;
     const sign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     return Buffer.from(`${payload}:${sign}`).toString('base64url');
   }
 
-  public verifySessionWithStatus(token: string): { user: User | null; blocked: boolean } {
+  private signRefreshToken(sessionId: string, rawSecret: string): string {
+    const secret = getCachedSessionSigningSecret();
+    const payload = `rt:${sessionId}:${rawSecret}`;
+    const sign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+    return Buffer.from(`${payload}:${sign}`).toString('base64url');
+  }
+
+  private pruneSessions(nowMs = Date.now()): void {
+    if (!Array.isArray(this.data.sessions)) {
+      this.data.sessions = [];
+      return;
+    }
+    const revokedCutoff = nowMs - 7 * 24 * 60 * 60 * 1000;
+    this.data.sessions = this.data.sessions.filter((s) => {
+      if (s.expiresAtMs < nowMs) return false;
+      if (s.revokedAt && new Date(s.revokedAt).getTime() < revokedCutoff) return false;
+      return true;
+    });
+  }
+
+  public createPersistentSession(user: Pick<User, 'id' | 'customerId' | 'role'>): {
+    token: string;
+    refreshToken: string;
+    sessionId: string;
+    expiresAtMs: number;
+  } {
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const sessionId = `ses_${crypto.randomBytes(16).toString('hex')}`;
+    const rawSecret = crypto.randomBytes(32).toString('base64url');
+    const expiresAtMs = nowMs + StorageEngine.PERSISTENT_SESSION_TTL_MS;
+
+    this.pruneSessions(nowMs);
+    this.data.sessions!.push({
+      id: sessionId,
+      userId: user.id,
+      customerId: user.customerId,
+      role: user.role,
+      refreshTokenHash: this.hashRefreshSecret(rawSecret),
+      createdAt: nowIso,
+      lastActiveAt: nowIso,
+      expiresAtMs,
+    });
+    this.saveData();
+
+    return {
+      token: this.signAccessToken(user, sessionId),
+      refreshToken: this.signRefreshToken(sessionId, rawSecret),
+      sessionId,
+      expiresAtMs,
+    };
+  }
+
+  public generateSessionToken(user: User): string {
+    return this.createPersistentSession(user).token;
+  }
+
+  private extractSessionIdFromToken(token?: string | null): string | null {
+    if (!token) return null;
+    try {
+      const secret = getCachedSessionSigningSecret();
+      const decoded = Buffer.from(token, 'base64url').toString('utf-8');
+      const parts = decoded.split(':');
+      if (parts.length === 4 && parts[0] === 'rt') {
+        const [, sid, rawSecret, sign] = parts;
+        const expected = crypto.createHmac('sha256', secret).update(`rt:${sid}:${rawSecret}`).digest('hex');
+        return timingSafeTextEqual(sign, expected) ? sid : null;
+      }
+      if (parts.length === 6) {
+        const [userId, customerId, role, expMs, sid, sign] = parts;
+        const expected = crypto
+          .createHmac('sha256', secret)
+          .update(`${userId}:${customerId}:${role}:${expMs}:${sid}`)
+          .digest('hex');
+        return timingSafeTextEqual(sign, expected) ? sid : null;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  public revokeSessionByTokens(
+    accessToken?: string | null,
+    refreshToken?: string | null,
+    reason = 'USER_LOGOUT'
+  ): boolean {
+    const sid =
+      this.extractSessionIdFromToken(refreshToken) || this.extractSessionIdFromToken(accessToken);
+    if (!sid || !Array.isArray(this.data.sessions)) return false;
+    const session = this.data.sessions.find((s) => s.id === sid);
+    if (!session || session.revokedAt) return false;
+    session.revokedAt = new Date().toISOString();
+    session.revokedReason = reason;
+    this.saveData();
+    return true;
+  }
+
+  public revokeAllUserSessions(userId: string, reason = 'SECURITY_REVOCATION'): number {
+    if (!Array.isArray(this.data.sessions)) return 0;
+    const nowIso = new Date().toISOString();
+    let count = 0;
+    for (const s of this.data.sessions) {
+      if (s.userId === userId && !s.revokedAt) {
+        s.revokedAt = nowIso;
+        s.revokedReason = reason;
+        count += 1;
+      }
+    }
+    if (count > 0) {
+      this.saveData();
+    }
+    return count;
+  }
+
+  public verifySessionWithStatus(token: string): {
+    user: User | null;
+    blocked: boolean;
+    sessionId?: string;
+  } {
     try {
       const secret = getCachedSessionSigningSecret();
       let userRecord: StoredUserRecord | undefined;
+      let sessionId: string | undefined;
 
       if (token.includes('.')) {
         // Legacy JWT-like token compatibility from api/_lib/auth.js (payloadB64.sigB64)
@@ -2149,29 +2309,204 @@ class StorageEngine {
       } else {
         const decoded = Buffer.from(token, 'base64url').toString('utf-8');
         const parts = decoded.split(':');
-        if (parts.length < 5) return { user: null, blocked: false };
-        const [userId, customerId, role, expOrTimestamp, sign] = parts;
+        if (parts.length === 6) {
+          const [userId, customerId, role, expOrTimestamp, sid, sign] = parts;
+          const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}:${sid}`;
+          const expectedSign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+          if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
 
-        const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}`;
-        const expectedSign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
-        if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
+          const expMs = Number(expOrTimestamp);
+          if (!Number.isFinite(expMs) || expMs < Date.now()) {
+            return { user: null, blocked: false };
+          }
 
-        const expMs = Number(expOrTimestamp);
-        if (!Number.isFinite(expMs) || expMs < Date.now()) {
-          return { user: null, blocked: false };
+          const session = (this.data.sessions || []).find((s) => s.id === sid);
+          if (!session || session.userId !== userId) {
+            return { user: null, blocked: false };
+          }
+          if (session.revokedAt) {
+            return {
+              user: null,
+              blocked: session.revokedReason === 'ACCOUNT_SUSPENDED',
+            };
+          }
+          if (session.expiresAtMs < Date.now()) {
+            return { user: null, blocked: false };
+          }
+
+          sessionId = sid;
+          userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
+        } else {
+          if (parts.length < 5) return { user: null, blocked: false };
+          const [userId, customerId, role, expOrTimestamp, sign] = parts;
+
+          const payload = `${userId}:${customerId}:${role}:${expOrTimestamp}`;
+          const expectedSign = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+          if (!timingSafeTextEqual(sign, expectedSign)) return { user: null, blocked: false };
+
+          const expMs = Number(expOrTimestamp);
+          if (!Number.isFinite(expMs) || expMs < Date.now()) {
+            return { user: null, blocked: false };
+          }
+
+          userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
         }
-
-        userRecord = this.data.users.find((u) => u.id === userId && u.customerId === customerId);
       }
 
       if (!userRecord) return { user: null, blocked: false };
       if (userRecord.status === 'SUSPENDED') {
+        this.revokeAllUserSessions(userRecord.id, 'ACCOUNT_SUSPENDED');
         return { user: null, blocked: true };
       }
 
       const overview = this.getClientFinancialOverview(userRecord.customerId, false);
       userRecord.balance = overview.availableBalanceUSD;
-      return { user: this.sanitizeUser(userRecord), blocked: false };
+      return { user: this.sanitizeUser(userRecord), blocked: false, sessionId };
+    } catch {
+      return { user: null, blocked: false };
+    }
+  }
+
+  public refreshSession(
+    refreshOrAccessToken: string,
+    expectedRole?: 'CLIENT' | 'ADMIN'
+  ): {
+    user: User | null;
+    token?: string;
+    refreshToken?: string;
+    blocked: boolean;
+  } {
+    if (!refreshOrAccessToken) return { user: null, blocked: false };
+    try {
+      const secret = getCachedSessionSigningSecret();
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const decoded = Buffer.from(refreshOrAccessToken, 'base64url').toString('utf-8');
+      const parts = decoded.split(':');
+
+      // Primary path: rotating refresh token (rt:sid:rawSecret:hmac)
+      if (parts.length === 4 && parts[0] === 'rt') {
+        const [, sid, rawSecret, sign] = parts;
+        const expectedSign = crypto
+          .createHmac('sha256', secret)
+          .update(`rt:${sid}:${rawSecret}`)
+          .digest('hex');
+        if (!timingSafeTextEqual(sign, expectedSign)) {
+          return { user: null, blocked: false };
+        }
+
+        const session = (this.data.sessions || []).find((s) => s.id === sid);
+        if (!session) return { user: null, blocked: false };
+        if (session.revokedAt) {
+          return {
+            user: null,
+            blocked: session.revokedReason === 'ACCOUNT_SUSPENDED',
+          };
+        }
+        if (session.expiresAtMs < nowMs) {
+          return { user: null, blocked: false };
+        }
+
+        const submittedHash = this.hashRefreshSecret(rawSecret);
+        const matchesCurrent = timingSafeTextEqual(submittedHash, session.refreshTokenHash);
+        const matchesPrevious =
+          Boolean(session.previousRefreshTokenHash) &&
+          Number(session.previousRefreshGraceUntilMs || 0) >= nowMs &&
+          timingSafeTextEqual(submittedHash, session.previousRefreshTokenHash!);
+
+        if (!matchesCurrent && !matchesPrevious) {
+          // Replay of superseded refresh token outside grace window -> revoke session for safety
+          session.revokedAt = nowIso;
+          session.revokedReason = 'REFRESH_TOKEN_REUSE';
+          this.saveData();
+          return { user: null, blocked: false };
+        }
+
+        const userRecord = this.data.users.find(
+          (u) => u.id === session.userId && u.customerId === session.customerId
+        );
+        if (!userRecord) return { user: null, blocked: false };
+        if (userRecord.status === 'SUSPENDED') {
+          this.revokeAllUserSessions(userRecord.id, 'ACCOUNT_SUSPENDED');
+          return { user: null, blocked: true };
+        }
+        if (expectedRole && userRecord.role !== expectedRole) {
+          return { user: null, blocked: false };
+        }
+        if (
+          expectedRole === 'ADMIN' &&
+          userRecord.email.trim().toLowerCase() !== getConfiguredSuperAdminEmail()
+        ) {
+          return { user: null, blocked: false };
+        }
+
+        // Rotate refresh secret on primary match; keep existing current secret if inside grace window
+        let nextRefreshToken: string;
+        if (matchesCurrent) {
+          const newRawSecret = crypto.randomBytes(32).toString('base64url');
+          session.previousRefreshTokenHash = session.refreshTokenHash;
+          session.previousRefreshGraceUntilMs = nowMs + StorageEngine.REFRESH_GRACE_MS;
+          session.refreshTokenHash = this.hashRefreshSecret(newRawSecret);
+          nextRefreshToken = this.signRefreshToken(session.id, newRawSecret);
+        } else {
+          nextRefreshToken = refreshOrAccessToken;
+        }
+
+        session.lastActiveAt = nowIso;
+        session.expiresAtMs = nowMs + StorageEngine.PERSISTENT_SESSION_TTL_MS;
+        const overview = this.getClientFinancialOverview(userRecord.customerId, false);
+        userRecord.balance = overview.availableBalanceUSD;
+        this.saveData();
+
+        const cleanUser = this.sanitizeUser(userRecord);
+        return {
+          user: cleanUser,
+          token: this.signAccessToken(cleanUser, session.id),
+          refreshToken: nextRefreshToken,
+          blocked: false,
+        };
+      }
+
+      // Fallback upgrade path: valid access token (6-part or legacy 5-part / JWT-like)
+      const check = this.verifySessionWithStatus(refreshOrAccessToken);
+      if (check.blocked) return { user: null, blocked: true };
+      if (!check.user) return { user: null, blocked: false };
+      if (expectedRole && check.user.role !== expectedRole) {
+        return { user: null, blocked: false };
+      }
+      if (
+        expectedRole === 'ADMIN' &&
+        check.user.email.trim().toLowerCase() !== getConfiguredSuperAdminEmail()
+      ) {
+        return { user: null, blocked: false };
+      }
+
+      if (check.sessionId) {
+        const existingSession = (this.data.sessions || []).find((s) => s.id === check.sessionId);
+        if (existingSession && !existingSession.revokedAt) {
+          const newRawSecret = crypto.randomBytes(32).toString('base64url');
+          existingSession.previousRefreshTokenHash = existingSession.refreshTokenHash;
+          existingSession.previousRefreshGraceUntilMs = nowMs + StorageEngine.REFRESH_GRACE_MS;
+          existingSession.refreshTokenHash = this.hashRefreshSecret(newRawSecret);
+          existingSession.lastActiveAt = nowIso;
+          existingSession.expiresAtMs = nowMs + StorageEngine.PERSISTENT_SESSION_TTL_MS;
+          this.saveData();
+          return {
+            user: check.user,
+            token: this.signAccessToken(check.user, existingSession.id),
+            refreshToken: this.signRefreshToken(existingSession.id, newRawSecret),
+            blocked: false,
+          };
+        }
+      }
+
+      const upgraded = this.createPersistentSession(check.user);
+      return {
+        user: check.user,
+        token: upgraded.token,
+        refreshToken: upgraded.refreshToken,
+        blocked: false,
+      };
     } catch {
       return { user: null, blocked: false };
     }
@@ -2632,6 +2967,7 @@ class StorageEngine {
     user.passwordUnclaimed = false;
     user.updatedAt = nowIso;
 
+    this.revokeAllUserSessions(user.id, 'PASSWORD_RESET');
     this.addNotification({
       customerId: user.customerId,
       title: 'Password Reset Completed',
@@ -2800,6 +3136,9 @@ class StorageEngine {
     const user = this.findUserByCustomerId(customerId);
     if (!user) throw new Error('Client not found');
     user.status = status;
+    if (status === 'SUSPENDED') {
+      this.revokeAllUserSessions(user.id, 'ACCOUNT_SUSPENDED');
+    }
 
     this.addNotification({
       customerId: user.customerId,
@@ -2836,6 +3175,11 @@ class StorageEngine {
     }
 
     this.data.users.splice(idx, 1);
+    if (Array.isArray(this.data.sessions)) {
+      this.data.sessions = this.data.sessions.filter(
+        (s) => s.userId !== target.id && s.customerId !== target.customerId
+      );
+    }
     if (target.email) {
       this.pendingDeletedEmails.add(target.email.trim().toLowerCase());
     }
