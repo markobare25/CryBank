@@ -76,11 +76,40 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
 
   useEffect(() => {
     setCurrentMode(initialView);
+    setLoginEmail('');
+    setLoginPassword('');
+    setFullName('');
+    setEmail('');
+    setPhoneNumber('');
+    setPassword('');
+    setConfirmPassword('');
+    setTermsAccepted(false);
+    setPrivacyAccepted(false);
+    setResetEmail('');
+    setResetCode('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
     setError(null);
     setResetMessage(null);
     setResetStep('request');
     setRegistrationNotice(null);
   }, [initialView]);
+
+  const resetAllFormInputs = () => {
+    setLoginEmail('');
+    setLoginPassword('');
+    setFullName('');
+    setEmail('');
+    setPhoneNumber('');
+    setPassword('');
+    setConfirmPassword('');
+    setTermsAccepted(false);
+    setPrivacyAccepted(false);
+    setResetEmail('');
+    setResetCode('');
+    setResetNewPassword('');
+    setResetConfirmPassword('');
+  };
 
   const selectedCountry =
     COUNTRIES.find((c) => c.code === selectedCountryCode) || COUNTRIES[0];
@@ -100,6 +129,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         ? rawIdentifier.toLowerCase()
         : rawIdentifier;
       const u = await login(normalizedIdentifier, loginPassword);
+      resetAllFormInputs();
       onNavigate(u.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
     } catch (err: any) {
       setError(err instanceof Error && err.message ? err.message : String(err || 'Sign in failed.'));
@@ -160,8 +190,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
         // ignore storage errors
       }
       if (outcome.user) {
+        resetAllFormInputs();
         onNavigate(outcome.user.role === 'ADMIN' ? 'admin-dashboard' : 'client-dashboard');
       } else if (outcome.requiresEmailConfirmation) {
+        resetAllFormInputs();
         setRegistrationNotice(outcome.message);
       }
     } catch (err: any) {
@@ -267,7 +299,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
             </button>
           </div>
 
-          <form onSubmit={handleSignUp} className="p-6 sm:p-8 space-y-4 bg-white rounded-b-3xl">
+          <form onSubmit={handleSignUp} autoComplete="off" className="p-6 sm:p-8 space-y-4 bg-white rounded-b-3xl">
             {registrationNotice && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-start gap-2">
                 <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
@@ -291,8 +323,10 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                 <input
                   type="text"
+                  name="aeth_reg_name"
                   required
-                  autoComplete="name"
+                  autoComplete="off"
+                  data-lpignore="true"
                   placeholder="Enter your full legal name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
@@ -310,9 +344,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                 <input
                   type="email"
+                  name="aeth_reg_email"
                   required
-                  autoComplete="email"
-                  placeholder="name@example.com"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  placeholder="Enter your email address"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20"
@@ -348,9 +384,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     <Phone className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       type="tel"
+                      name="aeth_reg_phone"
                       required
-                      autoComplete="tel-national"
-                      placeholder="7700 900077"
+                      autoComplete="off"
+                      data-lpignore="true"
+                      placeholder="Enter phone number"
                       value={phoneNumber}
                       onChange={(e) => setPhoneNumber(e.target.value)}
                       className="w-full h-full pl-8 pr-3 py-2.5 bg-transparent text-sm sm:text-xs text-[#1A1D26] placeholder-slate-400 focus:outline-none"
@@ -370,9 +408,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type={showPassword ? 'text' : 'password'}
+                    name="aeth_reg_pass"
                     required
                     minLength={8}
                     autoComplete="new-password"
+                    data-lpignore="true"
                     placeholder="Min 8 chars, 1 uppercase, 1 special"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -397,9 +437,11 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
+                    name="aeth_reg_pass_confirm"
                     required
                     minLength={8}
                     autoComplete="new-password"
+                    data-lpignore="true"
                     placeholder="Re-enter your password"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -424,7 +466,8 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
               </label>
               <input
                 type="text"
-                placeholder="E.G. ALEX9281"
+                autoComplete="off"
+                placeholder="Optional referral code"
                 value={referralCode}
                 onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm sm:text-xs font-mono text-[#1A1D26] placeholder-slate-400 focus:outline-none focus:border-[#9B1C31] focus:ring-2 focus:ring-[#9B1C31]/20 uppercase placeholder:normal-case"
@@ -474,6 +517,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                 type="button"
                 onClick={() => {
                   setError(null);
+                  resetAllFormInputs();
                   setCurrentMode('sign-in');
                 }}
                 className="font-bold text-[#9B1C31] hover:underline cursor-pointer"
@@ -542,7 +586,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           )}
 
           {currentMode === 'sign-in' && (
-            <form onSubmit={handleSignIn} className="space-y-4">
+            <form onSubmit={handleSignIn} autoComplete="off" className="space-y-4">
 
               <div>
                 <label className="block text-xs font-semibold text-[#6B7280] mb-1">
@@ -552,10 +596,13 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                   <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type="text"
+                    name="aeth_login_id"
                     inputMode="email"
                     required
-                    autoComplete="username"
-                    placeholder="name@example.com or +254784846464"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-form-type="other"
+                    placeholder="Enter email or phone number"
                     value={loginEmail}
                     onChange={(e) => setLoginEmail(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
@@ -570,7 +617,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                     type="button"
                     onClick={() => {
                       setError(null);
-                      setResetEmail(loginEmail);
+                      resetAllFormInputs();
                       setCurrentMode('forgot-password');
                     }}
                     className="text-[11px] text-[#9B1C31] hover:underline font-semibold cursor-pointer"
@@ -582,9 +629,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                   <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type={showLoginPassword ? 'text' : 'password'}
+                    name="aeth_login_key"
                     required
-                    autoComplete="current-password"
-                    placeholder="••••••••"
+                    autoComplete="new-password"
+                    data-lpignore="true"
+                    data-form-type="other"
+                    placeholder="Enter password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
@@ -615,6 +665,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
                   type="button"
                   onClick={() => {
                     setError(null);
+                    resetAllFormInputs();
                     setCurrentMode('sign-up');
                   }}
                   className="font-bold text-[#9B1C31] hover:underline cursor-pointer"
@@ -626,16 +677,18 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           )}
 
           {currentMode === 'forgot-password' && resetStep === 'request' && (
-            <form onSubmit={handleResetPassword} className="space-y-4">
+            <form onSubmit={handleResetPassword} autoComplete="off" className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#6B7280] mb-1">Email</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type="email"
+                    name="aeth_reset_email"
                     required
-                    autoComplete="email"
-                    placeholder="name@example.com"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    placeholder="Enter your email address"
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"
@@ -679,16 +732,18 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ initialView, onNavigate })
           )}
 
           {currentMode === 'forgot-password' && resetStep === 'confirm' && (
-            <form onSubmit={handleConfirmPasswordReset} className="space-y-4">
+            <form onSubmit={handleConfirmPasswordReset} autoComplete="off" className="space-y-4">
               <div>
                 <label className="block text-xs font-semibold text-[#6B7280] mb-1">Registered Email</label>
                 <div className="relative">
                   <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
                   <input
                     type="email"
+                    name="aeth_reset_confirm_email"
                     required
-                    autoComplete="email"
-                    placeholder="name@example.com"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    placeholder="Enter your email address"
                     value={resetEmail}
                     onChange={(e) => setResetEmail(e.target.value)}
                     className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-[#F3F2F8] text-base sm:text-xs text-[#1A1D26] placeholder-[#6B7280]/60 focus:outline-none focus:ring-2 focus:ring-[#9B1C31]/30"

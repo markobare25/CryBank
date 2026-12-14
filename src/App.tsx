@@ -270,6 +270,17 @@ function MainApp() {
     }
   }, [isAdminRoute, isLoading, user, blockedNotice]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || !isAdminRoute || isAdminLoading) return;
+    if (isAdminAuthenticated && adminUser?.role === 'ADMIN') {
+      if (window.location.pathname !== '/admin/dashboard') {
+        window.history.replaceState({}, '', '/admin/dashboard');
+      }
+    } else if (window.location.pathname === '/admin/dashboard') {
+      window.history.replaceState({}, '', '/admin');
+    }
+  }, [isAdminRoute, isAdminLoading, isAdminAuthenticated, adminUser?.role]);
+
   const exitAdminRoute = useCallback(() => {
     if (typeof window !== 'undefined' && isAdminPath()) {
       window.history.pushState({}, '', '/');
@@ -296,8 +307,12 @@ function MainApp() {
 
   const handleNavigate = (view: string) => {
     if (view === 'admin-dashboard') {
-      if (typeof window !== 'undefined' && !isAdminPath()) {
-        window.history.pushState({}, '', '/admin');
+      if (typeof window !== 'undefined') {
+        const targetAdminPath =
+          isAdminAuthenticated && adminUser?.role === 'ADMIN' ? '/admin/dashboard' : '/admin';
+        if (window.location.pathname !== targetAdminPath) {
+          window.history.pushState({}, '', targetAdminPath);
+        }
       }
       setIsAdminRoute(true);
       setCurrentView('admin-dashboard');

@@ -4745,7 +4745,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = () => {
                       <input
                         type={showSecurityPasswords ? 'text' : 'password'}
                         required
-                        autoComplete="current-password"
+                        autoComplete="new-password"
                         value={currentAdminPassword}
                         onChange={(e) => setCurrentAdminPassword(e.target.value)}
                         className={`w-full min-h-[42px] ${inputClass}`}

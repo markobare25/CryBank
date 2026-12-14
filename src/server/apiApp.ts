@@ -42,18 +42,27 @@ function appendSetCookie(res: Response, cookieString: string): void {
   }
 }
 
-function setSessionCookie(res: Response, name: string, token: string): void {
-  appendSetCookie(
-    res,
-    `${name}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}`
-  );
+function isSecureRequest(req: Request): boolean {
+  if (req.secure) return true;
+  const proto = req.headers['x-forwarded-proto'];
+  if (typeof proto === 'string' && proto.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
+  return false;
 }
 
-function clearSessionCookie(res: Response, name: string): void {
-  appendSetCookie(
-    res,
-    `${name}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
-  );
+function setSessionCookie(req: Request, res: Response, name: string, token: string): void {
+  const attrs = isSecureRequest(req)
+    ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}`
+    : `Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_COOKIE_MAX_AGE}`;
+  appendSetCookie(res, `${name}=${encodeURIComponent(token)}; ${attrs}`);
+}
+
+function clearSessionCookie(req: Request, res: Response, name: string): void {
+  const attrs = isSecureRequest(req)
+    ? 'Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0'
+    : 'Path=/; HttpOnly; SameSite=Lax; Max-Age=0';
+  appendSetCookie(res, `${name}=; ${attrs}`);
 }
 
 function isCookieMutationCsrfSafe(req: Request): boolean {
@@ -136,7 +145,7 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
 
     const sessionCheck = storage.verifySessionWithStatus(token);
     if (sessionCheck.blocked) {
-      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
       res.status(403).json({
         error: 'This account has been restricted by compliance oversight. Active session terminated.',
         code: 'ACCOUNT_BLOCKED',
@@ -151,7 +160,7 @@ const createAuthMiddleware = (preferAdminCookie = false) => {
     }
 
     if (viaCookie) {
-      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
     }
     res.status(401).json({
       error: 'Session expired or invalid. Please sign in again.',
@@ -216,8 +225,8 @@ apiApp.post('/api/auth/register', async (req: Request, res: Response) => {
       })
     );
 
-    clearSessionCookie(res, ADMIN_COOKIE_NAME);
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -234,8 +243,8 @@ apiApp.post('/api/auth/login', async (req: Request, res: Response) => {
     const identifier = String(req.body?.identifier || req.body?.email || '').trim();
     const password = String(req.body?.password || '');
     const result = await storage.runLocked(() => storage.loginUser(identifier, password));
-    clearSessionCookie(res, ADMIN_COOKIE_NAME);
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -248,8 +257,8 @@ apiApp.post('/api/auth/login', async (req: Request, res: Response) => {
   }
 });
 
-apiApp.post('/api/auth/logout', (_req: Request, res: Response) => {
-  clearSessionCookie(res, CLIENT_COOKIE_NAME);
+apiApp.post('/api/auth/logout', (req: Request, res: Response) => {
+  clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
   res.json({ success: true, message: 'Signed out successfully.' });
 });
 
@@ -277,8 +286,8 @@ apiApp.post('/api/user/sync', requireAuth, async (req: AuthenticatedRequest, res
   }
 });
 
-apiApp.post('/api/admin/auth/logout', (_req: Request, res: Response) => {
-  clearSessionCookie(res, ADMIN_COOKIE_NAME);
+apiApp.post('/api/admin/auth/logout', (req: Request, res: Response) => {
+  clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
   res.json({ success: true, message: 'Administrator signed out.' });
 });
 
@@ -292,7 +301,8 @@ apiApp.post('/api/admin/auth/setup', async (req: Request, res: Response) => {
     const result = await storage.runLocked(() =>
       storage.setupSuperAdminPassword(String(email || ''), String(password || ''))
     );
-    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
+    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
     res.json({
       user: result.user,
       token: result.token,
@@ -310,7 +320,8 @@ apiApp.post('/api/admin/auth/login', async (req: Request, res: Response) => {
     const result = await storage.runLocked(() =>
       storage.loginAdmin(String(email || ''), String(password || ''))
     );
-    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
+    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
     res.json({
       user: result.user,
       token: result.token,

@@ -131,7 +131,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setUser(null);
         }
 
-        if (adminResult.status === 'fulfilled' && adminResult.value.user) {
+        if (
+          adminResult.status === 'fulfilled' &&
+          adminResult.value.user &&
+          adminResult.value.user.role === 'ADMIN'
+        ) {
           adminAuthStorage.setMode('backend');
           adminAuthStorage.setAuthenticated(true);
           setAdminUser(adminResult.value.user);
@@ -179,16 +183,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBlockedNotice(null);
     const res = await api.login({ email, password });
     setUser(res.user);
-    if (res.user.role === 'ADMIN') {
-      setAdminUser(res.user);
-      setIsAdminAuthenticated(true);
-      setIsAdminLoading(false);
-    }
+    setAdminUser(null);
+    setIsAdminAuthenticated(false);
     return res.user;
   };
 
   const adminLogin = async (email: string, password: string): Promise<User> => {
     const res = await api.adminLogin({ email, password });
+    if (res.user.role !== 'ADMIN') {
+      adminAuthStorage.clearAll();
+      throw new Error('Administrator clearance required.');
+    }
+    setUser(null);
     setAdminUser(res.user);
     setIsAdminAuthenticated(true);
     setIsAdminLoading(false);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { Lock, Mail, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
 
@@ -14,6 +14,12 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setEmail('');
+    setPassword('');
+    setError(null);
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
@@ -24,6 +30,8 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
     setError(null);
     try {
       await adminLogin(email.trim().toLowerCase(), password);
+      setEmail('');
+      setPassword('');
     } catch (err: any) {
       setError(err?.message || 'Invalid email or password.');
     } finally {
@@ -58,9 +66,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
               <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
               <input
                 type="email"
-                name="admin_email"
+                name="aeth_admin_identifier"
                 required
                 autoComplete="off"
+                data-lpignore="true"
+                data-form-type="other"
                 placeholder="Enter admin email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
@@ -77,9 +87,11 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = () => {
               <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
               <input
                 type={showPassword ? 'text' : 'password'}
-                name="admin_password"
+                name="aeth_admin_pass"
                 required
                 autoComplete="new-password"
+                data-lpignore="true"
+                data-form-type="other"
                 placeholder="Enter password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

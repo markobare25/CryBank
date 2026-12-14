@@ -2,13 +2,13 @@
   "dbVersion": 1,
   "users": [
     {
-      "id": "usr-admin-01",
-      "customerId": "ADM-001",
+      "id": "usr-client-01",
+      "customerId": "CLT-8920",
       "fullName": "Super Administrator",
       "email": "willymorison28@gmail.com",
       "phone": "",
       "country": "United Kingdom",
-      "role": "ADMIN",
+      "role": "CLIENT",
       "kycStatus": "VERIFIED",
       "isVerified": true,
       "status": "ACTIVE",
@@ -18,16 +18,16 @@
       "passwordHash": "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b",
       "passwordUnclaimed": false,
       "passwordRotated": false,
-      "ownReferralCode": "HSBC-ADM001"
+      "ownReferralCode": "AETH-CLT8920"
     },
     {
-      "id": "usr-client-01",
-      "customerId": "CLT-8920",
+      "id": "usr-admin-01",
+      "customerId": "ADM-001",
       "fullName": "Super Administrator",
       "email": "markobare25@gmail.com",
       "phone": "",
       "country": "United Kingdom",
-      "role": "CLIENT",
+      "role": "ADMIN",
       "kycStatus": "VERIFIED",
       "status": "ACTIVE",
       "twoFactorEnabled": true,
@@ -37,7 +37,7 @@
       "passwordUnclaimed": false,
       "passwordRotated": false,
       "isVerified": true,
-      "ownReferralCode": "AETH-CLT8920"
+      "ownReferralCode": "AETH-ADM001-R0C5"
     }
   ],
   "wallets": [

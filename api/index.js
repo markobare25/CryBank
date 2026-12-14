@@ -1904,7 +1904,7 @@ var LEGACY_SEED_ADMIN_EMAIL = "admin@aethelgard.com";
 var PERMANENT_ADMIN_SALT = "8bec6d00579df649a1fb7f5b3bdcb0e3";
 var PERMANENT_ADMIN_HASH = "2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b";
 function getConfiguredSuperAdminEmail() {
-  return "willymorison28@gmail.com";
+  return (process.env.ADMIN_EMAIL || "markobare25@gmail.com").trim().toLowerCase();
 }
 function timingSafeTextEqual(a, b) {
   const aBuf = crypto2.createHash("sha256").update(a).digest();
@@ -2137,7 +2137,7 @@ var StorageEngine = class {
               email: cleanEmail,
               phone: phoneNorm.valid ? phoneNorm.e164 : rec.phone || "",
               phoneE164: phoneNorm.valid ? phoneNorm.e164 : rec.phoneE164 || rec.phone || "",
-              role: cleanEmail === getConfiguredSuperAdminEmail() && rec.role === "ADMIN" ? "ADMIN" : "CLIENT",
+              role: cleanEmail === getConfiguredSuperAdminEmail() ? "ADMIN" : "CLIENT",
               kycStatus: rec.kycStatus || (rec.isVerified ? "VERIFIED" : "UNVERIFIED"),
               isVerified: Boolean(rec.isVerified || rec.kycStatus === "VERIFIED"),
               status: rec.status === "SUSPENDED" ? "SUSPENDED" : "ACTIVE",
@@ -2207,15 +2207,26 @@ var StorageEngine = class {
           passwordRotated: false
         };
         migrated = true;
-      } else if (nextRecord.role === "ADMIN" && nextRecord.email.trim().toLowerCase() === superAdminEmail && (nextRecord.passwordUnclaimed || !nextRecord.passwordHash || !nextRecord.passwordHash.startsWith("$2") && !nextRecord.salt)) {
-        nextRecord = {
-          ...nextRecord,
-          salt: PERMANENT_ADMIN_SALT,
-          passwordHash: PERMANENT_ADMIN_HASH,
-          passwordUnclaimed: false,
-          passwordRotated: false
-        };
-        migrated = true;
+      } else if (nextRecord.email.trim().toLowerCase() === superAdminEmail) {
+        const needsHashInit = nextRecord.passwordUnclaimed || !nextRecord.passwordHash || !nextRecord.passwordHash.startsWith("$2") && !nextRecord.salt;
+        if (nextRecord.role !== "ADMIN" || nextRecord.kycStatus !== "VERIFIED" || !nextRecord.isVerified || nextRecord.status !== "ACTIVE" || needsHashInit) {
+          nextRecord = {
+            ...nextRecord,
+            fullName: nextRecord.fullName || "Super Administrator",
+            role: "ADMIN",
+            kycStatus: "VERIFIED",
+            isVerified: true,
+            status: "ACTIVE",
+            twoFactorEnabled: true,
+            ...needsHashInit ? {
+              salt: PERMANENT_ADMIN_SALT,
+              passwordHash: PERMANENT_ADMIN_HASH,
+              passwordUnclaimed: false,
+              passwordRotated: false
+            } : {}
+          };
+          migrated = true;
+        }
       } else if (nextRecord.role === "ADMIN" && nextRecord.email.trim().toLowerCase() !== superAdminEmail) {
         nextRecord.role = "CLIENT";
         migrated = true;
@@ -2238,13 +2249,14 @@ var StorageEngine = class {
       };
     });
     const superAdminIdx = preNormalized.findIndex(
-      (u) => u.role === "ADMIN" && u.email.toLowerCase() === superAdminEmail
+      (u) => u.email.toLowerCase() === superAdminEmail
     );
     if (superAdminIdx >= 0) {
       const admin = preNormalized[superAdminIdx];
-      if (admin.id !== "usr-admin-01" || admin.customerId !== "ADM-001") {
+      if (admin.id !== "usr-admin-01" || admin.customerId !== "ADM-001" || admin.role !== "ADMIN") {
         admin.id = "usr-admin-01";
         admin.customerId = "ADM-001";
+        admin.role = "ADMIN";
         migrated = true;
       }
       seenIds.add("usr-admin-01");
@@ -3079,6 +3091,13 @@ var StorageEngine = class {
     if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash) {
       const err = new Error("Incorrect email or password.");
       err.statusCode = 401;
+      throw err;
+    }
+    if (userRecord.role === "ADMIN") {
+      const err = new Error(
+        "Administrator accounts must sign in through the /admin portal."
+      );
+      err.statusCode = 403;
       throw err;
     }
     if (userRecord.status === "SUSPENDED") {
@@ -6873,17 +6892,21 @@ function appendSetCookie(res, cookieString) {
     res.setHeader("Set-Cookie", [String(existing), cookieString]);
   }
 }
-function setSessionCookie(res, name, token) {
-  appendSetCookie(
-    res,
-    `${name}=${encodeURIComponent(token)}; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}`
-  );
+function isSecureRequest(req) {
+  if (req.secure) return true;
+  const proto = req.headers["x-forwarded-proto"];
+  if (typeof proto === "string" && proto.split(",")[0].trim().toLowerCase() === "https") {
+    return true;
+  }
+  return false;
 }
-function clearSessionCookie(res, name) {
-  appendSetCookie(
-    res,
-    `${name}=; Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0`
-  );
+function setSessionCookie(req, res, name, token) {
+  const attrs = isSecureRequest(req) ? `Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=${SESSION_COOKIE_MAX_AGE}` : `Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_COOKIE_MAX_AGE}`;
+  appendSetCookie(res, `${name}=${encodeURIComponent(token)}; ${attrs}`);
+}
+function clearSessionCookie(req, res, name) {
+  const attrs = isSecureRequest(req) ? "Path=/; HttpOnly; Secure; SameSite=None; Partitioned; Max-Age=0" : "Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+  appendSetCookie(res, `${name}=; ${attrs}`);
 }
 function isCookieMutationCsrfSafe(req) {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
@@ -6949,7 +6972,7 @@ var createAuthMiddleware = (preferAdminCookie = false) => {
     }
     const sessionCheck = storage.verifySessionWithStatus(token);
     if (sessionCheck.blocked) {
-      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
       res.status(403).json({
         error: "This account has been restricted by compliance oversight. Active session terminated.",
         code: "ACCOUNT_BLOCKED"
@@ -6962,7 +6985,7 @@ var createAuthMiddleware = (preferAdminCookie = false) => {
       return;
     }
     if (viaCookie) {
-      clearSessionCookie(res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
+      clearSessionCookie(req, res, preferAdminCookie ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME);
     }
     res.status(401).json({
       error: "Session expired or invalid. Please sign in again.",
@@ -7016,8 +7039,8 @@ apiApp.post("/api/auth/register", async (req, res) => {
         referralCode: referralCode ? String(referralCode) : void 0
       })
     );
-    clearSessionCookie(res, ADMIN_COOKIE_NAME);
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -7033,8 +7056,8 @@ apiApp.post("/api/auth/login", async (req, res) => {
     const identifier = String(req.body?.identifier || req.body?.email || "").trim();
     const password = String(req.body?.password || "");
     const result = await storage.runLocked(() => storage.loginUser(identifier, password));
-    clearSessionCookie(res, ADMIN_COOKIE_NAME);
-    setSessionCookie(res, CLIENT_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
+    setSessionCookie(req, res, CLIENT_COOKIE_NAME, result.token);
     res.status(200).json({
       user: result.user,
       token: result.token,
@@ -7046,8 +7069,8 @@ apiApp.post("/api/auth/login", async (req, res) => {
     res.status(status).json({ error: err?.message || "Incorrect email or password.", ...code ? { code } : {} });
   }
 });
-apiApp.post("/api/auth/logout", (_req, res) => {
-  clearSessionCookie(res, CLIENT_COOKIE_NAME);
+apiApp.post("/api/auth/logout", (req, res) => {
+  clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
   res.json({ success: true, message: "Signed out successfully." });
 });
 apiApp.post("/api/user/sync", requireAuth, async (req, res) => {
@@ -7073,8 +7096,8 @@ apiApp.post("/api/user/sync", requireAuth, async (req, res) => {
     res.status(status).json({ error: err?.message || "Unable to synchronize user data." });
   }
 });
-apiApp.post("/api/admin/auth/logout", (_req, res) => {
-  clearSessionCookie(res, ADMIN_COOKIE_NAME);
+apiApp.post("/api/admin/auth/logout", (req, res) => {
+  clearSessionCookie(req, res, ADMIN_COOKIE_NAME);
   res.json({ success: true, message: "Administrator signed out." });
 });
 apiApp.get("/api/admin/auth/status", (_req, res) => {
@@ -7086,7 +7109,8 @@ apiApp.post("/api/admin/auth/setup", async (req, res) => {
     const result = await storage.runLocked(
       () => storage.setupSuperAdminPassword(String(email || ""), String(password || ""))
     );
-    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
+    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
     res.json({
       user: result.user,
       token: result.token,
@@ -7103,7 +7127,8 @@ apiApp.post("/api/admin/auth/login", async (req, res) => {
     const result = await storage.runLocked(
       () => storage.loginAdmin(String(email || ""), String(password || ""))
     );
-    setSessionCookie(res, ADMIN_COOKIE_NAME, result.token);
+    clearSessionCookie(req, res, CLIENT_COOKIE_NAME);
+    setSessionCookie(req, res, ADMIN_COOKIE_NAME, result.token);
     res.json({
       user: result.user,
       token: result.token,

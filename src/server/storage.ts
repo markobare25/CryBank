@@ -171,7 +171,7 @@ const PERMANENT_ADMIN_HASH =
   '2372d3c300a4da1f468c15333841ddef14b4abbb5e761247a2f23579238f489eba2246ab8c3c0ed7b92f3df21ce1753b9c6ead4ff531ff37644848e6bd5a3b0b';
 
 export function getConfiguredSuperAdminEmail(): string {
-  return 'willymorison28@gmail.com';
+  return (process.env.ADMIN_EMAIL || 'markobare25@gmail.com').trim().toLowerCase();
 }
 
 function timingSafeTextEqual(a: string, b: string): boolean {
@@ -440,10 +440,7 @@ class StorageEngine {
               email: cleanEmail,
               phone: phoneNorm.valid ? phoneNorm.e164 : rec.phone || '',
               phoneE164: phoneNorm.valid ? phoneNorm.e164 : rec.phoneE164 || rec.phone || '',
-              role:
-                cleanEmail === getConfiguredSuperAdminEmail() && rec.role === 'ADMIN'
-                  ? 'ADMIN'
-                  : 'CLIENT',
+              role: cleanEmail === getConfiguredSuperAdminEmail() ? 'ADMIN' : 'CLIENT',
               kycStatus: rec.kycStatus || (rec.isVerified ? 'VERIFIED' : 'UNVERIFIED'),
               isVerified: Boolean(rec.isVerified || rec.kycStatus === 'VERIFIED'),
               status: rec.status === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE',
@@ -532,21 +529,37 @@ class StorageEngine {
           passwordRotated: false,
         };
         migrated = true;
-      } else if (
-        nextRecord.role === 'ADMIN' &&
-        nextRecord.email.trim().toLowerCase() === superAdminEmail &&
-        (nextRecord.passwordUnclaimed ||
+      } else if (nextRecord.email.trim().toLowerCase() === superAdminEmail) {
+        const needsHashInit =
+          nextRecord.passwordUnclaimed ||
           !nextRecord.passwordHash ||
-          (!nextRecord.passwordHash.startsWith('$2') && !nextRecord.salt))
-      ) {
-        nextRecord = {
-          ...nextRecord,
-          salt: PERMANENT_ADMIN_SALT,
-          passwordHash: PERMANENT_ADMIN_HASH,
-          passwordUnclaimed: false,
-          passwordRotated: false,
-        };
-        migrated = true;
+          (!nextRecord.passwordHash.startsWith('$2') && !nextRecord.salt);
+        if (
+          nextRecord.role !== 'ADMIN' ||
+          nextRecord.kycStatus !== 'VERIFIED' ||
+          !nextRecord.isVerified ||
+          nextRecord.status !== 'ACTIVE' ||
+          needsHashInit
+        ) {
+          nextRecord = {
+            ...nextRecord,
+            fullName: nextRecord.fullName || 'Super Administrator',
+            role: 'ADMIN',
+            kycStatus: 'VERIFIED',
+            isVerified: true,
+            status: 'ACTIVE',
+            twoFactorEnabled: true,
+            ...(needsHashInit
+              ? {
+                  salt: PERMANENT_ADMIN_SALT,
+                  passwordHash: PERMANENT_ADMIN_HASH,
+                  passwordUnclaimed: false,
+                  passwordRotated: false,
+                }
+              : {}),
+          };
+          migrated = true;
+        }
       } else if (
         nextRecord.role === 'ADMIN' &&
         nextRecord.email.trim().toLowerCase() !== superAdminEmail
@@ -583,13 +596,14 @@ class StorageEngine {
     });
 
     const superAdminIdx = preNormalized.findIndex(
-      (u) => u.role === 'ADMIN' && u.email.toLowerCase() === superAdminEmail
+      (u) => u.email.toLowerCase() === superAdminEmail
     );
     if (superAdminIdx >= 0) {
       const admin = preNormalized[superAdminIdx];
-      if (admin.id !== 'usr-admin-01' || admin.customerId !== 'ADM-001') {
+      if (admin.id !== 'usr-admin-01' || admin.customerId !== 'ADM-001' || admin.role !== 'ADMIN') {
         admin.id = 'usr-admin-01';
         admin.customerId = 'ADM-001';
+        admin.role = 'ADMIN';
         migrated = true;
       }
       seenIds.add('usr-admin-01');
@@ -1668,6 +1682,13 @@ class StorageEngine {
     if (!userRecord || userRecord.passwordUnclaimed || !userRecord.passwordHash) {
       const err = new Error('Incorrect email or password.') as Error & { statusCode?: number };
       err.statusCode = 401;
+      throw err;
+    }
+    if (userRecord.role === 'ADMIN') {
+      const err = new Error(
+        'Administrator accounts must sign in through the /admin portal.'
+      ) as Error & { statusCode?: number };
+      err.statusCode = 403;
       throw err;
     }
     if (userRecord.status === 'SUSPENDED') {
